@@ -71,6 +71,7 @@ use App\Http\Controllers\Gestion\OrdenTrabajoPdfController;
 use App\Http\Controllers\Gestion\OrdenTrabajoFirmaController;
 use App\Http\Controllers\Gestion\EstadisticasController;
 use App\Http\Controllers\Gestion\InformesController;
+use App\Http\Controllers\Gestion\InformeSolicitudesReemplazoController;
 use App\Http\Controllers\Gestion\PostulanteTutorialController;
 use App\Http\Controllers\Gestion\BolsaTrabajoController;
 use App\Http\Controllers\Gestion\AgendamientoRecursoController;
@@ -1584,6 +1585,10 @@ Route::middleware(['auth', 'verified', 'ensure.module'])->group(function () {
         Route::get('/informes/export', [InformesController::class, 'export'])
             ->middleware('ensure.role:admin|coordinador_uatp|coordinador_gdp')
             ->name('informes.export');
+
+        Route::get('/informes/solicitudes-reemplazo', InformeSolicitudesReemplazoController::class)
+            ->middleware('ensure.role:admin|coordinador_uatp|coordinador_gdp')
+            ->name('informes.solicitudes-reemplazo');
 
         Route::get('bolsa-trabajo/{bolsa_trabajo}/bases-pdf', [BolsaTrabajoController::class, 'downloadBasesPdf'])
             ->middleware('ensure.role:admin|funcionario_slep')

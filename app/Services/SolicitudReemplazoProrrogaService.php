@@ -3,12 +3,12 @@
 namespace App\Services;
 
 use App\Models\SolicitudReemplazo;
+use App\Support\ClasificacionSolicitudReemplazo;
 use App\Support\Rut;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Str;
 
 class SolicitudReemplazoProrrogaService
 {
@@ -173,16 +173,10 @@ class SolicitudReemplazoProrrogaService
 
         $area = $solicitud->areaDesempeno;
         $jornadas = $solicitud->jornadas;
-        $esJunji = $solicitud->establecimiento?->sala_cuna
-            || preg_match('/(?:junji|sala_cuna|\bvtf\b)/i', $area?->slug ?? '')
-            || $jornadas->contains(fn ($jornada) => preg_match('/\b(?:JUNJI|VTF)\b/i', (string) $jornada->financiamiento));
-        $estamento = $this->estamento($solicitud);
+        $esJunji = ClasificacionSolicitudReemplazo::esJunji($solicitud);
+        $estamento = ClasificacionSolicitudReemplazo::estamento($solicitud);
         if ($esJunji) {
-            $estamento ??= match ($area?->estamento) {
-                'docente' => 'docente',
-                'asistente', 'aaee' => 'aaee',
-                default => null,
-            };
+            $estamento ??= ClasificacionSolicitudReemplazo::estamentoArea($solicitud);
         }
         if (! $estamento || ($esJunji && ! $solicitud->establecimiento_id)) {
             return null;
@@ -211,23 +205,6 @@ class SolicitudReemplazoProrrogaService
             'horas' => $jornadas->whereNotNull('reemplazo_total')->isNotEmpty() ? $jornadas->sum('reemplazo_total') : null,
             'financiamiento' => $financiamiento,
         ];
-    }
-
-    private function estamento(SolicitudReemplazo $solicitud): ?string
-    {
-        $tieneResolucionDocente = $solicitud->resolucion_docente_firmada_pdf_path || $solicitud->resolucion_docente_docx_path;
-        $tieneContratoAaee = $solicitud->contrato_trabajo_docx_path || $solicitud->aaee_categoria;
-        if ($tieneResolucionDocente !== $tieneContratoAaee) {
-            return $tieneResolucionDocente ? 'docente' : 'aaee';
-        }
-
-        $estatuto = Str::upper(Str::ascii(trim((string) $solicitud->funcionarioTitular?->estatuto)));
-
-        return match (true) {
-            str_contains(str_replace('.', '', $estatuto), 'AAEE'), str_contains($estatuto, 'ASIST') => 'aaee',
-            str_contains($estatuto, 'DOC'), in_array($estatuto, ['PROFESOR', 'PROFESORA'], true) => 'docente',
-            default => null,
-        };
     }
 
     private function unirPeriodos(Collection $periodos): array
