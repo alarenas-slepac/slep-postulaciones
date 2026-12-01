@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.01.728',
+    'current_version' => '2026.12.01.729',
     'entries' => [
+        [
+            'version' => '2026.12.01.729',
+            'title' => 'Párrafo introductorio en el certificado laboral',
+            'summary' => 'Alinea el texto introductorio y permite que el nombre, el cargo y la institución se distribuyan en un solo párrafo.',
+            'roles' => ['admin', 'coordinador_gdp', 'funcionario_slep', 'funcionario', 'funcionario_ac'],
+            'published_at' => '2026-12-01',
+        ],
         [
             'version' => '2026.12.01.728',
             'title' => 'Firma titular y subrogante en certificados laborales',
