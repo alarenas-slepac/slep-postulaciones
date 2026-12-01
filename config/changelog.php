@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.01.730',
+    'current_version' => '2026.12.01.731',
     'entries' => [
+        [
+            'version' => '2026.12.01.731',
+            'title' => 'Informe mensual de solicitudes de reemplazo',
+            'summary' => 'Agrupa solicitudes de reemplazo por mes de ingreso, tipo, comuna y estamento. Identifica JUNJI y permite descargar el gráfico en PDF y el detalle en Excel.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp'],
+            'published_at' => '2026-12-01',
+        ],
         [
             'version' => '2026.12.01.730',
             'title' => 'Accesos de Remuneraciones para Funcionario SLEP',

@@ -17,10 +17,6 @@
             color: #6c757d;
         }
 
-        .report-chip {
-            border-radius: 999px;
-        }
-
         .report-checkbox-grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
@@ -56,9 +52,9 @@
             <h1 class="h4 mb-1">Informes de planillas</h1>
             <p class="text-muted mb-0">Consulta y exportación de informes de solicitudes de reemplazo por tipo de planilla.</p>
         </div>
-        <span class="badge text-bg-primary-subtle border border-primary-subtle text-primary-emphasis px-3 py-2 report-chip">
-            Informes disponibles: Planilla BRP / Reemplazo Maternidad (DIPRES) / Matriz S DIPRES / Matriz C DIPRES
-        </span>
+        <a href="{{ route('gestion.informes.solicitudes-reemplazo') }}" class="btn btn-outline-primary">
+            <i class="bi bi-bar-chart-line" aria-hidden="true"></i> Estadística de reemplazos
+        </a>
     </div>
 
     <div class="card report-card mb-4">
