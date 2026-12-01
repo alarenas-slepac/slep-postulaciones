@@ -51,24 +51,25 @@
             font-weight: 700;
             text-decoration: underline;
         }
-        .intro {
+        .presentacion {
             position: absolute;
-            top: 175pt;
+            top: 174pt;
             left: 70.4pt;
             width: 488.6pt;
-            line-height: 1.55;
         }
-        .intro-line-one { text-align: right; }
-        .intro-line-two { text-align: left; }
+        .intro {
+            min-height: 46pt;
+            margin: 0 0 8pt;
+            text-align: left;
+            line-height: 1.08;
+            overflow-wrap: break-word;
+        }
         table {
             border-collapse: collapse;
             table-layout: fixed;
         }
         .identity {
-            position: absolute;
-            left: 70.4pt;
-            top: 233.4pt;
-            width: 488.6pt;
+            width: 100%;
         }
         .identity tr,
         .details tr {
@@ -93,16 +94,14 @@
             text-align: left;
         }
         .statement {
-            position: absolute;
-            left: 70.4pt;
-            top: 292pt;
-            width: 488.6pt;
+            margin: 12pt 0 0;
             text-align: justify;
+            line-height: 1.12;
         }
         .details {
             position: absolute;
             left: 70.4pt;
-            top: 366.4pt;
+            top: 372pt;
             width: 488.6pt;
         }
         .details .value {
@@ -231,43 +230,41 @@
 
     <div class="title">CERTIFICADO DE VIGENCIA</div>
 
-    <div class="intro">
-        <div class="intro-line-one">
-            {{ $firmante['nombre'] }}, {{ $firmante['cargo'] }} del
-        </div>
-        <div class="intro-line-two">
-            {{ $institucion['nombre'] }}, que suscribe, certifica que:
-        </div>
-    </div>
+    <div class="presentacion">
+        <p class="intro">
+            {{ $firmante['nombre'] }}, {{ $firmante['cargo'] }} del {{ $institucion['nombre'] }},
+            que suscribe, certifica que:
+        </p>
 
-    <table class="identity">
-        <colgroup>
-            <col style="width:146.5pt">
-            <col style="width:342.1pt">
-        </colgroup>
-        <tr>
-            <td class="label">Don(a)</td>
-            <td class="value">{{ mb_strtoupper($certificado->nombre_snapshot) }}</td>
-        </tr>
-        <tr>
-            <td class="label">RUT</td>
-            <td class="value">{{ $rutFormateado }}</td>
-        </tr>
-    </table>
+        <table class="identity">
+            <colgroup>
+                <col style="width:146.5pt">
+                <col style="width:342.1pt">
+            </colgroup>
+            <tr>
+                <td class="label">Don(a)</td>
+                <td class="value">{{ mb_strtoupper($certificado->nombre_snapshot) }}</td>
+            </tr>
+            <tr>
+                <td class="label">RUT</td>
+                <td class="value">{{ $rutFormateado }}</td>
+            </tr>
+        </table>
 
-    <div class="statement">
-        @if ($certificado->es_funcionario_ac_snapshot)
-            Mantiene contrato vigente en el {{ $institucion['nombre'] }},
-            RUT {{ $institucion['rut'] }}, con domicilio en {{ $institucion['domicilio'] }}
-            como su actual empleador, según los siguientes antecedentes:
-        @else
-            Mantiene contrato vigente en
-            {{ $establecimientos->count() === 1 ? 'un establecimiento educacional' : 'establecimientos educacionales' }}
-            que a contar del {{ $fechaIncorporacionTexto }}, conforme a ley,
-            {{ $establecimientos->count() === 1 ? 'forma' : 'forman' }} parte del
-            {{ $institucion['nombre'] }}, RUT {{ $institucion['rut'] }}, con domicilio en
-            {{ $institucion['domicilio'] }} como su actual sostenedor, según los siguientes antecedentes:
-        @endif
+        <p class="statement">
+            @if ($certificado->es_funcionario_ac_snapshot)
+                Mantiene contrato vigente en el {{ $institucion['nombre'] }},
+                RUT {{ $institucion['rut'] }}, con domicilio en {{ $institucion['domicilio'] }}
+                como su actual empleador, según los siguientes antecedentes:
+            @else
+                Mantiene contrato vigente en
+                {{ $establecimientos->count() === 1 ? 'un establecimiento educacional' : 'establecimientos educacionales' }}
+                que a contar del {{ $fechaIncorporacionTexto }}, conforme a ley,
+                {{ $establecimientos->count() === 1 ? 'forma' : 'forman' }} parte del
+                {{ $institucion['nombre'] }}, RUT {{ $institucion['rut'] }}, con domicilio en
+                {{ $institucion['domicilio'] }} como su actual sostenedor, según los siguientes antecedentes:
+            @endif
+        </p>
     </div>
 
     <table class="details">
