@@ -3,6 +3,7 @@
 namespace App\Services\Certificados;
 
 use App\Models\CertificadoEmitido;
+use App\Services\OrdenTrabajoFirmaService;
 use App\Support\Cometidos\SimpleQrCode;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\File;
@@ -10,9 +11,21 @@ use Illuminate\Support\Facades\Storage;
 
 class CertificadoVigenciaPdfService
 {
+    public function __construct(private readonly OrdenTrabajoFirmaService $firmas) {}
+
     public function generar(CertificadoEmitido $certificado): CertificadoEmitido
     {
         File::ensureDirectoryExists(storage_path('fonts'));
+
+        $perfil = $this->firmas->vigente();
+        $imagenes = $this->firmas->paraPdf($perfil);
+        $titular = $this->firmas->titularInstitucional();
+        $firmante = config('certificados.firmante');
+        foreach (['nombre', 'cargo'] as $campo) {
+            if ($perfil[$campo] !== $titular[$campo]) {
+                $firmante[$campo] = $perfil[$campo];
+            }
+        }
 
         $urlVerificacion = route(
             'certificados.verificar',
@@ -21,10 +34,16 @@ class CertificadoVigenciaPdfService
         $pdf = Pdf::loadView('pdf.certificados.vigencia', [
             'certificado' => $certificado,
             'institucion' => config('certificados.institucion'),
-            'firmante' => config('certificados.firmante'),
+            'firmante' => $firmante,
             'logoDataUri' => $this->dataUri(config('certificados.recursos.logo')),
-            'timbreDataUri' => $this->dataUri(config('certificados.recursos.timbre')),
-            'firmaDataUri' => $this->dataUri(config('certificados.recursos.firma')),
+            'timbreDataUri' => $imagenes['timbrePersonalizado']
+                ? $imagenes['timbre']
+                : $this->dataUri(config('certificados.recursos.timbre')),
+            'firmaDataUri' => $imagenes['personalizada']
+                ? $imagenes['firma']
+                : $this->dataUri(config('certificados.recursos.firma')),
+            'firmaPersonalizada' => $imagenes['personalizada'],
+            'timbrePersonalizado' => $imagenes['timbrePersonalizado'],
             'fuenteRegularDataUri' => $this->dataUri(
                 config('certificados.recursos.fuente_regular'),
                 'font/ttf'

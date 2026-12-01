@@ -15,6 +15,11 @@
         </div>
         @if ($puedeEmitirTerceros)
             <div class="cl-hero-actions">
+                @if (in_array($rolActivo, ['admin', 'coordinador_gdp'], true) && auth()->user()->canModule('gestion.solicitudes-reemplazo', $rolActivo))
+                    <a href="{{ route('gestion.solicitudes-reemplazo.firma-ot.edit') }}" class="btn btn-outline-primary">
+                        <i class="bi bi-pen" aria-hidden="true"></i> Configurar firma
+                    </a>
+                @endif
                 <a href="{{ route('certificados.importaciones.index') }}" class="btn btn-outline-primary">
                     <i class="bi bi-database-check" aria-hidden="true"></i> Bases históricas
                 </a>
