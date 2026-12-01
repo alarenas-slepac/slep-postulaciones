@@ -15,7 +15,7 @@ class MaeTopesController extends Controller
 {
     public function __construct(private readonly MaeTopesCalculatorService $service)
     {
-        $this->middleware(['auth', 'ensure.role:admin']);
+        $this->middleware(['auth', 'ensure.role:admin|funcionario_slep']);
     }
 
     public function index(Request $request): View

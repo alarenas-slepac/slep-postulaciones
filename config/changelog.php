@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.01.729',
+    'current_version' => '2026.12.01.730',
     'entries' => [
+        [
+            'version' => '2026.12.01.730',
+            'title' => 'Accesos de Remuneraciones para Funcionario SLEP',
+            'summary' => 'Habilita la consulta y administración de Endeudamiento y Valores hora AAEE desde Remuneraciones para el rol Funcionario SLEP.',
+            'roles' => ['admin', 'funcionario_slep'],
+            'published_at' => '2026-12-01',
+        ],
         [
             'version' => '2026.12.01.729',
             'title' => 'Párrafo introductorio en el certificado laboral',
