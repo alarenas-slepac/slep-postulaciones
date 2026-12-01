@@ -11,7 +11,7 @@ class MaeRegistroController extends Controller
 {
     public function __construct()
     {
-        $this->middleware(['auth', 'ensure.role:admin']);
+        $this->middleware(['auth', 'ensure.role:admin|funcionario_slep']);
     }
 
     public function index(Request $request): View

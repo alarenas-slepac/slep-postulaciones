@@ -12,7 +12,7 @@ class AaeeValorHoraController extends Controller
 {
     public function __construct()
     {
-        $this->middleware(['auth', 'ensure.role:admin|coordinador_gdp']);
+        $this->middleware(['auth', 'ensure.role:admin|coordinador_gdp|funcionario_slep']);
     }
 
     public function index(Request $request)

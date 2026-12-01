@@ -65,7 +65,6 @@ class SlepSidebarNavigation
             'admin.funcionarios-viatico-anexo.index',
             'admin.cometidos-notificaciones.index',
         ],
-        'remuneraciones' => ['admin.aaee-valores-hora.index'],
         'votaciones' => ['votaciones.admin.dashboard', 'votaciones.operacion.index'],
         'reportes' => ['declaracion.index'],
         'administracion' => ['gestion.postulante-tutorial.index'],
@@ -79,6 +78,7 @@ class SlepSidebarNavigation
     ];
 
     private const ROUTE_ALIASES = [
+        'endeudamiento' => 'endeudamiento.cargas.index',
         'reemplazos.documents' => 'reemplazos.buscador-postulantes.index',
         'centro-operaciones.riesgos.configuracion' => 'centro-operaciones.riesgos.configuracion',
     ];
