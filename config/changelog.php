@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.11.26.727',
+    'current_version' => '2026.12.01.728',
     'entries' => [
+        [
+            'version' => '2026.12.01.728',
+            'title' => 'Firma titular y subrogante en certificados laborales',
+            'summary' => 'Los nuevos certificados de vigencia laboral usan la firma vigente de Subdirección, con el nombre, cargo y timbre del perfil seleccionado.',
+            'roles' => ['admin', 'coordinador_gdp', 'funcionario_slep', 'funcionario', 'funcionario_ac'],
+            'published_at' => '2026-12-01',
+        ],
         [
             'version' => '2026.11.26.727',
             'title' => 'Timbre configurable en las órdenes de trabajo',

@@ -12,11 +12,16 @@
                 <span class="slep-listing__icon"><i class="bi bi-pen" aria-hidden="true"></i></span>
                 <div>
                     <p class="slep-listing__eyebrow">Reemplazos y selección</p>
-                    <h1>Firma de órdenes de trabajo</h1>
-                    <p class="mb-0 slep-listing__muted">Define quién firma las nuevas órdenes de Reemplazos y Prórrogas.</p>
+                    <h1>Firma de órdenes de trabajo y certificados</h1>
+                    <p class="mb-0 slep-listing__muted">Selecciona quién firma las nuevas órdenes de Reemplazos y Prórrogas y los certificados de vigencia laboral.</p>
                 </div>
             </div>
-            <a class="slep-listing__button slep-listing__button--secondary" href="{{ route('gestion.solicitudes-reemplazo.index') }}">Volver a Gestión reemplazos</a>
+            <div class="slep-listing__actions">
+                @if (auth()->user()->canModule('certificados', auth()->user()->activeRoleName()))
+                    <a class="slep-listing__button slep-listing__button--secondary" href="{{ route('certificados.index') }}">Ir a Certificados laborales</a>
+                @endif
+                <a class="slep-listing__button slep-listing__button--secondary" href="{{ route('gestion.solicitudes-reemplazo.index') }}">Volver a Gestión reemplazos</a>
+            </div>
         </header>
 
         @if (session('status'))
@@ -40,7 +45,7 @@
                     <span class="slep-status-pill slep-status-pill--success">{{ $perfiles[$configuracion['vigente']] }}</span>
                 </div>
                 <fieldset class="slep-listing__filters mb-0" @error('vigente') aria-describedby="error-vigente" @enderror>
-                    <legend class="form-label">Quién firmará las nuevas órdenes</legend>
+                    <legend class="form-label">Quién firmará los nuevos documentos</legend>
                     <div class="d-flex flex-wrap gap-3">
                         @foreach ($perfiles as $clave => $etiqueta)
                             <div class="form-check">

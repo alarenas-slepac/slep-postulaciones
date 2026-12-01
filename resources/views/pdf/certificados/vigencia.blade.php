@@ -121,15 +121,19 @@
             left: 171.4pt;
             top: 514pt;
             width: 212.4pt;
-            height: auto;
+            text-align: center;
         }
         .timbre {
             position: absolute;
             left: 396pt;
             top: 514pt;
             width: 94.3pt;
-            height: auto;
+            text-align: center;
         }
+        .firma img { width: 212.4pt; height: auto; }
+        .timbre img { width: 94.3pt; height: auto; }
+        .firma .imagen-personalizada,
+        .timbre .imagen-personalizada { width: auto; max-width: 100%; max-height: 67pt; }
         .signer {
             position: absolute;
             left: 142pt;
@@ -298,10 +302,14 @@
     </div>
 
     @if ($firmaDataUri)
-        <img class="firma" src="{{ $firmaDataUri }}" alt="">
+        <div class="firma">
+            <img @class(['imagen-personalizada' => $firmaPersonalizada ?? false]) src="{{ $firmaDataUri }}" alt="">
+        </div>
     @endif
     @if ($timbreDataUri)
-        <img class="timbre" src="{{ $timbreDataUri }}" alt="">
+        <div class="timbre">
+            <img @class(['imagen-personalizada' => $timbrePersonalizado ?? false]) src="{{ $timbreDataUri }}" alt="">
+        </div>
     @endif
 
     <div class="signer">

@@ -4,13 +4,18 @@ namespace Tests\Feature;
 
 use App\Http\Controllers\Certificados\CertificadoLaboralController;
 use App\Models\CertificadoEmitido;
+use App\Models\SolicitudReemplazoConfiguracion;
 use App\Models\User;
 use App\Services\Certificados\CertificadoVigenciaLaboralService;
 use App\Services\Certificados\CertificadoVigenciaPdfService;
+use App\Services\OrdenTrabajoFirmaService;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\View;
 use Mockery;
 use Tests\TestCase;
 
@@ -25,6 +30,7 @@ class CertificadoLaboralControllerTest extends TestCase
 
     protected function tearDown(): void
     {
+        Schema::dropIfExists('solicitud_reemplazo_configuraciones');
         Schema::dropIfExists('certificados_emitidos');
         Schema::dropIfExists('users');
         parent::tearDown();
@@ -198,12 +204,76 @@ class CertificadoLaboralControllerTest extends TestCase
         );
     }
 
+    public function test_los_certificados_usan_el_perfil_vigente_en_la_emision(): void
+    {
+        $disco = Storage::fake('local');
+        $disco->makeDirectory('fuentes-pdf');
+        $fuentes = $disco->path('fuentes-pdf');
+        config(['dompdf.options.font_dir' => $fuentes, 'dompdf.options.font_cache' => $fuentes]);
+        $firma = UploadedFile::fake()->image('firma.png', 480, 260);
+        $timbre = UploadedFile::fake()->image('timbre.jpg', 300, 300);
+        $subrogante = ['nombre' => 'Persona de prueba', 'cargo' => 'Subdirector (s)'];
+        $configuracion = [
+            'vigente' => 'subrogante',
+            'titular' => app(OrdenTrabajoFirmaService::class)->titularInstitucional(),
+            'subrogante' => $subrogante + [
+                'archivo' => $firma->store('firmas', 'local'),
+                'archivo_timbre' => $timbre->store('firmas', 'local'),
+            ],
+        ];
+        $registro = SolicitudReemplazoConfiguracion::create([
+            'clave' => SolicitudReemplazoConfiguracion::FIRMA_ORDEN_TRABAJO,
+            'valor' => json_encode($configuracion, JSON_THROW_ON_ERROR),
+        ]);
+        $vistas = [];
+        View::composer('pdf.certificados.vigencia', function ($vista) use (&$vistas): void {
+            $vistas[] = $vista->getData();
+        });
+
+        $datos = [
+            'tipo' => 'vigencia_laboral',
+            'rut_normalizado' => '123456785',
+            'nombre_snapshot' => 'FUNCIONARIA DE PRUEBA',
+            'fecha_antiguedad' => '2025-01-01',
+            'calidad_juridica_snapshot' => 'CONTRATA',
+            'regimen_juridico_snapshot' => 'ESTATUTO DOCENTE',
+            'establecimientos_snapshot' => [['establecimiento' => 'ESCUELA DE PRUEBA', 'comuna' => 'COMUNA DE PRUEBA']],
+            'contratos_snapshot' => [],
+            'estado' => 'vigente',
+            'emitido_at' => '2026-12-01 09:00:00',
+        ];
+        $pdf = app(CertificadoVigenciaPdfService::class);
+        $emitido = $pdf->generar(CertificadoEmitido::create($datos + [
+            'numero' => 'CV-2026-000001', 'codigo_validacion' => str_repeat('A', 32),
+        ]));
+        self::assertSame($subrogante, $vistas[0]['firmante']);
+        self::assertSame('data:image/png;base64,'.base64_encode($firma->get()), $vistas[0]['firmaDataUri']);
+        self::assertSame('data:image/jpeg;base64,'.base64_encode($timbre->get()), $vistas[0]['timbreDataUri']);
+
+        $configuracion['vigente'] = 'titular';
+        $registro->update(['valor' => json_encode($configuracion, JSON_THROW_ON_ERROR)]);
+        $pdf->generar(CertificadoEmitido::create($datos + [
+            'numero' => 'CV-2026-000002', 'codigo_validacion' => str_repeat('B', 32),
+        ]));
+        self::assertSame(config('certificados.firmante'), $vistas[1]['firmante']);
+        self::assertFalse($vistas[1]['firmaPersonalizada']);
+        self::assertFalse($vistas[1]['timbrePersonalizado']);
+        self::assertSame($emitido->documento_hash, hash('sha256', $disco->get($emitido->archivo_pdf_path)));
+    }
+
     private function crearTablas(): void
     {
         Schema::create('users', function (Blueprint $table) {
             $table->id();
             $table->string('rut')->nullable();
             $table->softDeletes();
+            $table->timestamps();
+        });
+
+        Schema::create('solicitud_reemplazo_configuraciones', function (Blueprint $table) {
+            $table->id();
+            $table->string('clave')->unique('src_cert_clave_uq');
+            $table->text('valor');
             $table->timestamps();
         });
 
