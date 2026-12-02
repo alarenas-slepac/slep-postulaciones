@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class CertificadoImportacion extends Model
 {
+    public const ESTADOS_PROCESADOS = ['procesado', 'procesado_con_observaciones'];
+
     protected $table = 'certificado_importaciones';
 
     protected $fillable = [
@@ -24,6 +26,8 @@ class CertificadoImportacion extends Model
         'subido_por',
         'procesado_at',
         'activado_at',
+        'base_destino_id',
+        'filas_incorporadas',
     ];
 
     protected function casts(): array
@@ -33,6 +37,8 @@ class CertificadoImportacion extends Model
             'errores' => 'array',
             'procesado_at' => 'datetime',
             'activado_at' => 'datetime',
+            'base_destino_id' => 'integer',
+            'filas_incorporadas' => 'integer',
         ];
     }
 
@@ -49,5 +55,10 @@ class CertificadoImportacion extends Model
     public function subidaPor(): BelongsTo
     {
         return $this->belongsTo(User::class, 'subido_por');
+    }
+
+    public function baseDestino(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'base_destino_id');
     }
 }

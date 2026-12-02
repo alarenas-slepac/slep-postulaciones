@@ -9,15 +9,12 @@
                 <div class="cl-eyebrow">Certificados laborales · Administración</div>
                 <h1 class="cl-hero-title">Bases históricas de contratos</h1>
                 <p class="cl-hero-subtitle">
-                    Versiones utilizadas para calcular vigencia y antigüedad laboral.
+                    Administra los contratos que se usan para calcular la vigencia y la antigüedad laboral.
                 </p>
             </div>
         </div>
         <div class="cl-hero-actions">
             <a href="{{ route('certificados.index') }}" class="btn btn-outline-secondary"><i class="bi bi-arrow-left" aria-hidden="true"></i> Volver</a>
-            <a href="{{ route('certificados.importaciones.create') }}" class="btn btn-primary">
-                <i class="bi bi-upload" aria-hidden="true"></i> Nueva importación
-            </a>
         </div>
     </div>
 
@@ -25,23 +22,50 @@
         <div class="alert alert-success cl-alert" role="status"><i class="bi bi-check-circle" aria-hidden="true"></i>{{ session('status') }}</div>
     @endif
 
-    <div class="alert alert-info cl-alert">
-        Las importaciones se procesan en segundo plano. Una base procesada debe activarse
-        explícitamente antes de utilizarse para nuevas emisiones.
-    </div>
+    @error('base')
+        <div class="alert alert-warning cl-alert" role="alert">{{ $message }}</div>
+    @enderror
+
+    <section class="card cl-panel mb-4" aria-labelledby="titulo-base-vigente">
+        <div class="card-header">
+            <h2 class="cl-panel-title" id="titulo-base-vigente">Base vigente</h2>
+        </div>
+        <div class="card-body">
+            @if ($baseVigente)
+                <p class="mb-3">
+                    <a href="{{ route('certificados.importaciones.show', $baseVigente) }}">{{ $baseVigente->nombre_archivo }}</a>
+                    · {{ number_format($baseVigente->contratos_count, 0, ',', '.') }} contratos
+                </p>
+                <div class="cl-actions">
+                    <a href="{{ route('certificados.importaciones.registro') }}" class="btn btn-primary">
+                        <i class="bi bi-plus-lg" aria-hidden="true"></i> Registrar contrato
+                    </a>
+                    <a href="{{ route('certificados.importaciones.carga-masiva') }}" class="btn btn-outline-primary">
+                        <i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Carga masiva de contratos
+                    </a>
+                </div>
+            @else
+                <p class="mb-0">Activa una base histórica para incorporar contratos.</p>
+            @endif
+        </div>
+    </section>
 
     <div class="card cl-panel">
         <div class="card-header">
-            <div class="cl-panel-kicker">Versiones</div>
-            <h2 class="cl-panel-title">Historial de bases importadas</h2>
+            <div class="d-flex flex-wrap gap-3 justify-content-between align-items-center">
+                <h2 class="cl-panel-title">Historial de cargas y registros</h2>
+                <a href="{{ route('certificados.importaciones.create') }}" class="btn btn-outline-secondary">
+                    <i class="bi bi-upload" aria-hidden="true"></i> Importar base completa
+                </a>
+            </div>
         </div>
         <div class="table-responsive">
             <table class="table cl-table align-middle">
                 <thead>
                     <tr>
-                        <th>Archivo</th>
+                        <th>Origen</th>
                         <th>Estado</th>
-                        <th>Activa</th>
+                        <th>Tipo de carga</th>
                         <th>Registros</th>
                         <th>Subida por</th>
                         <th class="text-end">Acciones</th>
@@ -66,16 +90,24 @@
                             </td>
                             <td><span class="cl-chip {{ $estadoClase }}">{{ ucfirst(str_replace('_', ' ', $importacion->estado)) }}</span></td>
                             <td>
-                                @if ($importacion->es_vigente)
+                                @if ($importacion->base_destino_id)
+                                    <span class="cl-chip {{ $importacion->filas_incorporadas !== null ? 'is-success' : '' }}">
+                                        {{ $importacion->filas_incorporadas !== null ? 'Complemento aplicado' : 'Complemento' }}
+                                    </span>
+                                @elseif ($importacion->es_vigente)
                                     <span class="cl-chip is-success">Activa</span>
                                 @else
                                     <span class="cl-chip">Histórica</span>
                                 @endif
                             </td>
                             <td class="cl-table-meta">
-                                <div>Válidos: {{ number_format($importacion->filas_validas, 0, ',', '.') }}</div>
-                                <div>Omitidos: {{ number_format($importacion->filas_omitidas, 0, ',', '.') }}</div>
-                                <div>Duplicados: {{ number_format($importacion->filas_duplicadas, 0, ',', '.') }}</div>
+                                @if ($importacion->filas_incorporadas !== null)
+                                    <div>{{ number_format($importacion->filas_incorporadas, 0, ',', '.') }} incorporados</div>
+                                @else
+                                    <div>{{ number_format($importacion->filas_validas, 0, ',', '.') }} válidos</div>
+                                @endif
+                                <div>{{ number_format($importacion->filas_omitidas, 0, ',', '.') }} omitidos en el archivo</div>
+                                <div>{{ number_format($importacion->filas_duplicadas, 0, ',', '.') }} duplicados en el archivo</div>
                             </td>
                             <td>{{ $importacion->subidaPor?->nombre_completo ?: '—' }}</td>
                             <td><div class="cl-row-actions">

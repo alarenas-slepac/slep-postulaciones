@@ -7,9 +7,13 @@
             <span class="cl-hero-icon" aria-hidden="true"><i class="bi bi-upload"></i></span>
             <div>
                 <div class="cl-eyebrow">Certificados laborales · Bases históricas</div>
-                <h1 class="cl-hero-title">Importar historial de contratos</h1>
+                <h1 class="cl-hero-title">{{ $esComplemento ? 'Carga masiva de contratos' : 'Importar base completa' }}</h1>
                 <p class="cl-hero-subtitle">
-                    La carga queda pendiente hasta que finalice el procesamiento y sea activada.
+                    @if ($esComplemento)
+                        Sube un Excel con los contratos que quieras incorporar a {{ $baseVigente->nombre_archivo }}.
+                    @else
+                        Una vez procesado el archivo completo, podrás activarlo como base para las nuevas emisiones.
+                    @endif
                 </p>
             </div>
         </div>
@@ -19,6 +23,16 @@
             </a>
         </div>
     </div>
+
+    @if ($errors->any())
+        <div class="alert alert-danger cl-alert" role="alert" tabindex="-1" data-slep-errors>
+            <ul class="mb-0">
+                @foreach ($errors->all() as $error)
+                    <li>{{ $error }}</li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
 
     <div class="row g-4">
         <div class="col-lg-5">
@@ -36,6 +50,7 @@
                     </ul>
                     <p class="cl-section-help mb-0">
                         Fec.Finiq puede contener una fecha válida o el valor “Indefinido”.
+                        Incluye los encabezados en la primera fila de la primera hoja.
                         Las filas inválidas se omiten y quedan registradas como observaciones.
                     </p>
                 </div>
@@ -50,10 +65,13 @@
                 <div class="card-body">
                     <form
                         method="POST"
-                        action="{{ route('certificados.importaciones.store') }}"
+                        action="{{ route($esComplemento ? 'certificados.importaciones.carga-masiva.store' : 'certificados.importaciones.store') }}"
                         enctype="multipart/form-data"
                     >
                         @csrf
+                        @if ($esComplemento)
+                            <input type="hidden" name="base_destino_id" value="{{ $baseVigente->id }}">
+                        @endif
                         <div class="cl-section">
                             <label for="excel" class="form-label">Archivo Excel <span class="text-danger">*</span></label>
                             <input
@@ -62,12 +80,14 @@
                                 name="excel"
                                 accept=".xlsx,.xls"
                                 class="form-control @error('excel') is-invalid @enderror"
+                                aria-describedby="ayuda-excel @error('excel') error-excel @enderror"
+                                @error('excel') aria-invalid="true" @enderror
                                 required
                             >
                             @error('excel')
-                                <div class="invalid-feedback">{{ $message }}</div>
+                                <div id="error-excel" class="invalid-feedback">{{ $message }}</div>
                             @enderror
-                            <div class="form-text">Formatos .xlsx y .xls · Tamaño máximo: 50 MB.</div>
+                            <div id="ayuda-excel" class="form-text">Formatos .xlsx y .xls de hasta 50 MB.</div>
                         </div>
 
                         <div class="cl-actionbar mt-4">
