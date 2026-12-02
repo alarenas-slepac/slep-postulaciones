@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Jobs\ProcesarCostosMaeReemplazo;
+use App\Models\SolicitudReemplazoJornada;
 use App\Services\MaeCostoReemplazoReader;
 use App\Support\TipoReemplazo;
 use Illuminate\Http\UploadedFile;
@@ -51,6 +52,7 @@ class InformeSolicitudesReemplazoTest extends IsolatedSecurityTestCase
             $table->date('fecha_inicio');
             $table->date('fecha_inicio_trabajo')->nullable();
             $table->date('fecha_termino')->nullable();
+            $table->timestamp('reemplazo_ajuste_at')->nullable();
             $table->string('rut_reemplazo_normalizado')->nullable();
             $table->unsignedBigInteger('postulant_profile_id')->nullable();
             $table->unsignedBigInteger('contrato_trabajo_postulant_profile_id')->nullable();
@@ -64,7 +66,11 @@ class InformeSolicitudesReemplazoTest extends IsolatedSecurityTestCase
             $table->id();
             $table->unsignedBigInteger('solicitud_reemplazo_id');
             $table->string('financiamiento');
+            $table->decimal('titular_total', 8, 2)->default(0);
+            $table->decimal('reemplazo_total', 8, 2)->default(0);
+            $table->timestamps();
         });
+        (require database_path('migrations/2026_12_02_140000_add_solicitado_total_to_solicitud_reemplazo_jornadas.php'))->up();
 
         DB::table('establecimientos')->insert([
             ['id' => 1, 'comuna' => 'SAN PEDRO', 'sala_cuna' => false],
@@ -186,6 +192,49 @@ class InformeSolicitudesReemplazoTest extends IsolatedSecurityTestCase
                 });
         } finally {
             date_default_timezone_set($zonaAnterior);
+        }
+    }
+
+    public function test_jornadas_solicitadas_y_reemplazadas_con_promedios_por_solicitud_y_cobertura_historica(): void
+    {
+        DB::table('solicitud_reemplazo_jornadas')->insert([
+            ['solicitud_reemplazo_id' => 1, 'financiamiento' => 'SEP', 'titular_total' => 30, 'reemplazo_total' => 23.5],
+            ['solicitud_reemplazo_id' => 1, 'financiamiento' => 'PIE', 'titular_total' => 14, 'reemplazo_total' => 10],
+        ]);
+        $jornada = SolicitudReemplazoJornada::query()->create([
+            'solicitud_reemplazo_id' => 3, 'financiamiento' => 'SUBV GRAL', 'titular_total' => 35, 'reemplazo_total' => 30.25,
+        ]);
+        $jornada->update(['reemplazo_total' => 29.75]);
+        $this->assertSame('30.25', $jornada->fresh()->solicitado_total);
+        DB::table('solicitudes_reemplazo')->whereIn('id', [3, 5])->update(['reemplazo_ajuste_at' => '2026-02-09 14:00:00']);
+        DB::table('solicitud_reemplazo_jornadas')->where('solicitud_reemplazo_id', 5)
+            ->update(['titular_total' => 20, 'reemplazo_total' => 14]);
+
+        $rango = ['anio' => 2026, 'desde' => 1, 'hasta' => 2];
+        $this->actingAs($this->testUser(role: 3))->get(route(self::RUTA, $rango))
+            ->assertOk()->assertSee('Horas solicitadas')->assertSee('Horas reemplazadas')
+            ->assertViewHas('horasContrato', fn ($horas) =>
+                $horas['titular']['promedio'] === 39.67
+                && $horas['solicitadas'] === ['total' => 63.75, 'casos' => 2, 'promedio' => 31.88]
+                && $horas['reemplazadas'] === ['total' => 57.75, 'casos' => 2, 'promedio' => 28.88])
+            ->assertViewHas('grafico', fn ($grafico) =>
+                $grafico['meses'][0]['horas_contrato']['titular']['promedio'] === 39.5
+                && $grafico['meses'][1]['horas_contrato']['solicitadas']['total'] === null);
+
+        $excel = $this->get(route(self::RUTA, $rango + ['formato' => 'excel', 'estamento' => 'aaee']))
+            ->assertOk()->assertDownload('solicitudes-reemplazo-2026.xlsx');
+        $ruta = $excel->baseResponse->getFile()->getPathname();
+        try {
+            $libro = IOFactory::load($ruta);
+            $filas = $libro->getSheetByName('Resumen mensual')->rangeToArray('N2:T4', null, true, false);
+            $this->assertSame([
+                [35, 30.25, 30.25, 29.75, 29.75, 1, 1],
+                [40, null, null, 28, 28, 0, 1],
+                [37.5, 30.25, 30.25, 57.75, 28.88, 1, 2],
+            ], $filas);
+            $libro->disconnectWorksheets();
+        } finally {
+            File::delete($ruta);
         }
     }
 

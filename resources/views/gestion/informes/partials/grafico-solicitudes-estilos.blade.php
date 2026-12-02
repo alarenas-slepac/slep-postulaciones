@@ -13,6 +13,8 @@
     @media screen and (min-width: 768px) {
         .slep-listing .costos-mensuales th, .slep-listing .costos-mensuales td { width: auto; }
         .costos-mensuales td { text-align: right; font-variant-numeric: tabular-nums; }
+        .detalle-solicitudes { min-width: 74rem; }
+        .detalle-solicitudes small { font-size: .78rem; }
     }
     @media screen and (max-width: 767px) {
         .costos-mensuales tfoot, .costos-mensuales tfoot tr, .costos-mensuales th[scope="row"] { display: block; width: 100%; }

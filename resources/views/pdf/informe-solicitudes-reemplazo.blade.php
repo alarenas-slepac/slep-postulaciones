@@ -38,5 +38,9 @@
         <h2>Solicitudes, días y costos del período</h2>
         @include('gestion.informes.partials.costos-mensuales')
     </section>
+    <section class="resumen-costos">
+        <h2>Horas de contrato</h2>
+        @include('gestion.informes.partials.horas-contrato-mensuales')
+    </section>
 </body>
 </html>

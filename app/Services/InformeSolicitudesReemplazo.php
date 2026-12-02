@@ -25,6 +25,8 @@ final class InformeSolicitudesReemplazo
 
     public const DESGLOSES = ['grupo' => 'Estamento y JUNJI', 'tipo' => 'Tipo de reemplazo', 'comuna' => 'Comuna'];
 
+    private const TIPOS_HORAS = ['titular', 'solicitadas', 'reemplazadas'];
+
     public function resumir(int $anio, int $desde = 1, int $hasta = 12): Collection
     {
         $inicio = CarbonImmutable::create($anio, $desde, 1)->startOfDay();
@@ -33,6 +35,7 @@ final class InformeSolicitudesReemplazo
             'reemplazo_personal_id', 'aaee_categoria', 'contrato_trabajo_docx_path',
             'resolucion_docente_docx_path', 'resolucion_docente_firmada_pdf_path',
             'fecha_inicio', 'fecha_inicio_trabajo', 'fecha_termino',
+            'reemplazo_ajuste_at',
         ];
         if (Schema::hasColumn('solicitudes_reemplazo', 'padron_personal_snapshot')) {
             $columnas[] = 'padron_personal_snapshot';
@@ -45,7 +48,7 @@ final class InformeSolicitudesReemplazo
                 'establecimiento:id,comuna,sala_cuna',
                 'funcionarioTitular:id,estatuto',
                 'areaDesempeno:id,slug,estamento',
-                'jornadas:id,solicitud_reemplazo_id,financiamiento',
+                'jornadas:id,solicitud_reemplazo_id,financiamiento,titular_total,solicitado_total,reemplazo_total',
             ])
             ->lazyById(500);
 
@@ -65,12 +68,26 @@ final class InformeSolicitudesReemplazo
                 'total' => 0, 'reales' => 0, 'dias_solicitados' => 0, 'dias_autorizados' => 0,
             ];
             $resumen[$clave]['total']++;
-            $resumen[$clave]['reales'] += (int) in_array(strtolower(trim((string) $solicitud->estado)), self::ESTADOS_REALES, true);
+            $real = in_array(strtolower(trim((string) $solicitud->estado)), self::ESTADOS_REALES, true);
+            $resumen[$clave]['reales'] += (int) $real;
             $resumen[$clave]['dias_solicitados'] += DiasCalendario::inclusivos($solicitud->fecha_inicio, $solicitud->fecha_termino);
             $resumen[$clave]['dias_autorizados'] += DiasCalendario::inclusivos($solicitud->fecha_inicio_trabajo, $solicitud->fecha_termino);
+            foreach ($this->horasDeSolicitud($solicitud, $real) as $medida => $horas) {
+                if ($horas !== null) {
+                    $resumen[$clave]['horas_contrato'][$medida] ??= ['total' => 0, 'casos' => 0];
+                    $resumen[$clave]['horas_contrato'][$medida]['total'] += $horas;
+                    $resumen[$clave]['horas_contrato'][$medida]['casos']++;
+                }
+            }
         }
 
-        return collect($resumen)->sortBy([['mes', 'asc'], ['comuna', 'asc'], ['tipo', 'asc'], ['grupo', 'asc']])->values();
+        return collect($resumen)
+            ->map(function (array $fila) {
+                $fila['horas_contrato'] = $this->resumirHoras(collect([$fila]));
+
+                return $fila;
+            })
+            ->sortBy([['mes', 'asc'], ['comuna', 'asc'], ['tipo', 'asc'], ['grupo', 'asc']])->values();
     }
 
     public function grafico(Collection $filas, string $desglose, int $desde = 1, int $hasta = 12): array
@@ -90,11 +107,42 @@ final class InformeSolicitudesReemplazo
                 'mes' => $mes, 'total' => $filasMes->sum('total'), 'reales' => $filasMes->sum('reales'),
                 'dias_solicitados' => $filasMes->sum('dias_solicitados'),
                 'dias_autorizados' => $filasMes->sum('dias_autorizados'),
+                'horas_contrato' => $this->resumirHoras($filasMes),
                 'series' => $filasMes->groupBy($desglose)->map->sum('total'),
             ];
         });
 
         return ['meses' => $meses, 'series' => $series, 'maximo' => max(1, $meses->max('total'))];
+    }
+
+    public function resumirHoras(Collection $filas): array
+    {
+        $resultado = [];
+        foreach (self::TIPOS_HORAS as $medida) {
+            $casos = $filas->sum("horas_contrato.{$medida}.casos");
+            $total = $casos > 0 ? round($filas->sum("horas_contrato.{$medida}.total"), 2) : null;
+            $resultado[$medida] = ['total' => $total, 'casos' => $casos, 'promedio' => $casos > 0 ? round($total / $casos, 2) : null];
+        }
+
+        return $resultado;
+    }
+
+    private function horasDeSolicitud(SolicitudReemplazo $solicitud, bool $real): array
+    {
+        $jornadas = $solicitud->jornadas;
+        if ($jornadas->isEmpty()) {
+            return [];
+        }
+
+        // En solicitudes antiguas sin ajuste, la jornada registrada corresponde a la solicitada.
+        $campoSolicitado = $solicitud->reemplazo_ajuste_at ? 'solicitado_total' : 'reemplazo_total';
+        $solicitadas = $jornadas->map(fn ($jornada) => $jornada->solicitado_total ?? $jornada->{$campoSolicitado});
+
+        return [
+            'titular' => $jornadas->sum('titular_total'),
+            'solicitadas' => $solicitadas->containsStrict(null) ? null : $solicitadas->sum(),
+            'reemplazadas' => $real ? $jornadas->sum('reemplazo_total') : null,
+        ];
     }
 
     public static function claveGrupo(int $mes, string $tipo, string $comuna, string $estamento, string $ambito): string

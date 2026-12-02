@@ -157,6 +157,7 @@ class PadronConsumidoresTest extends TestCase
             }
             $t->timestamps();
         });
+        (require database_path('migrations/2026_12_02_140000_add_solicitado_total_to_solicitud_reemplazo_jornadas.php'))->up();
         Schema::create('permiso_sin_goce_excepciones', function (Blueprint $t) {
             $t->id(); $t->string('rut_normalizado'); $t->boolean('activo');
         });

@@ -61,6 +61,7 @@ class SolicitudReemplazoTipoValidationTest extends IsolatedSecurityTestCase
             '2026_04_08_210000_add_horas_aula_y_declaracion_to_solicitudes_reemplazo.php',
             '2026_04_09_010000_add_horario_titular_pdf_to_solicitudes_reemplazo.php',
             '2026_05_27_200000_add_reglas_minimas_to_reemplazos_tables.php',
+            '2026_12_02_140000_add_solicitado_total_to_solicitud_reemplazo_jornadas.php',
         ] as $migration) {
             (require database_path('migrations/'.$migration))->up();
         }
@@ -189,7 +190,9 @@ class SolicitudReemplazoTipoValidationTest extends IsolatedSecurityTestCase
 
         $payload['jornadas']['SUBV_GRAL']['basica'] = 14;
         $this->post($ruta, $payload)->assertSessionHasNoErrors()->assertRedirect(route('funcionario.solicitudes-reemplazo.index'));
-        $this->assertSame('14.00', SolicitudReemplazo::whereEstado('pendiente_uatp')->sole()->jornadas()->sole()->reemplazo_total);
+        $jornada = SolicitudReemplazo::whereEstado('pendiente_uatp')->sole()->jornadas()->sole();
+        $this->assertSame('14.00', $jornada->reemplazo_total);
+        $this->assertSame('14.00', $jornada->solicitado_total);
     }
 
     public function test_recalcula_la_propuesta_existente_y_bloquea_la_edicion_si_aumenta_la_jornada(): void
