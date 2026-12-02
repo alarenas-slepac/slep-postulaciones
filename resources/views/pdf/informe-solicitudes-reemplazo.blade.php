@@ -13,15 +13,20 @@
         .contexto, .filtros { color: #475569; font-size: 9pt; }
         .filtros { margin-bottom: 12pt; }
         .grafico-solicitudes th { font-family: "DejaVu Sans", sans-serif; font-weight: bold; }
+        .costos-mensuales { width:100%; border-collapse: collapse; font-size: 8pt; }
+        .costos-mensuales td, .costos-mensuales th { padding: 4pt; border-bottom: 1px solid #dbe4f0; text-align:right; }
+        .costos-mensuales th:first-child { text-align:left; }
+        .resumen-costos { page-break-before: always; }
     </style>
 </head>
 <body>
     <header>
         <p class="contexto">Plataforma SLEP Andalién Costa</p>
         <h1>Solicitudes de reemplazo por mes</h1>
-        <p>{{ $anio }} · {{ number_format($total, 0, ',', '.') }} solicitudes · {{ $desgloses[$desglose] }}</p>
+        <p>{{ $anio }} · {{ number_format($total, 0, ',', '.') }} solicitudes ({{ $reales }} reales) · {{ $desgloses[$desglose] }}</p>
     </header>
     <div class="filtros">
+        <p>{{ ucfirst($grafico['meses']->first()['etiqueta']) }} a {{ $grafico['meses']->last()['etiqueta'] }} de {{ $anio }}</p>
         <p>Período según el mes de ingreso de la solicitud. Incluye todos los estados.</p>
         @isset($filtros['tipo'])<p>Tipo de reemplazo · {{ $filtros['tipo'] }}</p>@endisset
         @isset($filtros['comuna'])<p>Comuna · {{ $filtros['comuna'] }}</p>@endisset
@@ -29,5 +34,9 @@
         @isset($filtros['ambito'])<p>Ámbito · {{ $ambitos[$filtros['ambito']] }}</p>@endisset
     </div>
     @include('gestion.informes.partials.grafico-solicitudes')
+    <section class="resumen-costos">
+        <h2>Solicitudes y costos del período</h2>
+        @include('gestion.informes.partials.costos-mensuales')
+    </section>
 </body>
 </html>

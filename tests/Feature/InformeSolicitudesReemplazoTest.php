@@ -2,7 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\ProcesarCostosMaeReemplazo;
+use App\Services\MaeCostoReemplazoReader;
 use App\Support\TipoReemplazo;
+use Illuminate\Http\UploadedFile;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
@@ -19,9 +24,11 @@ class InformeSolicitudesReemplazoTest extends IsolatedSecurityTestCase
     {
         parent::setUp();
         $this->withoutVite();
+        (require database_path('migrations/2026_12_02_120000_create_reemplazo_mae_costos.php'))->up();
         (require database_path('migrations/2026_02_03_144224_create_modules_table.php'))->up();
         Schema::create('establecimientos', function (Blueprint $table): void {
             $table->id();
+            $table->string('nombre_establecimiento')->nullable();
             $table->string('comuna')->nullable();
             $table->boolean('sala_cuna')->default(false);
         });
@@ -42,6 +49,11 @@ class InformeSolicitudesReemplazoTest extends IsolatedSecurityTestCase
             $table->string('tipo_reemplazo');
             $table->string('estado');
             $table->date('fecha_inicio');
+            $table->date('fecha_inicio_trabajo')->nullable();
+            $table->date('fecha_termino')->nullable();
+            $table->string('rut_reemplazo_normalizado')->nullable();
+            $table->unsignedBigInteger('postulant_profile_id')->nullable();
+            $table->unsignedBigInteger('contrato_trabajo_postulant_profile_id')->nullable();
             $table->string('aaee_categoria')->nullable();
             $table->string('contrato_trabajo_docx_path')->nullable();
             $table->string('resolucion_docente_docx_path')->nullable();
@@ -90,7 +102,7 @@ class InformeSolicitudesReemplazoTest extends IsolatedSecurityTestCase
 
     public function test_cuenta_por_mes_de_ingreso_y_distingue_tipo_comuna_estamento_y_junji(): void
     {
-        $this->actingAs($this->testUser(role: 3))->get(route(self::RUTA, ['anio' => 2026]))
+        $this->actingAs($this->testUser(role: 3))->get(route(self::RUTA, ['anio' => 2026, 'desde' => 1, 'hasta' => 12]))
             ->assertOk()
             ->assertViewHas('total', 6)
             ->assertViewHas('grafico', fn ($grafico) => $grafico['meses']->pluck('total')->all() === [3, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0])
@@ -105,7 +117,7 @@ class InformeSolicitudesReemplazoTest extends IsolatedSecurityTestCase
     public function test_exportaciones_respetan_los_filtros_y_validan_el_acceso(): void
     {
         $filtros = [
-            'anio' => 2026, 'tipo' => TipoReemplazo::LICENCIA_MATERNAL, 'comuna' => 'San Pedro de la Paz',
+            'anio' => 2026, 'desde' => 2, 'hasta' => 2, 'tipo' => TipoReemplazo::LICENCIA_MATERNAL, 'comuna' => 'San Pedro de la Paz',
             'ambito' => 'junji', 'estamento' => 'aaee', 'desglose' => 'comuna',
         ];
         $this->actingAs($this->testUser(role: 3))->get(route(self::RUTA, $filtros))
@@ -128,9 +140,158 @@ class InformeSolicitudesReemplazoTest extends IsolatedSecurityTestCase
         Storage::disk('local')->makeDirectory('fuentes-informe');
         $fuentes = Storage::disk('local')->path('fuentes-informe');
         config(['dompdf.options.font_dir' => $fuentes, 'dompdf.options.font_cache' => $fuentes]);
-        $pdf = $this->get(route(self::RUTA, $filtros + ['formato' => 'pdf']))
+        $pdf = $this->withoutExceptionHandling()->get(route(self::RUTA, $filtros + ['formato' => 'pdf']))
             ->assertOk()->assertHeader('content-type', 'application/pdf');
         $this->assertStringStartsWith('%PDF-', $pdf->getContent());
+        $this->withExceptionHandling();
         $this->actingAs($this->testUser(2))->get(route(self::RUTA, ['formato' => 'excel']))->assertForbidden();
+    }
+
+    public function test_rango_predeterminado_mensual_y_estados_reales(): void
+    {
+        $usuario = $this->testUser(role: 3);
+        foreach (['aceptado', 'cerrada', 'pendiente_uatp'] as $estado) {
+            DB::table('solicitudes_reemplazo')->insert([
+                'estado' => $estado, 'tipo_reemplazo' => 'Otras', 'fecha_inicio' => '2026-12-18', 'created_at' => '2026-12-18 10:00:00',
+            ]);
+        }
+        $this->actingAs($usuario)->get(route(self::RUTA, ['anio' => 2026]))->assertOk()
+            ->assertViewHas('total', 4)->assertViewHas('reales', 2)->assertSee('4 (2 reales)')->assertSee('Sin MAE');
+        $this->get(route(self::RUTA, ['anio' => 2026, 'desde' => 12, 'hasta' => 12]))->assertOk()
+            ->assertViewHas('total', 3)->assertViewHas('reales', 2)
+            ->assertViewHas('grafico', fn ($g) => $g['meses']->count() === 1);
+        $this->get(route(self::RUTA, ['desde' => 12, 'hasta' => 3]))->assertSessionHasErrors('hasta');
+        $this->actingAs($this->testUser(2))->post(route(self::RUTA.'.mae'))->assertForbidden();
+    }
+
+    public function test_carga_en_segundo_plano_reconcilia_rut_recargas_y_solicitudes_ambiguas(): void
+    {
+        (require database_path('migrations/0001_01_01_000002_create_jobs_table.php'))->up();
+        config(['queue.default' => 'sync']);
+        DB::table('establecimientos')->where('id', 1)->update(['nombre_establecimiento' => 'Escuela de prueba']);
+        $solicitud = [
+            'establecimiento_id' => 1, 'reemplazo_personal_id' => 1, 'fecha_inicio' => '2026-03-01',
+            'fecha_termino' => '2026-03-31', 'estado' => 'aceptada', 'tipo_reemplazo' => 'Otras',
+            'created_at' => '2026-03-02 10:00:00', 'rut_reemplazo_normalizado' => '123456785',
+        ];
+        DB::table('solicitudes_reemplazo')->insert($solicitud);
+        $this->actingAs($this->testUser(role: 3));
+        $archivo = $this->archivoMae();
+        try {
+            $subir = fn ($periodo) => $this->post(route(self::RUTA.'.mae'), ['periodo' => $periodo, 'mae' =>
+                new UploadedFile($archivo, 'mae.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true)]);
+            $subir('2026-03')->assertSessionHasNoErrors()->assertRedirect();
+            $subir('2026-03')->assertSessionHasNoErrors();
+            $subir('2026-04')->assertSessionHasNoErrors();
+            $this->assertDatabaseCount('jobs', 3);
+            $this->assertDatabaseHas('jobs', ['queue' => 'mae-reemplazos']);
+            $this->assertDatabaseCount('reemplazo_mae_hojas', 0);
+            $this->artisan('queue:work', ['connection' => ProcesarCostosMaeReemplazo::CONEXION, '--queue' => ProcesarCostosMaeReemplazo::COLA, '--stop-when-empty' => true, '--sleep' => 0])->assertExitCode(0);
+            $this->assertDatabaseHas('reemplazo_mae_cargas', ['id' => 2, 'estado' => 'procesada', 'filas' => 4]);
+            $this->assertDatabaseHas('reemplazo_mae_cargas', ['id' => 3, 'estado' => 'fallida']);
+            $this->assertDatabaseCount('reemplazo_mae_hojas', 2);
+            $this->assertEmpty(Storage::disk('local')->allFiles('imports/costos-reemplazos'));
+            $filtros = ['anio' => 2026, 'desde' => 3, 'hasta' => 4];
+            $this->get(route(self::RUTA, $filtros))->assertOk()->assertViewHas('resumenCosto', fn ($r) =>
+                $r['meses'] === 1 && $r['lineas'] === 4 && $r['haberes'] === 4000 && $r['empleador'] === 4332
+                && $r['vinculadas'] === 4 && $r['empleador_periodo'] === 4332);
+            $this->get(route(self::RUTA, $filtros + ['tipo' => 'Otras', 'comuna' => 'San Pedro de la Paz']))->assertOk()
+                ->assertViewHas('reales', 1)->assertViewHas('resumenCosto', fn ($r) => $r['vinculadas'] === 4)
+                ->assertViewHas('paginador', fn ($p) => $p->getCollection()->first()['costo']['empleador'] === 4332);
+            $xlsx = $this->get(route(self::RUTA, $filtros + ['formato' => 'excel']))->assertOk()->baseResponse->getFile()->getPathname();
+            try {
+                $libro = IOFactory::load($xlsx);
+                $hoja = $libro->getSheetByName('Resumen mensual');
+                $this->assertEquals(4332, $hoja->getCell('F2')->getValue());
+                $this->assertNull($hoja->getCell('F3')->getValue());
+                $this->assertSame('Sin MAE', (string) $hoja->getCell('D3')->getValue());
+                $this->assertSame(5, $libro->getSheetByName('Conciliación MAE')->getHighestDataRow());
+                $libro->disconnectWorksheets();
+            } finally {
+                File::delete($xlsx);
+            }
+            DB::table('solicitudes_reemplazo')->insert($solicitud);
+            $this->get(route(self::RUTA, $filtros))->assertOk()->assertViewHas('reales', 2)
+                ->assertViewHas('resumenCosto', fn ($r) => $r['lineas'] === 4 && $r['vinculadas'] === 0 && $r['haberes_periodo'] === 0);
+        } finally {
+            File::delete($archivo);
+        }
+    }
+
+    public function test_hoja_posterior_prevalece_y_los_costos_incompletos_se_distinguen_del_cero(): void
+    {
+        $fila = [
+            'rut' => '12345678-5', 'nombre' => 'Persona de prueba', 'contrato' => 'Suplencia',
+            'lugar' => 'Lugar de prueba', 'estamento' => 'docente', 'haberes' => 180, 'empleador' => null,
+            'inicio' => null, 'termino' => null,
+        ];
+        foreach ([[2, 'SPP', [$fila]], [1, 'SPP', []], [1, 'LOTA', []]] as [$cargaId, $hoja, $registros]) {
+            DB::table('reemplazo_mae_hojas')->insert(['carga_id' => $cargaId, 'periodo' => '2026-03', 'hoja' => $hoja, 'registros' => json_encode($registros)]);
+        }
+        DB::table('roles')->insert(['id' => 4, 'name' => 'coordinador_uatp', 'guard_name' => 'web']);
+        $this->actingAs($this->testUser(role: 4));
+        $rango = ['anio' => 2026, 'desde' => 3, 'hasta' => 3];
+        $this->get(route(self::RUTA, $rango))->assertOk()->assertSee('Incompleto')->assertDontSee('Encolar MAE')
+            ->assertViewHas('resumenCosto', fn ($r) => $r['meses'] === 1 && $r['haberes'] === 180 && $r['faltantes'] === 1);
+        $this->get(route(self::RUTA, $rango + ['comuna' => 'Lota']))->assertOk()->assertViewHas('resumenCosto',
+            fn ($r) => $r['meses'] === 1 && $r['haberes'] === 0 && $r['faltantes'] === 0);
+        $this->post(route(self::RUTA.'.mae'))->assertForbidden();
+        $xlsx = $this->get(route(self::RUTA, $rango + ['formato' => 'excel']))->assertOk()->baseResponse->getFile()->getPathname();
+        try {
+            $libro = IOFactory::load($xlsx);
+            $this->assertNull($libro->getSheetByName('Conciliación MAE'));
+            $this->assertNull($libro->getSheetByName('Resumen mensual')->getCell('F2')->getValue());
+            $libro->disconnectWorksheets();
+        } finally {
+            File::delete($xlsx);
+        }
+    }
+
+    public function test_migracion_repara_indice_si_el_ddl_quedo_incompleto(): void
+    {
+        Schema::table('reemplazo_mae_hojas', fn (Blueprint $table) => $table->dropUnique('rmh_periodo_hoja_carga'));
+        DB::table('reemplazo_mae_hojas')->insert(['carga_id' => 1, 'hoja' => 'SPP', 'periodo' => '2026-03', 'registros' => '[]']);
+        $migracion = require database_path('migrations/2026_12_02_120000_create_reemplazo_mae_costos.php');
+        $migracion->up();
+        $migracion->up();
+        $this->assertTrue(Schema::hasIndex('reemplazo_mae_hojas', 'rmh_periodo_hoja_carga'));
+        $this->assertDatabaseCount('reemplazo_mae_hojas', 1);
+    }
+
+    public function test_junji_usa_departamento_laboral_y_distingue_aportes_ausentes(): void
+    {
+        $libro = new Spreadsheet;
+        $libro->getActiveSheet()->setTitle('JUNJI')->fromArray([
+            ['rut', 'nombre', 'Tipo_de_Contrato', 'Ano_Remun', 'Mes_Remun', 'TOTAL HABERES', 'planta', 'departamento', 'comuna'],
+            ['12345678-5', 'Persona de prueba', 'Reemplazo', 2026, 3, 3000, 'EDUCADORA DE PARVULOS', 'JUNJI SAN PEDRO', 'LOTA'],
+        ]);
+        $archivo = tempnam(sys_get_temp_dir(), 'junji-test-');
+        try {
+            (new Xlsx($libro))->save($archivo);
+            $fila = app(MaeCostoReemplazoReader::class)->leer($archivo, '2026-03')['JUNJI'][0];
+            $this->assertSame('San Pedro de la Paz', $fila['comuna_laboral']);
+            $this->assertSame('docente', $fila['estamento']);
+            $this->assertSame(3000, $fila['haberes']);
+            $this->assertNull($fila['empleador']);
+        } finally {
+            $libro->disconnectWorksheets();
+            File::delete($archivo);
+        }
+    }
+
+    private function archivoMae(): string
+    {
+        $libro = new Spreadsheet;
+        $hoja = $libro->getActiveSheet()->setTitle('SPP');
+        $hoja->fromArray([['rut', 'nombre', 'Tipo_Contrato', 'Ano_Remun', 'Mes_Remun', 'TOTAL HABERES', 'COSTO TOTAL',
+            'planta', 'Ubicación', 'Seg.Inv.Sob.(Emp)', 'Seg.Cesantia (Emp)', 'ACHS', 'Aporte Adicional AFP', 'Cotización Expectativa de Vi']]);
+        foreach (['Suplencia', 'Reemplazo', '(s) Contrata', 'Plazo Fijo SEP(S)', 'Contrato (s) PIE', 'Planta'] as $i => $tipo) {
+            $hoja->fromArray([['12345678-5', 'Persona de prueba', $tipo, 2026, 3, 1000, $i === 0 ? 1152 : null,
+                'Docente', 'Esc. de prueba', 10, 20, 10, 10, 10]], null, 'A'.($i + 2));
+        }
+        $archivo = tempnam(sys_get_temp_dir(), 'mae-test-');
+        (new Xlsx($libro))->save($archivo);
+        $libro->disconnectWorksheets();
+        return $archivo;
     }
 }

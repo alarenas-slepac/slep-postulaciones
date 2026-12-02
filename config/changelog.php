@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.01.731',
+    'current_version' => '2026.12.02.732',
     'entries' => [
+        [
+            'version' => '2026.12.02.732',
+            'title' => 'Costos MAE y solicitudes reales por período',
+            'summary' => 'El informe de reemplazos permite seleccionar meses, distingue solicitudes aceptadas y cerradas y presenta haberes y costo empleador por mes de remuneración. Los MAE se importan en segundo plano.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp'],
+            'published_at' => '2026-12-02',
+        ],
         [
             'version' => '2026.12.01.731',
             'title' => 'Informe mensual de solicitudes de reemplazo',

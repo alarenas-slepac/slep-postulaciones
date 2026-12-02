@@ -2,7 +2,7 @@
 
 @push('styles')
     @vite('resources/js/slep-listados.js')
-    @include('gestion.informes.partials.grafico-solicitudes-estilos')
+    @include('gestion.informes.partials.grafico-solicitudes-estilos', ['pantalla' => true])
 @endpush
 
 @section('content')
@@ -20,6 +20,9 @@
             <a class="slep-listing__button slep-listing__button--secondary" href="{{ route('gestion.informes.index') }}">Volver a Informes</a>
         </header>
 
+        @if (session('mae_encolado'))
+            <div class="alert alert-success" role="status">{{ session('mae_encolado') }}</div>
+        @endif
         @if ($errors->any())
             <div class="slep-listing__notice slep-listing__notice--danger" role="alert" tabindex="-1" data-slep-errors>
                 <ul class="mb-0">
@@ -33,9 +36,19 @@
             <form method="GET" action="{{ route($ruta) }}" class="slep-listing__filters" data-slep-filter-form>
                 <div class="row g-3">
                     <div class="col-md-4 col-xl-2">
-                        <label for="anio" class="form-label">Año de ingreso</label>
+                        <label for="anio" class="form-label">Año del informe</label>
                         <input id="anio" type="number" name="anio" class="form-control" value="{{ $anio }}" min="1000" max="9998" required>
                     </div>
+                    @foreach (['desde' => 'Mes inicial', 'hasta' => 'Mes final'] as $campo => $etiqueta)
+                        <div class="col-md-4 col-xl-2">
+                            <label for="{{ $campo }}" class="form-label">{{ $etiqueta }}</label>
+                            <select id="{{ $campo }}" name="{{ $campo }}" class="form-select" aria-describedby="ayuda-meses">
+                                @for ($n = 1; $n <= 12; $n++)
+                                    <option value="{{ $n }}" @selected($filtros[$campo] == $n)>{{ ucfirst(\Carbon\CarbonImmutable::create(2000, $n, 1)->locale('es')->isoFormat('MMMM')) }}</option>
+                                @endfor
+                            </select>
+                        </div>
+                    @endforeach
                     <div class="col-md-4 col-xl-3">
                         <label for="tipo" class="form-label">Tipo de reemplazo</label>
                         <select id="tipo" name="tipo" class="form-select">
@@ -81,6 +94,7 @@
                         </select>
                     </div>
                 </div>
+                <p class="small slep-listing__muted mt-2 mb-0" id="ayuda-meses">Para consultar un solo mes, selecciónalo como inicial y final.</p>
                 <div class="slep-listing__filter-actions justify-content-end">
                     <div class="slep-listing__actions">
                         <a href="{{ route($ruta) }}" class="slep-listing__button slep-listing__button--secondary">Limpiar</a>
@@ -92,17 +106,20 @@
             </form>
         </section>
 
+        <section class="slep-listing__panel" aria-labelledby="resumen-costos">
+            <div class="slep-listing__panel-header"><h2 id="resumen-costos">Solicitudes y costos del período</h2></div>
+            <div class="slep-listing__filters">@include('gestion.informes.partials.costos-mensuales')</div>
+        </section>
+
         <section class="slep-listing__panel" aria-labelledby="titulo-grafico">
             <div class="slep-listing__panel-header">
                 <div>
                     <h2 id="titulo-grafico">Solicitudes por mes</h2>
-                    <p class="mb-0 slep-listing__muted">{{ $anio }} · {{ number_format($total, 0, ',', '.') }} solicitudes · {{ $desgloses[$desglose] }}</p>
+                    <p class="mb-0 slep-listing__muted">{{ $anio }} · {{ number_format($total, 0, ',', '.') }} solicitudes ({{ $reales }} reales) · {{ $desgloses[$desglose] }}</p>
                 </div>
-                @if ($total)
-                    <a href="{{ route($ruta, $filtros + ['formato' => 'pdf']) }}" class="slep-listing__button slep-listing__button--secondary">
-                        <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Descargar gráfico PDF
-                    </a>
-                @endif
+                <a href="{{ route($ruta, $filtros + ['formato' => 'pdf']) }}" class="slep-listing__button slep-listing__button--secondary">
+                    <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Descargar gráfico PDF
+                </a>
             </div>
             <div class="slep-listing__filters">@include('gestion.informes.partials.grafico-solicitudes')</div>
         </section>
@@ -110,11 +127,9 @@
         <section class="slep-listing__panel" aria-labelledby="titulo-detalle">
             <div class="slep-listing__panel-header">
                 <h2 id="titulo-detalle">Detalle por mes, tipo y comuna</h2>
-                @if ($total)
-                    <a href="{{ route($ruta, $filtros + ['formato' => 'excel']) }}" class="slep-listing__button slep-listing__button--secondary">
-                        <i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Descargar tabla Excel
-                    </a>
-                @endif
+                <a href="{{ route($ruta, $filtros + ['formato' => 'excel']) }}" class="slep-listing__button slep-listing__button--secondary">
+                    <i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Descargar tabla Excel
+                </a>
             </div>
             @if ($total)
                 <div class="slep-listing__table-wrap">
@@ -122,22 +137,31 @@
                         <thead role="rowgroup">
                             <tr role="row">
                                 <th scope="col" role="columnheader" style="width: 12%">Mes</th>
-                                <th scope="col" role="columnheader" style="width: 28%">Tipo de reemplazo</th>
-                                <th scope="col" role="columnheader" style="width: 20%">Comuna</th>
-                                <th scope="col" role="columnheader" style="width: 21%">Estamento</th>
+                                <th scope="col" role="columnheader" style="width: 22%">Tipo de reemplazo</th>
+                                <th scope="col" role="columnheader" style="width: 16%">Comuna</th>
+                                <th scope="col" role="columnheader" style="width: 15%">Estamento</th>
                                 <th scope="col" role="columnheader">Ámbito</th>
-                                <th scope="col" role="columnheader" class="text-md-end">Solicitudes</th>
+                                <th scope="col" role="columnheader" class="text-md-end">Solicitudes (reales)</th>
+                                <th scope="col" role="columnheader">Costo vinculado</th>
                             </tr>
                         </thead>
                         <tbody role="rowgroup">
                             @foreach ($paginador as $fila)
                                 <tr role="row">
-                                    <td role="cell" data-label="Mes">{{ ucfirst($grafico['meses'][$fila['mes'] - 1]['etiqueta']) }}</td>
+                                    <td role="cell" data-label="Mes">{{ ucfirst($grafico['meses'][$fila['mes'] - $desde]['etiqueta']) }}</td>
                                     <td role="cell" data-label="Tipo de reemplazo">{{ $fila['tipo'] }}</td>
                                     <td role="cell" data-label="Comuna">{{ $fila['comuna'] }}</td>
                                     <td role="cell" data-label="Estamento">{{ $estamentos[$fila['estamento']] }}</td>
                                     <td role="cell" data-label="Ámbito">{{ $ambitos[$fila['ambito']] }}</td>
-                                    <td role="cell" data-label="Solicitudes" class="text-md-end fw-bold">{{ number_format($fila['total'], 0, ',', '.') }}</td>
+                                    <td role="cell" data-label="Solicitudes" class="text-md-end fw-bold">{{ $fila['total'] }} ({{ $fila['reales'] }})</td>
+                                    <td role="cell" data-label="Costo vinculado">
+                                        @if ($fila['costo'])
+                                            <div>Haberes {{ '$'.number_format($fila['costo']['haberes'], 0, ',', '.') }}</div>
+                                            <div>Empleador {{ $fila['costo']['faltantes'] ? 'incompleto' : '$'.number_format($fila['costo']['empleador'], 0, ',', '.') }}</div>
+                                        @else
+                                            <span class="slep-listing__muted">Sin pagos vinculados</span>
+                                        @endif
+                                    </td>
                                 </tr>
                             @endforeach
                         </tbody>
@@ -148,5 +172,6 @@
                 <p class="slep-listing__empty mb-0">Sin resultados para mostrar.</p>
             @endif
         </section>
+        @if ($administra) @include('gestion.informes.partials.carga-mae') @endif
     </div>
 @endsection
