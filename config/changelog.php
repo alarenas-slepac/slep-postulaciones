@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.02.733',
+    'current_version' => '2026.12.02.734',
     'entries' => [
+        [
+            'version' => '2026.12.02.734',
+            'title' => 'Días solicitados y autorizados de reemplazo',
+            'summary' => 'La estadística de solicitudes incorpora los días corridos solicitados y autorizados por mes de ingreso, con sus totales en el informe, el PDF y el Excel.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp'],
+            'published_at' => '2026-12-02',
+        ],
         [
             'version' => '2026.12.02.733',
             'title' => 'Nuevos contratos en la base histórica vigente',

@@ -107,7 +107,7 @@
         </section>
 
         <section class="slep-listing__panel" aria-labelledby="resumen-costos">
-            <div class="slep-listing__panel-header"><h2 id="resumen-costos">Solicitudes y costos del período</h2></div>
+            <div class="slep-listing__panel-header"><h2 id="resumen-costos">Solicitudes, días y costos del período</h2></div>
             <div class="slep-listing__filters">@include('gestion.informes.partials.costos-mensuales')</div>
         </section>
 
@@ -136,12 +136,14 @@
                     <table class="slep-listing__table" role="table" aria-labelledby="titulo-detalle">
                         <thead role="rowgroup">
                             <tr role="row">
-                                <th scope="col" role="columnheader" style="width: 12%">Mes</th>
-                                <th scope="col" role="columnheader" style="width: 22%">Tipo de reemplazo</th>
-                                <th scope="col" role="columnheader" style="width: 16%">Comuna</th>
-                                <th scope="col" role="columnheader" style="width: 15%">Estamento</th>
+                                <th scope="col" role="columnheader" style="width: 9%">Mes</th>
+                                <th scope="col" role="columnheader" style="width: 19%">Tipo de reemplazo</th>
+                                <th scope="col" role="columnheader" style="width: 13%">Comuna</th>
+                                <th scope="col" role="columnheader" style="width: 14%">Estamento</th>
                                 <th scope="col" role="columnheader">Ámbito</th>
                                 <th scope="col" role="columnheader" class="text-md-end">Solicitudes (reales)</th>
+                                <th scope="col" role="columnheader" class="text-md-end">Días solicitados</th>
+                                <th scope="col" role="columnheader" class="text-md-end">Días autorizados</th>
                                 <th scope="col" role="columnheader">Costo vinculado</th>
                             </tr>
                         </thead>
@@ -154,6 +156,8 @@
                                     <td role="cell" data-label="Estamento">{{ $estamentos[$fila['estamento']] }}</td>
                                     <td role="cell" data-label="Ámbito">{{ $ambitos[$fila['ambito']] }}</td>
                                     <td role="cell" data-label="Solicitudes" class="text-md-end fw-bold">{{ $fila['total'] }} ({{ $fila['reales'] }})</td>
+                                    <td role="cell" data-label="Días solicitados" class="text-md-end">{{ number_format($fila['dias_solicitados'], 0, ',', '.') }}</td>
+                                    <td role="cell" data-label="Días autorizados" class="text-md-end">{{ number_format($fila['dias_autorizados'], 0, ',', '.') }}</td>
                                     <td role="cell" data-label="Costo vinculado">
                                         @if ($fila['costo'])
                                             <div>Haberes {{ '$'.number_format($fila['costo']['haberes'], 0, ',', '.') }}</div>
