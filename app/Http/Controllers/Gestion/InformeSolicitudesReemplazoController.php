@@ -23,6 +23,14 @@ use Throwable;
 
 class InformeSolicitudesReemplazoController extends Controller
 {
+    private const ENCABEZADOS_HORAS = [
+        'Promedio semanal titular (h)', 'Horas de contrato solicitadas (h/semana)',
+        'Promedio semanal solicitado (h)', 'Horas de contrato reemplazadas (h/semana)',
+        'Promedio semanal reemplazado (h)', 'Solicitudes con horas solicitadas', 'Solicitudes con horas reemplazadas',
+    ];
+
+    private const ANCHOS_HORAS = [30, 42, 33, 44, 34, 35, 36];
+
     public function __invoke(Request $request, InformeSolicitudesReemplazo $informe, InformeCostosMaeReemplazo $mae)
     {
         $filtros = $request->validate([
@@ -62,6 +70,7 @@ class InformeSolicitudesReemplazoController extends Controller
         $costos = $mae->resumir($anio, $desde, $hasta, $filtros, $formato === 'excel' && $administra);
         $filas = $filas->map(fn ($fila) => $fila + ['costo' => $costos['porGrupo'][$fila['clave']] ?? null]);
         $grafico = $informe->grafico($filas, $desglose, $desde, $hasta);
+        $horasContrato = $informe->resumirHoras($filas);
         $cubiertos = collect($costos['mensual'])->filter(fn ($mes) => $mes['hojas'] !== []);
         $resumenCosto = [
             'meses' => $cubiertos->count(), 'haberes' => $cubiertos->sum('haberes'), 'faltantes' => $cubiertos->sum('faltantes'),
@@ -70,7 +79,7 @@ class InformeSolicitudesReemplazoController extends Controller
             'vinculadas' => $cubiertos->sum('vinculadas'), 'lineas' => $cubiertos->sum('lineas'),
         ];
         if ($formato === 'excel') {
-            return $this->excel($filas, $anio, $grafico, $costos, $resumenCosto);
+            return $this->excel($filas, $anio, $grafico, $costos, $resumenCosto, $horasContrato);
         }
 
         $reales = $filas->sum('reales');
@@ -78,7 +87,7 @@ class InformeSolicitudesReemplazoController extends Controller
         $estamentos = InformeSolicitudesReemplazo::ESTAMENTOS;
         $ambitos = InformeSolicitudesReemplazo::AMBITOS;
         $desgloses = InformeSolicitudesReemplazo::DESGLOSES;
-        $datos = compact('anio', 'desglose', 'filtros', 'grafico', 'total', 'reales', 'estamentos', 'ambitos', 'desgloses', 'costos', 'resumenCosto', 'desde', 'hasta');
+        $datos = compact('anio', 'desglose', 'filtros', 'grafico', 'total', 'reales', 'estamentos', 'ambitos', 'desgloses', 'costos', 'resumenCosto', 'desde', 'hasta', 'horasContrato');
 
         if ($formato === 'pdf') {
             return Pdf::loadView('pdf.informe-solicitudes-reemplazo', $datos)
@@ -123,7 +132,7 @@ class InformeSolicitudesReemplazoController extends Controller
             ->with('mae_encolado', 'MAE en cola. Puedes seguir usando el informe mientras se procesa.');
     }
 
-    private function excel(Collection $filas, int $anio, array $grafico, array $costos, array $resumen): BinaryFileResponse
+    private function excel(Collection $filas, int $anio, array $grafico, array $costos, array $resumen, array $horasContrato): BinaryFileResponse
     {
         $directorio = storage_path('app/tmp');
         File::ensureDirectoryExists($directorio);
@@ -136,8 +145,8 @@ class InformeSolicitudesReemplazoController extends Controller
             $libro = new StreamingXlsxWriter($ruta);
             $hoja = $libro->addSheet('Solicitudes '.$anio, [
                 'Mes de ingreso', 'Tipo de reemplazo', 'Comuna', 'Estamento', 'Ámbito', 'Solicitudes', 'Reales', 'Haberes vinculados', 'Costo empleador vinculado',
-                'Días solicitados', 'Días autorizados',
-            ], [17, 72, 27, 33, 15, 15, 15, 24, 28, 20, 22]);
+                'Días solicitados', 'Días autorizados', ...self::ENCABEZADOS_HORAS,
+            ], [17, 72, 27, 33, 15, 15, 15, 24, 28, 20, 22, ...self::ANCHOS_HORAS]);
             foreach ($filas as $fila) {
                 $libro->appendRow($hoja, [
                     sprintf('%04d-%02d', $anio, $fila['mes']),
@@ -145,17 +154,18 @@ class InformeSolicitudesReemplazoController extends Controller
                     InformeSolicitudesReemplazo::AMBITOS[$fila['ambito']], $fila['total'], $fila['reales'], $fila['costo']['haberes'] ?? null,
                     empty($fila['costo']['faltantes']) ? ($fila['costo']['empleador'] ?? null) : null,
                     $fila['dias_solicitados'], $fila['dias_autorizados'],
+                    ...$this->celdasHoras($fila['horas_contrato']),
                 ]);
             }
             $libro->appendRow($hoja, ['Total', '', '', '', '', $filas->sum('total'), $filas->sum('reales'),
                 $resumen['meses'] ? $resumen['haberes_periodo'] : null,
                 $resumen['meses'] && ! $resumen['faltantes_periodo'] ? $resumen['empleador_periodo'] : null,
-                $filas->sum('dias_solicitados'), $filas->sum('dias_autorizados')],
-                array_fill_keys([1, 6, 7, 8, 9, 10, 11], StreamingXlsxWriter::STYLE_HEADER));
+                $filas->sum('dias_solicitados'), $filas->sum('dias_autorizados'), ...$this->celdasHoras($horasContrato)],
+                array_fill_keys([1, ...range(6, 11 + count(self::ENCABEZADOS_HORAS))], StreamingXlsxWriter::STYLE_HEADER));
             $mensual = $libro->addSheet('Resumen mensual', ['Mes', 'Solicitudes', 'Reales', 'Hojas MAE cargadas', 'Haberes brutos MAE',
                 'Costo empleador MAE', 'Haberes vinculados al período', 'Costo empleador vinculado', 'Pagos vinculados', 'Pagos MAE', 'Costos sin determinar',
-                'Días solicitados', 'Días autorizados'],
-                [16, 17, 15, 42, 25, 25, 30, 30, 20, 18, 24, 20, 22]);
+                'Días solicitados', 'Días autorizados', ...self::ENCABEZADOS_HORAS],
+                [16, 17, 15, 42, 25, 25, 30, 30, 20, 18, 24, 20, 22, ...self::ANCHOS_HORAS]);
             foreach ($grafico['meses'] as $mes) {
                 $m = $costos['mensual'][$mes['mes']];
                 $cargado = $m['hojas'] !== [];
@@ -164,14 +174,14 @@ class InformeSolicitudesReemplazoController extends Controller
                     $cargado && ! $m['faltantes'] ? $m['empleador'] : null, $cargado ? $m['haberes_periodo'] : null,
                     $cargado && ! $m['faltantes_periodo'] ? $m['empleador_periodo'] : null,
                     $cargado ? $m['vinculadas'] : null, $cargado ? $m['lineas'] : null, $cargado ? $m['faltantes'] : null,
-                    $mes['dias_solicitados'], $mes['dias_autorizados']]);
+                    $mes['dias_solicitados'], $mes['dias_autorizados'], ...$this->celdasHoras($mes['horas_contrato'])]);
             }
             $libro->appendRow($mensual, ['Total del período', $filas->sum('total'), $filas->sum('reales'),
                 $resumen['meses'].' de '.$grafico['meses']->count().' meses con MAE',
                 $resumen['meses'] ? $resumen['haberes'] : null, $resumen['meses'] && ! $resumen['faltantes'] ? $resumen['empleador'] : null,
                 $resumen['meses'] ? $resumen['haberes_periodo'] : null, $resumen['meses'] && ! $resumen['faltantes_periodo'] ? $resumen['empleador_periodo'] : null,
                 $resumen['vinculadas'], $resumen['lineas'], $resumen['faltantes'],
-                $filas->sum('dias_solicitados'), $filas->sum('dias_autorizados')]);
+                $filas->sum('dias_solicitados'), $filas->sum('dias_autorizados'), ...$this->celdasHoras($horasContrato)]);
             if ($costos['detalle']) {
                 $detalle = $libro->addSheet('Conciliación MAE', ['Mes de remuneración', 'Hoja', 'RUT', 'Nombre', 'Tipo de contrato', 'Ubicación',
                     'Comuna', 'Estamento', 'ID solicitud', 'Tipo reemplazo', 'Ingreso solicitud', 'Haberes brutos', 'Costo empleador', 'Conciliación'],
@@ -189,5 +199,15 @@ class InformeSolicitudesReemplazoController extends Controller
         return response()->download($ruta, "solicitudes-reemplazo-{$anio}.xlsx", [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         ])->deleteFileAfterSend(true);
+    }
+
+    private function celdasHoras(array $horas): array
+    {
+        return [
+            $horas['titular']['promedio'],
+            $horas['solicitadas']['total'], $horas['solicitadas']['promedio'],
+            $horas['reemplazadas']['total'], $horas['reemplazadas']['promedio'],
+            $horas['solicitadas']['casos'], $horas['reemplazadas']['casos'],
+        ];
     }
 }

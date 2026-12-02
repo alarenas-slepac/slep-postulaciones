@@ -111,6 +111,11 @@
             <div class="slep-listing__filters">@include('gestion.informes.partials.costos-mensuales')</div>
         </section>
 
+        <section class="slep-listing__panel" aria-labelledby="horas-contrato">
+            <div class="slep-listing__panel-header"><h2 id="horas-contrato">Horas de contrato</h2></div>
+            <div class="slep-listing__filters">@include('gestion.informes.partials.horas-contrato-mensuales')</div>
+        </section>
+
         <section class="slep-listing__panel" aria-labelledby="titulo-grafico">
             <div class="slep-listing__panel-header">
                 <div>
@@ -133,7 +138,7 @@
             </div>
             @if ($total)
                 <div class="slep-listing__table-wrap">
-                    <table class="slep-listing__table" role="table" aria-labelledby="titulo-detalle">
+                    <table class="slep-listing__table detalle-solicitudes" role="table" aria-labelledby="titulo-detalle">
                         <thead role="rowgroup">
                             <tr role="row">
                                 <th scope="col" role="columnheader" style="width: 9%">Mes</th>
@@ -144,6 +149,9 @@
                                 <th scope="col" role="columnheader" class="text-md-end">Solicitudes (reales)</th>
                                 <th scope="col" role="columnheader" class="text-md-end">Días solicitados</th>
                                 <th scope="col" role="columnheader" class="text-md-end">Días autorizados</th>
+                                <th scope="col" role="columnheader" class="text-md-end">Promedio titular</th>
+                                <th scope="col" role="columnheader" class="text-md-end">Horas solicitadas</th>
+                                <th scope="col" role="columnheader" class="text-md-end">Horas reemplazadas</th>
                                 <th scope="col" role="columnheader">Costo vinculado</th>
                             </tr>
                         </thead>
@@ -158,6 +166,7 @@
                                     <td role="cell" data-label="Solicitudes" class="text-md-end fw-bold">{{ $fila['total'] }} ({{ $fila['reales'] }})</td>
                                     <td role="cell" data-label="Días solicitados" class="text-md-end">{{ number_format($fila['dias_solicitados'], 0, ',', '.') }}</td>
                                     <td role="cell" data-label="Días autorizados" class="text-md-end">{{ number_format($fila['dias_autorizados'], 0, ',', '.') }}</td>
+                                    @include('gestion.informes.partials.horas-contrato-celdas', ['horas' => $fila['horas_contrato']])
                                     <td role="cell" data-label="Costo vinculado">
                                         @if ($fila['costo'])
                                             <div>Haberes {{ '$'.number_format($fila['costo']['haberes'], 0, ',', '.') }}</div>

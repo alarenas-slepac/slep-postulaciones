@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.02.734',
+    'current_version' => '2026.12.02.735',
     'entries' => [
+        [
+            'version' => '2026.12.02.735',
+            'title' => 'Jornadas de contrato en la estadística de reemplazos',
+            'summary' => 'Muestra la jornada semanal promedio de titulares y los totales y promedios de las horas solicitadas y reemplazadas. Las nuevas solicitudes conservan la jornada que presentó el establecimiento.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp'],
+            'published_at' => '2026-12-02',
+        ],
         [
             'version' => '2026.12.02.734',
             'title' => 'Días solicitados y autorizados de reemplazo',
