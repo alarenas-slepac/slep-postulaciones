@@ -330,12 +330,23 @@ Route::middleware(['auth', 'verified', 'ensure.module'])->group(function () {
                         ->name('create');
                     Route::post('/', [CertificadoImportacionController::class, 'store'])
                         ->name('store');
+                    Route::get('/registro', [CertificadoImportacionController::class, 'crearRegistro'])
+                        ->name('registro');
+                    Route::post('/registro', [CertificadoImportacionController::class, 'guardarRegistro'])
+                        ->name('registro.store');
+                    Route::get('/carga-masiva', [CertificadoImportacionController::class, 'create'])
+                        ->name('carga-masiva');
+                    Route::post('/carga-masiva', [CertificadoImportacionController::class, 'store'])
+                        ->name('carga-masiva.store');
                     Route::get('/{importacion}', [CertificadoImportacionController::class, 'show'])
                         ->whereNumber('importacion')
                         ->name('show');
                     Route::post('/{importacion}/activar', [CertificadoImportacionController::class, 'activar'])
                         ->whereNumber('importacion')
                         ->name('activar');
+                    Route::post('/{importacion}/incorporar', [CertificadoImportacionController::class, 'incorporar'])
+                        ->whereNumber('importacion')
+                        ->name('incorporar');
                 });
 
             Route::get('/{certificado}', [CertificadoLaboralController::class, 'ver'])

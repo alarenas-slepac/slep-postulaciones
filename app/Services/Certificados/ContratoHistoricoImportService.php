@@ -22,7 +22,7 @@ class ContratoHistoricoImportService
 {
     use LeeFilasXlsx;
 
-    public function encolar(UploadedFile $file, int $userId): CertificadoImportacion
+    public function encolar(UploadedFile $file, int $userId, ?int $baseDestinoId = null): CertificadoImportacion
     {
         if (! $file->isValid()) {
             throw ValidationException::withMessages([
@@ -42,6 +42,9 @@ class ContratoHistoricoImportService
             throw ValidationException::withMessages([
                 'excel' => 'No fue posible verificar la integridad del archivo histórico.',
             ]);
+        }
+        if ($baseDestinoId !== null) {
+            $hash = hash('sha256', "complemento:{$baseDestinoId}:{$hash}");
         }
         if (CertificadoImportacion::query()->where('hash_archivo', $hash)->exists()) {
             throw ValidationException::withMessages([
@@ -76,12 +79,16 @@ class ContratoHistoricoImportService
             'estado' => 'pendiente',
             'es_vigente' => false,
             'subido_por' => $userId,
+            ...($baseDestinoId === null ? [] : ['base_destino_id' => $baseDestinoId]),
         ]);
     }
 
     public function procesar(int $importacionId): CertificadoImportacion
     {
         $importacion = CertificadoImportacion::query()->findOrFail($importacionId);
+        if ($importacion->filas_incorporadas !== null) {
+            return $importacion;
+        }
         $rutaCompleta = Storage::disk('local')->path($importacion->ruta_archivo);
 
         if (! is_file($rutaCompleta)) {
@@ -90,7 +97,7 @@ class ContratoHistoricoImportService
             ]);
         }
 
-        $importacion->update([
+        $inicioProceso = [
             'estado' => 'procesando',
             'total_filas' => 0,
             'filas_validas' => 0,
@@ -98,7 +105,16 @@ class ContratoHistoricoImportService
             'filas_duplicadas' => 0,
             'errores' => null,
             'procesado_at' => null,
-        ]);
+        ];
+        if ($importacion->base_destino_id !== null) {
+            $reclamada = CertificadoImportacion::query()->whereKey($importacionId)
+                ->where('estado', 'pendiente')->update($inicioProceso);
+            if (! $reclamada) {
+                return $importacion->fresh();
+            }
+        } else {
+            $importacion->update($inicioProceso);
+        }
 
         if (
             Str::lower((string) pathinfo($rutaCompleta, PATHINFO_EXTENSION)) === 'xlsx'
@@ -449,48 +465,74 @@ class ContratoHistoricoImportService
         return $mapa;
     }
 
-    private function transformarFila(array $fila, array $mapa, int $numeroFila): array
+    public function normalizarRegistroManual(array $datos): array
     {
-        $rutCrudo = $this->valor($fila, $mapa, 'rut');
-        $rut = RutChile::normalize((string) $rutCrudo);
-        if (! $rut || ($rut['status'] ?? null) !== 'ok') {
-            return ['error' => 'RUT inválido o con dígito verificador incorrecto.'];
+        $resultado = $this->normalizarContrato($datos, 0);
+        if (isset($resultado['error'])) {
+            throw ValidationException::withMessages([$resultado['campo'] => $resultado['error']]);
         }
 
-        $nombre = $this->texto($this->valor($fila, $mapa, 'nombre'));
-        $establecimiento = $this->texto($this->valor($fila, $mapa, 'establecimiento'));
-        $comuna = $this->texto($this->valor($fila, $mapa, 'comuna'));
-        $calidad = $this->texto($this->valor($fila, $mapa, 'calidadjuridica'));
-        $regimen = $this->texto($this->valor($fila, $mapa, 'regimenjuridico'));
+        return $resultado['data'];
+    }
+
+    private function transformarFila(array $fila, array $mapa, int $numeroFila): array
+    {
+        return $this->normalizarContrato([
+            'rut' => $this->valor($fila, $mapa, 'rut'),
+            'nombre' => $this->valor($fila, $mapa, 'nombre'),
+            'establecimiento' => $this->valor($fila, $mapa, 'establecimiento'),
+            'comuna' => $this->valor($fila, $mapa, 'comuna'),
+            'calidad_juridica' => $this->valor($fila, $mapa, 'calidadjuridica'),
+            'regimen_juridico' => $this->valor($fila, $mapa, 'regimenjuridico'),
+            'fecha_ingreso' => $this->valor($fila, $mapa, 'fecing'),
+            'fecha_finiquito' => $this->valor($fila, $mapa, 'fecfiniq'),
+        ], $numeroFila);
+    }
+
+    private function normalizarContrato(array $datos, int $numeroFila): array
+    {
+        $rut = RutChile::normalize((string) $datos['rut']);
+        if (! $rut || ($rut['status'] ?? null) !== 'ok') {
+            return ['campo' => 'rut', 'error' => 'RUT inválido o con dígito verificador incorrecto.'];
+        }
+
+        $nombre = $this->texto($datos['nombre']);
+        $establecimiento = $this->texto($datos['establecimiento']);
+        $comuna = $this->texto($datos['comuna']);
+        $calidad = $this->texto($datos['calidad_juridica']);
+        $regimen = $this->texto($datos['regimen_juridico']);
 
         foreach ([
-            'nombre' => $nombre,
-            'establecimiento' => $establecimiento,
-            'comuna' => $comuna,
-            'calidad jurídica' => $calidad,
-            'régimen jurídico' => $regimen,
-        ] as $campo => $valor) {
+            'nombre' => ['nombre', $nombre, 255],
+            'establecimiento' => ['establecimiento', $establecimiento, 255],
+            'comuna' => ['comuna', $comuna, 160],
+            'calidad_juridica' => ['calidad jurídica', $calidad, 160],
+            'regimen_juridico' => ['régimen jurídico', $regimen, 500],
+        ] as $campo => [$etiqueta, $valor, $limite]) {
             if ($valor === '') {
-                return ['error' => "El campo {$campo} está vacío."];
+                return ['campo' => $campo, 'error' => "El campo {$etiqueta} está vacío."];
+            }
+            if (mb_strlen($valor) > $limite) {
+                return ['campo' => $campo, 'error' => "El campo {$etiqueta} supera los {$limite} caracteres."];
             }
         }
 
-        $fechaIngreso = $this->fecha($this->valor($fila, $mapa, 'fecing'));
+        $fechaIngreso = $this->fecha($datos['fecha_ingreso']);
         if (! $fechaIngreso) {
-            return ['error' => 'La fecha de ingreso es inválida.'];
+            return ['campo' => 'fecha_ingreso', 'error' => 'La fecha de ingreso es inválida.'];
         }
 
-        $finiquitoCrudo = $this->valor($fila, $mapa, 'fecfiniq');
+        $finiquitoCrudo = $datos['fecha_finiquito'];
         $finiquitoTexto = $this->normalizarClave((string) $finiquitoCrudo);
         $indefinido = str_contains($finiquitoTexto, 'indefinid');
         $fechaFiniquito = $indefinido ? null : $this->fecha($finiquitoCrudo);
 
         if (! $indefinido && ! $fechaFiniquito) {
-            return ['error' => 'La fecha de finiquito no es válida ni indica indefinido.'];
+            return ['campo' => 'fecha_finiquito', 'error' => 'Indica una fecha de término válida o escribe «Indefinido».'];
         }
 
         if ($fechaFiniquito && $fechaFiniquito->lt($fechaIngreso)) {
-            return ['error' => 'La fecha de finiquito es anterior a la fecha de ingreso.'];
+            return ['campo' => 'fecha_finiquito', 'error' => 'La fecha de término es anterior a la fecha de ingreso.'];
         }
 
         $rutNormalizado = Str::upper(
@@ -581,7 +623,7 @@ class ContratoHistoricoImportService
         foreach (['d-m-Y', 'd/m/Y', 'Y-m-d', 'Y/m/d', 'd.m.Y'] as $formato) {
             try {
                 $fecha = CarbonImmutable::createFromFormat('!'.$formato, $texto);
-                if ($fecha !== false) {
+                if ($fecha !== false && \DateTimeImmutable::getLastErrors() === false) {
                     return $fecha->startOfDay();
                 }
             } catch (\Throwable) {

@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.02.732',
+    'current_version' => '2026.12.02.733',
     'entries' => [
+        [
+            'version' => '2026.12.02.733',
+            'title' => 'Nuevos contratos en la base histórica vigente',
+            'summary' => 'Permite registrar un contrato desde un formulario o incorporar varios desde Excel. La carga masiva identifica duplicados y permite revisar los resultados antes de incorporarlos.',
+            'roles' => ['admin', 'coordinador_gdp', 'funcionario_slep'],
+            'published_at' => '2026-12-02',
+        ],
         [
             'version' => '2026.12.02.732',
             'title' => 'Costos MAE y solicitudes reales por período',

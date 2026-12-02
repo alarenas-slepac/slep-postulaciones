@@ -5,10 +5,10 @@ namespace App\Http\Controllers\Certificados;
 use App\Http\Controllers\Controller;
 use App\Jobs\ProcesarCertificadoImportacion;
 use App\Models\CertificadoImportacion;
+use App\Services\Certificados\BaseHistoricaContratos;
 use App\Services\Certificados\ContratoHistoricoImportService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -17,7 +17,8 @@ use Illuminate\View\View;
 class CertificadoImportacionController extends Controller
 {
     public function __construct(
-        private readonly ContratoHistoricoImportService $importService
+        private readonly ContratoHistoricoImportService $importService,
+        private readonly BaseHistoricaContratos $bases,
     ) {}
 
     public function index(): View
@@ -29,32 +30,46 @@ class CertificadoImportacionController extends Controller
             ->latest('id')
             ->paginate(20);
 
-        return view('certificados.importaciones.index', compact('importaciones'));
+        $baseVigente = $this->bases->vigente()->withCount('contratos')->first();
+
+        return view('certificados.importaciones.index', compact('importaciones', 'baseVigente'));
     }
 
-    public function create(): View
+    public function create(Request $request): View|RedirectResponse
     {
         $this->autorizarOperador();
 
-        return view('certificados.importaciones.create');
+        $esComplemento = $request->routeIs('certificados.importaciones.carga-masiva');
+        $baseVigente = $esComplemento ? $this->bases->vigente()->first() : null;
+        if ($esComplemento && ! $baseVigente) {
+            return redirect()->route('certificados.importaciones.index')->withErrors([
+                'base' => 'Activa una base histórica para incorporar contratos.',
+            ]);
+        }
+
+        return view('certificados.importaciones.create', compact('esComplemento', 'baseVigente'));
     }
 
     public function store(Request $request): RedirectResponse
     {
         $this->autorizarOperador();
 
-        $request->validate([
+        $esComplemento = $request->routeIs('certificados.importaciones.carga-masiva.store');
+        $datos = $request->validate([
             'excel' => ['required', 'file', 'mimes:xlsx,xls', 'max:51200'],
+            ...($esComplemento ? ['base_destino_id' => ['required', 'integer', 'min:1']] : []),
         ], [
             'excel.required' => 'Selecciona el archivo histórico de contratos.',
             'excel.mimes' => 'El archivo debe ser Excel (.xlsx o .xls).',
             'excel.max' => 'El archivo no puede superar los 50 MB.',
         ]);
+        $base = $esComplemento ? $this->bases->exigirVigente((int) $datos['base_destino_id']) : null;
 
         try {
             $importacion = $this->importService->encolar(
                 $request->file('excel'),
-                (int) $request->user()->id
+                (int) $request->user()->id,
+                $base?->id,
             );
             ProcesarCertificadoImportacion::dispatch($importacion->id);
 
@@ -77,38 +92,69 @@ class CertificadoImportacionController extends Controller
         }
     }
 
+    public function crearRegistro(): View|RedirectResponse
+    {
+        $this->autorizarOperador();
+        $baseVigente = $this->bases->vigente()->first();
+        if (! $baseVigente) {
+            return redirect()->route('certificados.importaciones.index')->withErrors([
+                'base' => 'Activa una base histórica para incorporar contratos.',
+            ]);
+        }
+
+        return view('certificados.importaciones.registro', compact('baseVigente'));
+    }
+
+    public function guardarRegistro(Request $request): RedirectResponse
+    {
+        $this->autorizarOperador();
+        $datos = $request->validate([
+            'base_destino_id' => ['required', 'integer', 'min:1'],
+            'rut' => ['required', 'string', 'max:16'],
+            'nombre' => ['required', 'string', 'max:255'],
+            'establecimiento' => ['required', 'string', 'max:255'],
+            'comuna' => ['required', 'string', 'max:160'],
+            'fecha_ingreso' => ['required', 'date_format:d-m-Y,d/m/Y,Y-m-d'],
+            'fecha_finiquito' => ['required', 'string', 'regex:/^(?:indefinido|\d{2}([-\/])\d{2}\1\d{4}|\d{4}-\d{2}-\d{2})$/iD'],
+            'calidad_juridica' => ['required', 'string', 'max:160'],
+            'regimen_juridico' => ['required', 'string', 'max:500'],
+        ], [
+            'fecha_ingreso.date_format' => 'Indica la fecha de ingreso en formato DD-MM-AAAA.',
+            'fecha_finiquito.regex' => 'Indica la fecha de término en formato DD-MM-AAAA o escribe «Indefinido».',
+        ]);
+
+        $contrato = $this->importService->normalizarRegistroManual($datos);
+        $registro = $this->bases->registrar((int) $datos['base_destino_id'], $contrato, (int) $request->user()->id);
+
+        return redirect()->route('certificados.importaciones.show', $registro)
+            ->with('status', 'El contrato se incorporó a la base vigente.');
+    }
+
     public function show(CertificadoImportacion $importacion): View
     {
         $this->autorizarOperador();
 
-        $importacion->load('subidaPor');
+        $importacion->load(['subidaPor', 'baseDestino']);
+        $importacion->loadCount('contratos');
 
         return view('certificados.importaciones.show', compact('importacion'));
+    }
+
+    public function incorporar(CertificadoImportacion $importacion): RedirectResponse
+    {
+        $this->autorizarOperador();
+        $total = $this->bases->incorporar($importacion);
+        $mensaje = $total === 0 ? 'Los contratos de esta carga ya estaban en la base vigente.'
+            : 'Contratos incorporados a la base vigente: '.number_format($total, 0, ',', '.').'.';
+
+        return redirect()->route('certificados.importaciones.show', $importacion)->with('status', $mensaje);
     }
 
     public function activar(CertificadoImportacion $importacion): RedirectResponse
     {
         $this->autorizarOperador();
 
-        abort_unless(
-            in_array(
-                $importacion->estado,
-                ['procesado', 'procesado_con_observaciones'],
-                true
-            ),
-            422,
-            'La importación todavía no está disponible para activación.'
-        );
-
-        DB::transaction(function () use ($importacion) {
-            CertificadoImportacion::query()
-                ->where('es_vigente', true)
-                ->update(['es_vigente' => false]);
-            $importacion->update([
-                'es_vigente' => true,
-                'activado_at' => now(),
-            ]);
-        });
+        $this->bases->activar($importacion);
 
         return back()->with(
             'status',
