@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\SolicitudReemplazo;
 use App\Support\ClasificacionSolicitudReemplazo;
+use App\Support\DiasCalendario;
 use App\Support\TipoReemplazo;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -31,6 +32,7 @@ final class InformeSolicitudesReemplazo
             'id', 'created_at', 'estado', 'tipo_reemplazo', 'establecimiento_id', 'area_desempeno_id',
             'reemplazo_personal_id', 'aaee_categoria', 'contrato_trabajo_docx_path',
             'resolucion_docente_docx_path', 'resolucion_docente_firmada_pdf_path',
+            'fecha_inicio', 'fecha_inicio_trabajo', 'fecha_termino',
         ];
         if (Schema::hasColumn('solicitudes_reemplazo', 'padron_personal_snapshot')) {
             $columnas[] = 'padron_personal_snapshot';
@@ -59,9 +61,13 @@ final class InformeSolicitudesReemplazo
             $grupo = ($ambito === 'junji' ? 'JUNJI · ' : '').self::ESTAMENTOS[$estamento];
 
             $clave = self::claveGrupo($mes, $tipo, $comuna, $estamento, $ambito);
-            $resumen[$clave] ??= compact('clave', 'mes', 'tipo', 'comuna', 'estamento', 'ambito', 'grupo') + ['total' => 0, 'reales' => 0];
+            $resumen[$clave] ??= compact('clave', 'mes', 'tipo', 'comuna', 'estamento', 'ambito', 'grupo') + [
+                'total' => 0, 'reales' => 0, 'dias_solicitados' => 0, 'dias_autorizados' => 0,
+            ];
             $resumen[$clave]['total']++;
             $resumen[$clave]['reales'] += (int) in_array(strtolower(trim((string) $solicitud->estado)), self::ESTADOS_REALES, true);
+            $resumen[$clave]['dias_solicitados'] += DiasCalendario::inclusivos($solicitud->fecha_inicio, $solicitud->fecha_termino);
+            $resumen[$clave]['dias_autorizados'] += DiasCalendario::inclusivos($solicitud->fecha_inicio_trabajo, $solicitud->fecha_termino);
         }
 
         return collect($resumen)->sortBy([['mes', 'asc'], ['comuna', 'asc'], ['tipo', 'asc'], ['grupo', 'asc']])->values();
@@ -82,6 +88,8 @@ final class InformeSolicitudesReemplazo
             return [
                 'etiqueta' => CarbonImmutable::create(2000, $mes, 1)->locale('es')->isoFormat('MMMM'),
                 'mes' => $mes, 'total' => $filasMes->sum('total'), 'reales' => $filasMes->sum('reales'),
+                'dias_solicitados' => $filasMes->sum('dias_solicitados'),
+                'dias_autorizados' => $filasMes->sum('dias_autorizados'),
                 'series' => $filasMes->groupBy($desglose)->map->sum('total'),
             ];
         });

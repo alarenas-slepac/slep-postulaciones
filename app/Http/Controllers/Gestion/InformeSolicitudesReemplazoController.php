@@ -136,22 +136,26 @@ class InformeSolicitudesReemplazoController extends Controller
             $libro = new StreamingXlsxWriter($ruta);
             $hoja = $libro->addSheet('Solicitudes '.$anio, [
                 'Mes de ingreso', 'Tipo de reemplazo', 'Comuna', 'Estamento', 'Ámbito', 'Solicitudes', 'Reales', 'Haberes vinculados', 'Costo empleador vinculado',
-            ], [17, 72, 27, 33, 15, 15, 15, 24, 28]);
+                'Días solicitados', 'Días autorizados',
+            ], [17, 72, 27, 33, 15, 15, 15, 24, 28, 20, 22]);
             foreach ($filas as $fila) {
                 $libro->appendRow($hoja, [
                     sprintf('%04d-%02d', $anio, $fila['mes']),
                     $fila['tipo'], $fila['comuna'], InformeSolicitudesReemplazo::ESTAMENTOS[$fila['estamento']],
                     InformeSolicitudesReemplazo::AMBITOS[$fila['ambito']], $fila['total'], $fila['reales'], $fila['costo']['haberes'] ?? null,
                     empty($fila['costo']['faltantes']) ? ($fila['costo']['empleador'] ?? null) : null,
+                    $fila['dias_solicitados'], $fila['dias_autorizados'],
                 ]);
             }
             $libro->appendRow($hoja, ['Total', '', '', '', '', $filas->sum('total'), $filas->sum('reales'),
                 $resumen['meses'] ? $resumen['haberes_periodo'] : null,
-                $resumen['meses'] && ! $resumen['faltantes_periodo'] ? $resumen['empleador_periodo'] : null],
-                array_fill_keys([1, 6, 7, 8, 9], StreamingXlsxWriter::STYLE_HEADER));
+                $resumen['meses'] && ! $resumen['faltantes_periodo'] ? $resumen['empleador_periodo'] : null,
+                $filas->sum('dias_solicitados'), $filas->sum('dias_autorizados')],
+                array_fill_keys([1, 6, 7, 8, 9, 10, 11], StreamingXlsxWriter::STYLE_HEADER));
             $mensual = $libro->addSheet('Resumen mensual', ['Mes', 'Solicitudes', 'Reales', 'Hojas MAE cargadas', 'Haberes brutos MAE',
-                'Costo empleador MAE', 'Haberes vinculados al período', 'Costo empleador vinculado', 'Pagos vinculados', 'Pagos MAE', 'Costos sin determinar'],
-                [16, 17, 15, 42, 25, 25, 30, 30, 20, 18, 24]);
+                'Costo empleador MAE', 'Haberes vinculados al período', 'Costo empleador vinculado', 'Pagos vinculados', 'Pagos MAE', 'Costos sin determinar',
+                'Días solicitados', 'Días autorizados'],
+                [16, 17, 15, 42, 25, 25, 30, 30, 20, 18, 24, 20, 22]);
             foreach ($grafico['meses'] as $mes) {
                 $m = $costos['mensual'][$mes['mes']];
                 $cargado = $m['hojas'] !== [];
@@ -159,13 +163,15 @@ class InformeSolicitudesReemplazoController extends Controller
                     $cargado ? implode(', ', $m['hojas']) : 'Sin MAE', $cargado ? $m['haberes'] : null,
                     $cargado && ! $m['faltantes'] ? $m['empleador'] : null, $cargado ? $m['haberes_periodo'] : null,
                     $cargado && ! $m['faltantes_periodo'] ? $m['empleador_periodo'] : null,
-                    $cargado ? $m['vinculadas'] : null, $cargado ? $m['lineas'] : null, $cargado ? $m['faltantes'] : null]);
+                    $cargado ? $m['vinculadas'] : null, $cargado ? $m['lineas'] : null, $cargado ? $m['faltantes'] : null,
+                    $mes['dias_solicitados'], $mes['dias_autorizados']]);
             }
             $libro->appendRow($mensual, ['Total del período', $filas->sum('total'), $filas->sum('reales'),
                 $resumen['meses'].' de '.$grafico['meses']->count().' meses con MAE',
                 $resumen['meses'] ? $resumen['haberes'] : null, $resumen['meses'] && ! $resumen['faltantes'] ? $resumen['empleador'] : null,
                 $resumen['meses'] ? $resumen['haberes_periodo'] : null, $resumen['meses'] && ! $resumen['faltantes_periodo'] ? $resumen['empleador_periodo'] : null,
-                $resumen['vinculadas'], $resumen['lineas'], $resumen['faltantes']]);
+                $resumen['vinculadas'], $resumen['lineas'], $resumen['faltantes'],
+                $filas->sum('dias_solicitados'), $filas->sum('dias_autorizados')]);
             if ($costos['detalle']) {
                 $detalle = $libro->addSheet('Conciliación MAE', ['Mes de remuneración', 'Hoja', 'RUT', 'Nombre', 'Tipo de contrato', 'Ubicación',
                     'Comuna', 'Estamento', 'ID solicitud', 'Tipo reemplazo', 'Ingreso solicitud', 'Haberes brutos', 'Costo empleador', 'Conciliación'],

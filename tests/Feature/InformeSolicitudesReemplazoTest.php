@@ -116,12 +116,20 @@ class InformeSolicitudesReemplazoTest extends IsolatedSecurityTestCase
 
     public function test_exportaciones_respetan_los_filtros_y_validan_el_acceso(): void
     {
+        DB::table('solicitudes_reemplazo')->where('id', 5)->update([
+            'fecha_inicio' => '2026-02-25',
+            'fecha_inicio_trabajo' => '2026-03-02',
+            'fecha_termino' => '2026-03-04',
+        ]);
         $filtros = [
             'anio' => 2026, 'desde' => 2, 'hasta' => 2, 'tipo' => TipoReemplazo::LICENCIA_MATERNAL, 'comuna' => 'San Pedro de la Paz',
             'ambito' => 'junji', 'estamento' => 'aaee', 'desglose' => 'comuna',
         ];
         $this->actingAs($this->testUser(role: 3))->get(route(self::RUTA, $filtros))
-            ->assertOk()->assertViewHas('total', 1);
+            ->assertOk()->assertViewHas('total', 1)
+            ->assertSee('Días solicitados')->assertSee('Días autorizados')
+            ->assertViewHas('grafico', fn ($grafico) => $grafico['meses'][0]['dias_solicitados'] === 8
+                && $grafico['meses'][0]['dias_autorizados'] === 3);
         $excel = $this->get(route(self::RUTA, $filtros + ['formato' => 'excel']))
             ->assertOk()->assertDownload('solicitudes-reemplazo-2026.xlsx');
         $ruta = $excel->baseResponse->getFile()->getPathname();
@@ -132,6 +140,8 @@ class InformeSolicitudesReemplazoTest extends IsolatedSecurityTestCase
                 $hoja->rangeToArray('A2:F2', null, true, false)[0]);
             $this->assertSame('Total', (string) $hoja->getCell('A3')->getValue());
             $this->assertSame(1, $hoja->getCell('F3')->getValue());
+            $this->assertSame([[8, 3], [8, 3]], $hoja->rangeToArray('J2:K3', null, true, false));
+            $this->assertSame([[8, 3], [8, 3]], $libro->getSheetByName('Resumen mensual')->rangeToArray('L2:M3', null, true, false));
             $libro->disconnectWorksheets();
         } finally {
             File::delete($ruta);
@@ -145,6 +155,38 @@ class InformeSolicitudesReemplazoTest extends IsolatedSecurityTestCase
         $this->assertStringStartsWith('%PDF-', $pdf->getContent());
         $this->withExceptionHandling();
         $this->actingAs($this->testUser(2))->get(route(self::RUTA, ['formato' => 'excel']))->assertForbidden();
+    }
+
+    public function test_las_duraciones_son_inclusivas_y_omiten_fechas_faltantes_o_invertidas(): void
+    {
+        $zonaAnterior = date_default_timezone_get();
+        date_default_timezone_set('America/Santiago');
+        try {
+            foreach ([
+                [1, '2026-09-06', null, '2026-09-07'],
+                [2, '2026-09-07', '2026-09-08', '2026-09-06'],
+                [3, '2026-09-07', '2026-09-07', '2026-09-07'],
+                [4, '2026-09-07', '2026-09-07', null],
+            ] as [$id, $inicio, $inicioTrabajo, $termino]) {
+                DB::table('solicitudes_reemplazo')->where('id', $id)->update([
+                    'fecha_inicio' => $inicio, 'fecha_inicio_trabajo' => $inicioTrabajo, 'fecha_termino' => $termino,
+                ]);
+            }
+
+            $this->actingAs($this->testUser(role: 3))
+                ->get(route(self::RUTA, ['anio' => 2026, 'desde' => 1, 'hasta' => 2]))
+                ->assertOk()
+                ->assertViewHas('grafico', fn ($grafico) =>
+                    $grafico['meses']->pluck('dias_solicitados')->all() === [3, 0]
+                    && $grafico['meses']->pluck('dias_autorizados')->all() === [1, 0])
+                ->assertViewHas('paginador', function ($detalle): bool {
+                    $docentes = $detalle->getCollection()->firstWhere('grupo', 'Docentes');
+
+                    return $docentes['dias_solicitados'] === 2 && $docentes['dias_autorizados'] === 0;
+                });
+        } finally {
+            date_default_timezone_set($zonaAnterior);
+        }
     }
 
     public function test_rango_predeterminado_mensual_y_estados_reales(): void

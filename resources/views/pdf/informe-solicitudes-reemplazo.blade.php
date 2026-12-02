@@ -14,8 +14,8 @@
         .filtros { margin-bottom: 12pt; }
         .grafico-solicitudes th { font-family: "DejaVu Sans", sans-serif; font-weight: bold; }
         .costos-mensuales { width:100%; border-collapse: collapse; font-size: 8pt; }
-        .costos-mensuales td, .costos-mensuales th { padding: 4pt; border-bottom: 1px solid #dbe4f0; text-align:right; }
-        .costos-mensuales th:first-child { text-align:left; }
+        .costos-mensuales td, .costos-mensuales th { padding: 2.5pt 3pt; border-bottom: 1px solid #dbe4f0; text-align:right; }
+        .costos-mensuales th:first-child { width: 19%; text-align:left; }
         .resumen-costos { page-break-before: always; }
     </style>
 </head>
@@ -35,7 +35,7 @@
     </div>
     @include('gestion.informes.partials.grafico-solicitudes')
     <section class="resumen-costos">
-        <h2>Solicitudes y costos del período</h2>
+        <h2>Solicitudes, días y costos del período</h2>
         @include('gestion.informes.partials.costos-mensuales')
     </section>
 </body>
