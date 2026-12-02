@@ -19,7 +19,7 @@
                             </tr>
                         </table>
                     </td>
-                    <td class="grafico-solicitudes__total">{{ number_format($mes['total'], 0, ',', '.') }}</td>
+                    <td class="grafico-solicitudes__total">{{ number_format($mes['total'], 0, ',', '.') }} ({{ $mes['reales'] }})</td>
                 </tr>
             @endforeach
         </tbody>

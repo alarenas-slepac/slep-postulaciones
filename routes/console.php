@@ -1,6 +1,7 @@
 <?php
 
 use App\Jobs\GenerarExcelFinanciamiento;
+use App\Jobs\ProcesarCostosMaeReemplazo;
 use App\Jobs\ProcesarMaeSned;
 use App\Models\DotacionFinanciamientoExportacion;
 use Illuminate\Foundation\Inspiring;
@@ -34,3 +35,12 @@ Schedule::command('queue:work '.ProcesarMaeSned::CONEXION, [
     '--stop-when-empty',
 ])->everyMinute()->withoutOverlapping(10)->runInBackground()
     ->when(fn () => Schema::hasTable('sned_cargas'));
+
+Schedule::command('queue:work '.ProcesarCostosMaeReemplazo::CONEXION, [
+    '--queue' => ProcesarCostosMaeReemplazo::COLA,
+    '--timeout' => ProcesarCostosMaeReemplazo::TIMEOUT,
+    '--tries' => 1,
+    '--max-jobs' => 1,
+    '--stop-when-empty',
+])->everyMinute()->withoutOverlapping(10)->runInBackground()
+    ->when(fn () => Schema::hasTable('reemplazo_mae_cargas'));

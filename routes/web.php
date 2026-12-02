@@ -1589,6 +1589,9 @@ Route::middleware(['auth', 'verified', 'ensure.module'])->group(function () {
         Route::get('/informes/solicitudes-reemplazo', InformeSolicitudesReemplazoController::class)
             ->middleware('ensure.role:admin|coordinador_uatp|coordinador_gdp')
             ->name('informes.solicitudes-reemplazo');
+        Route::post('/informes/solicitudes-reemplazo/mae', [InformeSolicitudesReemplazoController::class, 'importar'])
+            ->middleware('ensure.role:admin|coordinador_gdp')
+            ->name('informes.solicitudes-reemplazo.mae');
 
         Route::get('bolsa-trabajo/{bolsa_trabajo}/bases-pdf', [BolsaTrabajoController::class, 'downloadBasesPdf'])
             ->middleware('ensure.role:admin|funcionario_slep')

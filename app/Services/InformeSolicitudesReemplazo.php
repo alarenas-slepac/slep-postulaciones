@@ -12,6 +12,8 @@ use Illuminate\Support\Str;
 
 final class InformeSolicitudesReemplazo
 {
+    public const ESTADOS_REALES = ['aceptada', 'aceptado', 'cerrada', 'cerrado'];
+
     public const ESTAMENTOS = [
         'docente' => 'Docentes',
         'aaee' => 'Asistentes de la Educación',
@@ -22,11 +24,11 @@ final class InformeSolicitudesReemplazo
 
     public const DESGLOSES = ['grupo' => 'Estamento y JUNJI', 'tipo' => 'Tipo de reemplazo', 'comuna' => 'Comuna'];
 
-    public function resumir(int $anio): Collection
+    public function resumir(int $anio, int $desde = 1, int $hasta = 12): Collection
     {
-        $inicio = CarbonImmutable::create($anio, 1, 1)->startOfDay();
+        $inicio = CarbonImmutable::create($anio, $desde, 1)->startOfDay();
         $columnas = [
-            'id', 'created_at', 'tipo_reemplazo', 'establecimiento_id', 'area_desempeno_id',
+            'id', 'created_at', 'estado', 'tipo_reemplazo', 'establecimiento_id', 'area_desempeno_id',
             'reemplazo_personal_id', 'aaee_categoria', 'contrato_trabajo_docx_path',
             'resolucion_docente_docx_path', 'resolucion_docente_firmada_pdf_path',
         ];
@@ -36,7 +38,7 @@ final class InformeSolicitudesReemplazo
 
         $solicitudes = SolicitudReemplazo::query()->select($columnas)
             ->where('created_at', '>=', $inicio)
-            ->where('created_at', '<', $inicio->addYear())
+            ->where('created_at', '<', CarbonImmutable::create($anio, $hasta, 1)->startOfDay()->addMonth())
             ->with([
                 'establecimiento:id,comuna,sala_cuna',
                 'funcionarioTitular:id,estatuto',
@@ -49,22 +51,23 @@ final class InformeSolicitudesReemplazo
         foreach ($solicitudes as $solicitud) {
             $mes = (int) $solicitud->created_at->month;
             $tipo = TipoReemplazo::etiqueta(trim((string) $solicitud->tipo_reemplazo)) ?: 'Sin tipo informado';
-            $comuna = $this->comuna($solicitud->establecimiento?->comuna);
+            $comuna = self::comuna($solicitud->establecimiento?->comuna);
             $estamento = ClasificacionSolicitudReemplazo::estamento($solicitud)
                 ?? ClasificacionSolicitudReemplazo::estamentoArea($solicitud)
                 ?? 'sin_estamento';
             $ambito = ClasificacionSolicitudReemplazo::esJunji($solicitud) ? 'junji' : 'general';
             $grupo = ($ambito === 'junji' ? 'JUNJI · ' : '').self::ESTAMENTOS[$estamento];
 
-            $clave = serialize([$mes, $tipo, $comuna, $estamento, $ambito]);
-            $resumen[$clave] ??= compact('mes', 'tipo', 'comuna', 'estamento', 'ambito', 'grupo') + ['total' => 0];
+            $clave = self::claveGrupo($mes, $tipo, $comuna, $estamento, $ambito);
+            $resumen[$clave] ??= compact('clave', 'mes', 'tipo', 'comuna', 'estamento', 'ambito', 'grupo') + ['total' => 0, 'reales' => 0];
             $resumen[$clave]['total']++;
+            $resumen[$clave]['reales'] += (int) in_array(strtolower(trim((string) $solicitud->estado)), self::ESTADOS_REALES, true);
         }
 
         return collect($resumen)->sortBy([['mes', 'asc'], ['comuna', 'asc'], ['tipo', 'asc'], ['grupo', 'asc']])->values();
     }
 
-    public function grafico(Collection $filas, string $desglose): array
+    public function grafico(Collection $filas, string $desglose, int $desde = 1, int $hasta = 12): array
     {
         $colores = [
             '#0b3d91', '#007c83', '#915115', '#7952b3', '#216e42', '#a13659', '#126baf',
@@ -74,11 +77,11 @@ final class InformeSolicitudesReemplazo
             fn (string $nombre, int $indice) => [$nombre => $colores[$indice % count($colores)]],
         );
         $porMes = $filas->groupBy('mes');
-        $meses = collect(range(1, 12))->map(function (int $mes) use ($porMes, $desglose) {
+        $meses = collect(range($desde, $hasta))->map(function (int $mes) use ($porMes, $desglose) {
             $filasMes = $porMes->get($mes, collect());
             return [
                 'etiqueta' => CarbonImmutable::create(2000, $mes, 1)->locale('es')->isoFormat('MMMM'),
-                'total' => $filasMes->sum('total'),
+                'mes' => $mes, 'total' => $filasMes->sum('total'), 'reales' => $filasMes->sum('reales'),
                 'series' => $filasMes->groupBy($desglose)->map->sum('total'),
             ];
         });
@@ -86,7 +89,12 @@ final class InformeSolicitudesReemplazo
         return ['meses' => $meses, 'series' => $series, 'maximo' => max(1, $meses->max('total'))];
     }
 
-    private function comuna(?string $valor): string
+    public static function claveGrupo(int $mes, string $tipo, string $comuna, string $estamento, string $ambito): string
+    {
+        return serialize([$mes, $tipo, $comuna, $estamento, $ambito]);
+    }
+
+    public static function comuna(?string $valor): string
     {
         $nombre = Str::squish((string) $valor);
 
