@@ -11,6 +11,14 @@ class FuncionarioApiIntegration extends Authenticatable
     use HasApiTokens;
 
     public const ABILITY = 'funcionarios:consultar';
+    public const CONSULTAR_VINCULOS = 'padron:vinculos:consultar';
+    public const CREAR_CARPETAS = 'carpetas-funcionarias:crear';
+
+    public const ABILITIES = [
+        self::ABILITY => 'Consultar funcionarios',
+        self::CONSULTAR_VINCULOS => 'Consultar vínculos del padrón',
+        self::CREAR_CARPETAS => 'Crear carpetas funcionarias',
+    ];
 
     protected $fillable = ['name', 'enabled', 'requests_per_minute'];
 

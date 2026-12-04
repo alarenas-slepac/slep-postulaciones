@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.02.735',
+    'current_version' => '2026.12.04.736',
     'entries' => [
+        [
+            'version' => '2026.12.04.736',
+            'title' => 'Piloto de Carpetas funcionarias',
+            'summary' => 'Permite crear una carpeta por funcionario con los vínculos de agosto de 2026. Los establecimientos consultan las carpetas de su padrón vigente.',
+            'roles' => ['admin', 'coordinador_gdp', 'funcionario_estab', 'funcionario_establecimiento', 'funcionario_directivo_estab', 'funcionario_directivo_establecimiento'],
+            'published_at' => '2026-12-04',
+        ],
         [
             'version' => '2026.12.02.735',
             'title' => 'Jornadas de contrato en la estadística de reemplazos',
