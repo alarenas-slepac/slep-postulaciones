@@ -24,6 +24,11 @@ class CarpetaFuncionaria extends Model
         return $this->hasMany(CarpetaFuncionariaVinculo::class, 'carpeta_id');
     }
 
+    public function documentos(): HasMany
+    {
+        return $this->hasMany(CarpetaFuncionariaDocumento::class, 'carpeta_id');
+    }
+
     public function directorioDocumentos(): string
     {
         return 'carpetas-funcionarias/'.$this->getKey();

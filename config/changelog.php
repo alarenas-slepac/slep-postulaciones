@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.04.738',
+    'current_version' => '2026.12.04.739',
     'entries' => [
+        [
+            'version' => '2026.12.04.739',
+            'title' => 'Documentos importados en Carpetas funcionarias',
+            'summary' => 'Muestra el nombre, la ruta y la fecha de importación de cada respaldo. La descarga valida el acceso del rol activo a la carpeta y el RBD cuando corresponde.',
+            'roles' => ['admin', 'coordinador_gdp', 'funcionario_estab', 'funcionario_establecimiento', 'funcionario_directivo_estab', 'funcionario_directivo_establecimiento'],
+            'published_at' => '2026-12-04',
+        ],
         [
             'version' => '2026.12.04.738',
             'title' => 'Consulta de Administración Central en Carpetas funcionarias',

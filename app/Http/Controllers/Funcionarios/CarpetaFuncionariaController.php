@@ -3,10 +3,15 @@
 namespace App\Http\Controllers\Funcionarios;
 
 use App\Http\Controllers\Controller;
+use App\Models\CarpetaFuncionaria;
+use App\Models\Establecimiento;
+use App\Models\User;
 use App\Services\Funcionarios\CarpetaFuncionariaService;
 use App\Services\Funcionarios\VinculosPadronService;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class CarpetaFuncionariaController extends Controller
@@ -29,7 +34,44 @@ class CarpetaFuncionariaController extends Controller
             $registro->load('vinculos.establecimiento:id,nombre_establecimiento');
         }
 
-        return response()->view('carpetas-funcionarias.show', ['carpeta' => $registro, 'central' => $central], 200, self::HEADERS);
+        $documentos = $this->documentosVisibles($registro, $request->user(), $central)
+            ->orderBy('ruta_relativa')->latest()->orderBy('id')->paginate(50);
+        $disco = Storage::disk(CarpetaFuncionaria::DISCO_DOCUMENTOS);
+        $documentosDisponibles = $documentos->getCollection()->mapWithKeys(
+            fn ($documento) => [$documento->id => $disco->fileExists($documento->rutaAlmacenamiento($registro))],
+        );
+
+        return response()->view('carpetas-funcionarias.show', [
+            'carpeta' => $registro,
+            'central' => $central,
+            'documentos' => $documentos,
+            'documentosDisponibles' => $documentosDisponibles,
+        ], 200, self::HEADERS);
+    }
+
+    public function descargar(Request $request, string $carpeta, string $documento, CarpetaFuncionariaService $service)
+    {
+        $actor = $request->user();
+        $registro = $service->visibles($actor)->findOrFail($carpeta);
+        $archivo = $this->documentosVisibles($registro, $actor, $service->esCentral($actor))->findOrFail($documento);
+        $disco = Storage::disk(CarpetaFuncionaria::DISCO_DOCUMENTOS);
+        $ruta = $archivo->rutaAlmacenamiento($registro);
+        abort_unless($disco->fileExists($ruta), 404);
+
+        return $disco->download($ruta, basename($archivo->ruta_relativa), self::HEADERS + [
+            'Content-Type' => 'application/octet-stream', 'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    private function documentosVisibles(CarpetaFuncionaria $carpeta, User $actor, bool $central): HasMany
+    {
+        $documentos = $carpeta->documentos();
+        if (!$central) {
+            $rbd = Establecimiento::query()->whereKey($actor->establecimiento_id)->value('rbd');
+            $documentos->where('rbd', '>', 0)->where('rbd', (int) $rbd);
+        }
+
+        return $documentos;
     }
 
     public function store(Request $request, CarpetaFuncionariaService $service)

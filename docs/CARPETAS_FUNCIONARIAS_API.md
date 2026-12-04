@@ -1,6 +1,6 @@
 # Carpetas funcionarias · Contrato del piloto
 
-El piloto consulta el padrón de **agosto de 2026**. Las dos rutas reciben JSON por POST. En producción requieren HTTPS y un token Bearer de una integración técnica activa con fecha de vencimiento.
+El piloto consulta el padrón de **agosto de 2026**. La consulta y el alta reciben JSON por POST. La importación recibe un archivo y sus datos de origen. En producción requieren HTTPS y un token Bearer de una integración técnica activa con fecha de vencimiento.
 
 | Ruta | Capacidad exacta | Respuesta |
 | --- | --- | --- |
@@ -9,7 +9,7 @@ El piloto consulta el padrón de **agosto de 2026**. Las dos rutas reciben JSON 
 
 En **Administración → Integraciones API de funcionarios**, crea una integración para cada capacidad que necesite el consumidor. El token se muestra una vez. La renovación revoca el anterior. Las integraciones existentes que consultan `POST /api/v1/funcionarios/consultar` mantienen su autorización y su contrato.
 
-Cada integración tiene su límite configurado de 1 a 300 peticiones por minuto para el piloto. Las dos rutas comparten ese límite por integración. Hay además un límite de ingreso de 60 peticiones por minuto por IP, configurable en `funcionario_consulta.unauthenticated_requests_per_minute`.
+Cada integración tiene su límite configurado de 1 a 300 peticiones por minuto para el piloto. Las rutas del piloto comparten ese límite por integración. Hay además un límite de ingreso de 60 peticiones por minuto por IP, configurable en `funcionario_consulta.unauthenticated_requests_per_minute`.
 
 | HTTP | Significado |
 | --- | --- |
@@ -112,7 +112,17 @@ Si faltan coincidencias aplicables o existen observaciones, la respuesta es `422
 
 El rol activo `admin` o `coordinador_gdp` accede de forma central, crea carpetas y ve la evidencia histórica. Los roles `funcionario_estab`, `funcionario_establecimiento`, `funcionario_directivo_estab` y `funcionario_directivo_establecimiento` consultan expedientes del personal vigente en el establecimiento asignado a su cuenta. El servidor comprueba la asignación y el padrón vigente del SGA en el listado y en el detalle, incluidas las fechas del contrato cuando están registradas. Agosto sirve como evidencia histórica de alta.
 
-Para la etapa de documentos, el modelo define el disco privado `local` de Laravel y el directorio `carpetas-funcionarias/{uuid}`. La carpeta lógica puede estar vacía. El piloto ofrece el listado y el detalle sin rutas de carga o descarga de documentos.
+## Importar y descargar respaldos
+
+`POST /api/v1/carpetas-funcionarias/{uuid}/documentos` requiere un token con capacidad `carpetas-funcionarias:documentos:importar`. Recibe `multipart/form-data` con `archivo`, `drive_id`, `item_id`, `ruta_relativa`, `programa` y, para Programa 02, `rbd`. El RBD debe figurar entre los vínculos del expediente. Los documentos del Programa 01 quedan disponibles para roles centrales.
+
+Los archivos se almacenan en el disco privado del SGA, bajo `carpetas-funcionarias/{uuid}`. Una copia nueva devuelve `201 copiado` y un reintento con el mismo origen, ruta y contenido devuelve `200 ya_importado` con el mismo documento. Ambas respuestas identifican el registro con `id`, su expediente con `carpeta_id` y el tamaño con `bytes`. Si el registro ya existe y falta el archivo físico, el reintento restaura el archivo. El límite de la aplicación es 25 MiB por archivo y el servidor web debe admitir ese tamaño incluyendo el multipart.
+
+El detalle del expediente muestra el nombre, la ruta relativa y la fecha de importación de cada documento visible para el rol activo. Los registros sin archivo físico muestran «Archivo no disponible». La descarga `GET /carpetas-funcionarias/{uuid}/documentos/{documento}` vuelve a comprobar el acceso vigente a la carpeta y, para establecimientos, el RBD del documento. Si falta el archivo o el documento queda fuera del alcance del usuario, la descarga devuelve `404`.
+
+La publicación de estas rutas y vistas requiere la migración `2026_12_04_120000_create_carpetas_funcionarias_documentos.php`. El listado vincula los metadatos de esa tabla con el UUID de la carpeta y el archivo en el disco privado.
+
+Para el piloto en n8n, carga la hoja D y ambas planillas de respaldo. El flujo lee las primeras 100 filas, resuelve los hipervínculos y coteja el nombre exacto de la carpeta individual. Revisa RBD o ESTAB en la Matriz D y valida el RBD de cada respaldo del Programa 02 con los vínculos del padrón. Las discrepancias de identidad y de RBD se registran para revisión. Usa tres tokens técnicos, uno para consulta, uno para alta y otro para importación.
 
 ## Pruebas sintéticas
 

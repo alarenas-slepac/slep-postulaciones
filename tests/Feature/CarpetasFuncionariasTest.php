@@ -6,6 +6,7 @@ use App\Models\CarpetaFuncionaria;
 use App\Models\FuncionarioApiIntegration;
 use App\Support\SlepUiRegistry;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -26,6 +27,7 @@ class CarpetasFuncionariasTest extends IsolatedSecurityTestCase
     private const RUN_SIN_AGOSTO = '990000026';
     private const PERIODO = ['anio' => 2026, 'mes' => 8];
     private const MIGRACION = '2026_12_04_090000_create_carpetas_funcionarias';
+    private const MIGRACION_DOCUMENTOS = '2026_12_04_120000_create_carpetas_funcionarias_documentos';
 
     protected function setUp(): void
     {
@@ -70,6 +72,7 @@ class CarpetasFuncionariasTest extends IsolatedSecurityTestCase
             '2026_10_22_220000_create_funcionario_consulta_api',
             '2026_10_22_221000_index_rut_for_funcionario_consulta',
             self::MIGRACION,
+            self::MIGRACION_DOCUMENTOS,
         ] as $file) {
             (require database_path('migrations/'.$file.'.php'))->up();
         }
@@ -103,7 +106,7 @@ class CarpetasFuncionariasTest extends IsolatedSecurityTestCase
         return $this->postJson($uri, $data, $token ? ['Authorization' => 'Bearer '.$token] : []);
     }
 
-    public function test_consulta_ambas_fuentes_y_devuelve_id_del_expediente(): void
+    public function test_consulta_ambas_fuentes_y_crea_expediente_de_administracion_central(): void
     {
         DB::table('funcionarios_ac_autorizados')->insert(['rut_normalizado' => '99.000.002-6']);
         $this->contrato(['rut' => '99.000.001-8']);
@@ -127,8 +130,9 @@ class CarpetasFuncionariasTest extends IsolatedSecurityTestCase
             ->assertJsonMissingPath('resultados.0.fuentes')
             ->assertJsonPath('resultados.1.estado', 'sin_coincidencia');
 
-        $id = (string) Str::uuid();
-        CarpetaFuncionaria::create(['id' => $id, 'rut_normalizado' => self::RUN_SIN_AGOSTO]);
+        $alta = $this->token(FuncionarioApiIntegration::CREAR_CARPETAS);
+        $id = $this->api(self::CREAR, self::PERIODO + ['rut' => self::RUN_SIN_AGOSTO], $alta)
+            ->assertCreated()->assertJsonPath('vinculos', [])->json('id');
         DB::table('funcionarios_ac_autorizados')->insert(['rut_normalizado' => self::RUT]);
         $this->api(self::CONSULTA, $datos, $token)->assertOk()
             ->assertJsonPath('resultados.0.estado', 'revision_requerida')
@@ -199,6 +203,72 @@ class CarpetasFuncionariasTest extends IsolatedSecurityTestCase
             'inicio futuro' => [['fecha_inicio_autorizacion' => '2026-12-05']],
             'término vencido' => [['fecha_fin_autorizacion' => '2026-12-03']],
         ];
+    }
+
+    public function test_importacion_asocia_el_archivo_y_permite_abrirlo_solo_con_acceso_vigente(): void
+    {
+        Storage::fake('local');
+        $this->contrato();
+        $this->contrato(['establecimiento_id' => 2, 'rbd' => 99992]);
+        $alta = $this->token(FuncionarioApiIntegration::CREAR_CARPETAS);
+        $id = $this->api(self::CREAR, self::PERIODO + ['rut' => self::RUT], $alta)->assertCreated()->json('id');
+        $uri = self::CREAR.'/'.$id.'/documentos';
+        $token = $this->token(FuncionarioApiIntegration::IMPORTAR_DOCUMENTOS);
+        $subir = function (string $token, array $cambios = []) use ($uri) {
+            Auth::forgetGuards();
+            return $this->post($uri, $cambios + [
+                'drive_id' => 'unidad-sintetica', 'item_id' => 'item-1',
+                'ruta_relativa' => 'Certificados/ejemplo.pdf', 'programa' => '02', 'rbd' => 99991,
+                'archivo' => UploadedFile::fake()->createWithContent('ejemplo.pdf', 'archivo sintético'),
+            ], ['Authorization' => 'Bearer '.$token, 'Accept' => 'application/json']);
+        };
+
+        $subir($alta)->assertForbidden();
+        $subir($token, ['rbd' => 99993])->assertUnprocessable()->assertJsonPath('estado', 'rbd_sin_vinculo');
+        $subir($token, ['ruta_relativa' => '../ejemplo.pdf'])->assertUnprocessable()->assertJsonPath('estado', 'ruta_invalida');
+        $archivo = $subir($token)->assertCreated()
+            ->assertJsonPath('estado', 'copiado')->assertJsonPath('carpeta_id', $id)->json('id');
+        $carpeta = CarpetaFuncionaria::findOrFail($id);
+        $registro = $carpeta->documentos()->sole();
+        $this->assertSame($registro->id, $archivo);
+        $this->assertSame($id, $registro->carpeta_id);
+        $disco = Storage::disk('local');
+        $ruta = $registro->rutaAlmacenamiento($carpeta);
+        $disco->assertExists($ruta);
+        $this->assertSame('archivo sintético', $disco->get($ruta));
+
+        $subir($token)->assertOk()->assertJsonPath('id', $archivo)
+            ->assertJsonPath('estado', 'ya_importado')->assertJsonPath('carpeta_id', $id);
+        $disco->delete($ruta);
+        $subir($token)->assertOk()->assertJsonPath('id', $archivo)
+            ->assertJsonPath('estado', 'ya_importado')->assertJsonPath('carpeta_id', $id);
+        $disco->assertExists($ruta);
+        $this->assertDatabaseCount('carpetas_funcionarias_documentos', 1);
+        $this->assertCount(1, $disco->allFiles($carpeta->directorioDocumentos()));
+        Storage::disk('public')->assertMissing($ruta);
+
+        DB::table('roles')->insert(['id' => 4, 'name' => 'funcionario_estab', 'guard_name' => 'web']);
+        $central = $this->testUser(1, 3);
+        $establecimiento = $this->testUser(2, 4);
+        $establecimiento->update(['establecimiento_id' => 1]);
+        $otroRbd = $this->testUser(3, 4);
+        $otroRbd->update(['establecimiento_id' => 2]);
+        $detalle = self::WEB.'/'.$id;
+        $descarga = $detalle.'/documentos/'.$archivo;
+
+        $this->actingAs($central, 'web')->followingRedirects()->post(self::WEB, ['rut' => self::RUT])
+            ->assertOk()->assertSeeText('ejemplo.pdf')->assertSeeText('Ruta Certificados/ejemplo.pdf')
+            ->assertSeeText('04/12/2026')->assertSee($descarga);
+        $this->get($descarga)->assertDownload('ejemplo.pdf');
+        $this->actingAs($establecimiento, 'web')->get($detalle)->assertOk()->assertSee($descarga);
+        $this->get($descarga)->assertDownload('ejemplo.pdf');
+        $this->actingAs($otroRbd, 'web')->get($detalle)->assertOk()->assertDontSeeText('ejemplo.pdf');
+        $this->get($descarga)->assertNotFound();
+
+        $disco->delete($ruta);
+        $this->actingAs($establecimiento, 'web')->get($detalle)->assertOk()
+            ->assertSeeText('Archivo no disponible')->assertSeeText('ejemplo.pdf')->assertDontSee($descarga);
+        $this->get($descarga)->assertNotFound();
     }
 
     public function test_consulta_agosto_agrupa_contratos_por_establecimiento_y_marca_run_sin_coincidencia(): void
@@ -370,6 +440,23 @@ class CarpetasFuncionariasTest extends IsolatedSecurityTestCase
         $this->actingAs($central, 'web')->get($detail)->assertOk()->assertSee('Escuela sintética Uno');
         $this->post(self::WEB, ['rut' => self::RUT])->assertRedirect($detail);
         $this->assertContains('carpetas-funcionarias.index', collect(SlepUiRegistry::menuGroups($central, 'coordinador_gdp'))->flatten(1)->pluck('route'));
+        Storage::fake('local');
+        $carpeta = CarpetaFuncionaria::findOrFail($id);
+        $documentos = [];
+        foreach (['Central.pdf' => null, 'OtraEscuela.pdf' => 99991, 'MiEscuela.pdf' => 99992] as $ruta => $rbd) {
+            $documento = $carpeta->documentos()->create([
+                'id' => (string) Str::uuid(), 'ruta_relativa' => $ruta, 'rbd' => $rbd,
+                'origen_hash' => hash('sha256', $ruta), 'sha256' => hash('sha256', 'archivo'), 'bytes' => 7,
+            ]);
+            Storage::disk('local')->put($documento->rutaAlmacenamiento($carpeta), 'archivo');
+            $documentos[$ruta] = $detail.'/documentos/'.$documento->id;
+        }
+        $this->get($detail)->assertOk()->assertSee('Central.pdf')->assertSee('OtraEscuela.pdf');
+        $this->actingAs($escuelaVigente, 'web')->get($detail)->assertOk()->assertSee('MiEscuela.pdf')
+            ->assertDontSee('Central.pdf')->assertDontSee('OtraEscuela.pdf');
+        $this->get($documentos['MiEscuela.pdf'])->assertOk()->assertDownload('MiEscuela.pdf');
+        $this->get($documentos['Central.pdf'])->assertNotFound();
+        $this->get($documentos['OtraEscuela.pdf'])->assertNotFound();
         $this->travel(1)->day();
         $this->actingAs($escuelaVigente, 'web')->get($detail)->assertNotFound();
     }
@@ -439,6 +526,32 @@ class CarpetasFuncionariasTest extends IsolatedSecurityTestCase
         $this->comprobarReanudacionMigracion();
         $this->assertDatabaseHas('carpetas_funcionarias', ['id' => $id]);
         $this->assertDatabaseHas('carpeta_funcionaria_vinculos', ['carpeta_id' => $id, 'establecimiento_id' => 1]);
+    }
+
+    public function test_migracion_documentos_recupera_restricciones_y_conserva_registros(): void
+    {
+        $port = (int) getenv('SGA_CARPETAS_TEST_MYSQL_PORT');
+        if ($port !== 0) {
+            $this->prepararMysqlSintetico($port, []);
+        }
+
+        $carpeta = CarpetaFuncionaria::create(['id' => (string) Str::uuid(), 'rut_normalizado' => self::RUT]);
+        $documento = $carpeta->documentos()->create([
+            'id' => (string) Str::uuid(), 'ruta_relativa' => 'Certificados/ejemplo.pdf',
+            'origen_hash' => hash('sha256', 'origen sintético'), 'sha256' => hash('sha256', 'archivo'), 'bytes' => 7,
+        ]);
+        $tabla = 'carpetas_funcionarias_documentos';
+        $clave = DB::getDriverName() === 'sqlite' ? ['carpeta_id'] : 'cfdocs_carpeta_fk';
+        Schema::table($tabla, fn (Blueprint $table) => $table->dropForeign($clave));
+        Schema::table($tabla, fn (Blueprint $table) => $table->dropUnique('cfdocs_version_uq'));
+
+        $migration = require database_path('migrations/'.self::MIGRACION_DOCUMENTOS.'.php');
+        $migration->up();
+        $migration->up();
+
+        $this->assertTrue(Schema::hasIndex($tabla, 'cfdocs_version_uq', 'unique'));
+        $this->assertSame(['carpeta_id'], collect(Schema::getForeignKeys($tabla))->sole()['columns']);
+        $this->assertDatabaseHas($tabla, ['id' => $documento->id, 'carpeta_id' => $carpeta->id]);
     }
 
     private function comprobarReanudacionMigracion(): void
@@ -554,7 +667,7 @@ class CarpetasFuncionariasTest extends IsolatedSecurityTestCase
         Schema::table('carpeta_funcionaria_vinculos', fn (Blueprint $table) => $table->dropForeign('cfv_est_fk'));
         Schema::table('carpeta_funcionaria_vinculos', fn (Blueprint $table) => $table->dropIndex('cfv_est_idx'));
         $this->comprobarReanudacionMigracion();
-        foreach (['carpetas_funcionarias', 'carpeta_funcionaria_vinculos'] as $table) {
+        foreach (['carpetas_funcionarias', 'carpeta_funcionaria_vinculos', 'carpetas_funcionarias_documentos'] as $table) {
             $ddl = (array) DB::selectOne('SHOW CREATE TABLE '.$table);
             preg_match_all('/(?:CONSTRAINT|KEY) `([^`]+)`/', $ddl['Create Table'], $matches);
             $this->assertNotEmpty($matches[1]);
