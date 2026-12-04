@@ -12,6 +12,8 @@ Route::prefix('carpetas-funcionarias')->name('carpetas-funcionarias.')
     ->group(function () use ($centrales): void {
         Route::get('/', [CarpetaFuncionariaController::class, 'index'])->name('index');
         Route::get('/{carpeta}', [CarpetaFuncionariaController::class, 'show'])->whereUuid('carpeta')->name('show');
+        Route::get('/{carpeta}/documentos/{documento}', [CarpetaFuncionariaController::class, 'descargar'])
+            ->whereUuid(['carpeta', 'documento'])->name('documentos.descargar');
         Route::post('/', [CarpetaFuncionariaController::class, 'store'])
             ->middleware(['ensure.active-role:'.$centrales, 'throttle:30,1,carpetas-central:'])
             ->name('store');

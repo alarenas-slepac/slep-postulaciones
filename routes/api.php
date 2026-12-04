@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Funcionarios\CarpetaFuncionariaApiController;
+use App\Http\Controllers\Funcionarios\CarpetaFuncionariaDocumentoApiController;
 use App\Http\Middleware\AuthorizeFuncionarioIntegration;
 use App\Http\Middleware\FuncionarioConsultaPrivacy;
 use App\Models\FuncionarioApiIntegration;
@@ -31,3 +32,12 @@ Route::post('/v1/carpetas-funcionarias', [CarpetaFuncionariaApiController::class
         AuthorizeFuncionarioIntegration::class.':'.FuncionarioApiIntegration::CREAR_CARPETAS,
         'throttle:carpetas-funcionarias',
     ])->name('api.v1.carpetas-funcionarias.store');
+
+Route::post('/v1/carpetas-funcionarias/{carpeta}/documentos', [CarpetaFuncionariaDocumentoApiController::class, 'store'])
+    ->whereUuid('carpeta')
+    ->middleware([
+        FuncionarioConsultaPrivacy::class.':carpeta_documento_importar',
+        'auth:sanctum',
+        AuthorizeFuncionarioIntegration::class.':'.FuncionarioApiIntegration::IMPORTAR_DOCUMENTOS,
+        'throttle:carpetas-funcionarias',
+    ])->name('api.v1.carpetas-funcionarias.documentos.store');
