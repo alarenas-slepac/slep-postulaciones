@@ -6,12 +6,14 @@ use App\Models\CarpetaFuncionaria;
 use App\Models\FuncionarioApiIntegration;
 use App\Support\SlepUiRegistry;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Process\Process;
 use Tests\Support\IsolatedSecurityTestCase;
 
@@ -29,7 +31,7 @@ class CarpetasFuncionariasTest extends IsolatedSecurityTestCase
     {
         parent::setUp();
         $this->withoutVite();
-        $this->travelTo(now()->setDate(2026, 12, 4)->startOfDay());
+        $this->travelTo(Carbon::parse('2026-12-04 12:00:00', 'America/Santiago'));
         Schema::table('users', fn (Blueprint $table) => $table->unsignedBigInteger('establecimiento_id')->nullable());
         Schema::table('permissions', fn (Blueprint $table) => $table->timestamps());
         Schema::create('model_has_permissions', function (Blueprint $table): void {
@@ -52,7 +54,12 @@ class CarpetasFuncionariasTest extends IsolatedSecurityTestCase
             ['id' => 2, 'rbd' => 99992, 'nombre_establecimiento' => 'Escuela sintética Dos'],
             ['id' => 3, 'rbd' => 99993, 'nombre_establecimiento' => 'Escuela sintética Tres'],
         ]);
-        Schema::create('funcionarios_ac_autorizados', fn (Blueprint $table) => $table->string('rut_normalizado'));
+        Schema::create('funcionarios_ac_autorizados', function (Blueprint $table): void {
+            $table->string('rut_normalizado');
+            $table->string('estado_autorizacion')->default('activo');
+            $table->date('fecha_inicio_autorizacion')->nullable();
+            $table->date('fecha_fin_autorizacion')->nullable();
+        });
         Schema::create('role_has_permissions', function (Blueprint $table): void {
             $table->unsignedBigInteger('permission_id');
             $table->unsignedBigInteger('role_id');
@@ -94,6 +101,104 @@ class CarpetasFuncionariasTest extends IsolatedSecurityTestCase
         Auth::forgetGuards();
 
         return $this->postJson($uri, $data, $token ? ['Authorization' => 'Bearer '.$token] : []);
+    }
+
+    public function test_consulta_ambas_fuentes_y_devuelve_id_del_expediente(): void
+    {
+        DB::table('funcionarios_ac_autorizados')->insert(['rut_normalizado' => '99.000.002-6']);
+        $this->contrato(['rut' => '99.000.001-8']);
+        $this->contrato(['rut' => '99000001-8', 'establecimiento_id' => 2, 'rbd' => 99992]);
+        $this->contrato(['establecimiento_id' => 3, 'rbd' => 99993, 'mes' => 9]);
+        $token = $this->token(FuncionarioApiIntegration::CONSULTAR_VINCULOS);
+        $datos = self::PERIODO + [
+            'ruts' => [self::RUT, self::RUN_SIN_AGOSTO], 'incluir_fuentes' => true,
+        ];
+        $this->api(self::CONSULTA, $datos, $token)->assertOk()
+            ->assertJsonPath('resultados.0.estado', 'encontrado')
+            ->assertJsonPath('resultados.0.fuentes.reemplazos_personal', true)
+            ->assertJsonPath('resultados.1.fuentes.funcionarios_ac_autorizados', true)
+            ->assertJsonPath('resultados.1.fuentes.autorizacion_ac_vigente', true)
+            ->assertJsonPath('resultados.1.fuentes.reemplazos_personal', false)
+            ->assertJsonPath('resultados.1.estado', 'encontrado')
+            ->assertJsonPath('resultados.1.vinculos', []);
+
+        $this->api(self::CONSULTA, array_replace($datos, ['incluir_fuentes' => false]), $token)
+            ->assertOk()
+            ->assertJsonMissingPath('resultados.0.fuentes')
+            ->assertJsonPath('resultados.1.estado', 'sin_coincidencia');
+
+        $id = (string) Str::uuid();
+        CarpetaFuncionaria::create(['id' => $id, 'rut_normalizado' => self::RUN_SIN_AGOSTO]);
+        DB::table('funcionarios_ac_autorizados')->insert(['rut_normalizado' => self::RUT]);
+        $this->api(self::CONSULTA, $datos, $token)->assertOk()
+            ->assertJsonPath('resultados.0.estado', 'revision_requerida')
+            ->assertJsonPath('resultados.0.motivo', 'dependencia_ac_en_revision')
+            ->assertJsonPath('resultados.0.fuentes.funcionarios_ac_autorizados', true)
+            ->assertJsonPath('resultados.0.fuentes.reemplazos_personal', true)
+            ->assertJsonCount(2, 'resultados.0.vinculos')
+            ->assertJsonPath('resultados.0.vinculos.0.rbd', 99991)
+            ->assertJsonPath('resultados.0.vinculos.1.rbd', 99992)
+            ->assertJsonPath('resultados.1.carpeta_id', $id);
+    }
+
+    public function test_consulta_ac_incluye_ambos_extremos_de_hoy_segun_fecha_de_chile(): void
+    {
+        $zonaAnterior = date_default_timezone_get();
+        date_default_timezone_set('UTC');
+        try {
+            $this->travelTo(Carbon::parse('2026-12-05 01:30:00', 'UTC'));
+            $this->assertSame('2026-12-05', now()->toDateString());
+            DB::table('funcionarios_ac_autorizados')->insert([
+                ['rut_normalizado' => self::RUT, 'fecha_inicio_autorizacion' => '2026-12-04', 'fecha_fin_autorizacion' => null],
+                ['rut_normalizado' => self::RUN_SIN_AGOSTO, 'fecha_inicio_autorizacion' => null, 'fecha_fin_autorizacion' => '2026-12-04'],
+            ]);
+
+            $this->api(self::CONSULTA, self::PERIODO + [
+                'ruts' => [self::RUT, self::RUN_SIN_AGOSTO], 'incluir_fuentes' => true,
+            ], $this->token(FuncionarioApiIntegration::CONSULTAR_VINCULOS))
+                ->assertOk()
+                ->assertJsonPath('resultados.0.estado', 'encontrado')
+                ->assertJsonPath('resultados.0.fuentes.autorizacion_ac_vigente', true)
+                ->assertJsonPath('resultados.1.estado', 'encontrado')
+                ->assertJsonPath('resultados.1.fuentes.autorizacion_ac_vigente', true);
+        } finally {
+            date_default_timezone_set($zonaAnterior);
+        }
+    }
+
+    #[DataProvider('autorizacionesNoVigentes')]
+    public function test_consulta_excluye_autorizaciones_no_vigentes(array $autorizacion): void
+    {
+        $this->contrato();
+        DB::table('funcionarios_ac_autorizados')->insert([
+            ['rut_normalizado' => self::RUT] + $autorizacion,
+            ['rut_normalizado' => self::RUN_SIN_AGOSTO] + $autorizacion,
+        ]);
+        $this->api(self::CONSULTA, self::PERIODO + [
+            'ruts' => [self::RUT, self::RUN_SIN_AGOSTO], 'incluir_fuentes' => true,
+        ], $this->token(FuncionarioApiIntegration::CONSULTAR_VINCULOS))
+            ->assertOk()
+            ->assertJsonPath('resultados.0.estado', 'encontrado')
+            ->assertJsonPath('resultados.0.vinculos.0.rbd', 99991)
+            ->assertJsonPath('resultados.0.fuentes', [
+                'funcionarios_ac_autorizados' => false, 'autorizacion_ac_vigente' => false, 'reemplazos_personal' => true,
+            ])
+            ->assertJsonPath('resultados.0.motivo', null)
+            ->assertJsonPath('resultados.1.estado', 'sin_coincidencia')
+            ->assertJsonPath('resultados.1.vinculos', [])
+            ->assertJsonPath('resultados.1.fuentes', [
+                'funcionarios_ac_autorizados' => false, 'autorizacion_ac_vigente' => false, 'reemplazos_personal' => false,
+            ])
+            ->assertJsonPath('resultados.1.motivo', null);
+    }
+
+    public static function autorizacionesNoVigentes(): array
+    {
+        return [
+            'inactiva sin fechas' => [['estado_autorizacion' => 'inactivo']],
+            'inicio futuro' => [['fecha_inicio_autorizacion' => '2026-12-05']],
+            'término vencido' => [['fecha_fin_autorizacion' => '2026-12-03']],
+        ];
     }
 
     public function test_consulta_agosto_agrupa_contratos_por_establecimiento_y_marca_run_sin_coincidencia(): void

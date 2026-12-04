@@ -2,6 +2,8 @@
 
 namespace App\Services\Funcionarios;
 
+use App\Models\CarpetaFuncionaria;
+use App\Models\FuncionarioAcAutorizado;
 use App\Models\ReemplazoPersonal;
 
 class VinculosPadronService
@@ -16,6 +18,44 @@ class VinculosPadronService
         }
 
         return ConsultaRut::normalize(str_replace(['.', '-'], '', $value));
+    }
+
+    public function consultarConFuentes(array $runs): array
+    {
+        $hoy = now('America/Santiago')->toDateString();
+        $vigentesPorRun = FuncionarioAcAutorizado::query()
+            ->whereIn('rut_consulta_api', $runs)
+            ->where('estado_autorizacion', 'activo')
+            ->where(fn ($query) => $query->whereNull('fecha_inicio_autorizacion')->orWhere('fecha_inicio_autorizacion', '<=', $hoy))
+            ->where(fn ($query) => $query->whereNull('fecha_fin_autorizacion')->orWhere('fecha_fin_autorizacion', '>=', $hoy))
+            ->select('rut_consulta_api')
+            ->selectRaw('COUNT(*) AS total')
+            ->groupBy('rut_consulta_api')
+            ->pluck('total', 'rut_consulta_api');
+        $carpetas = CarpetaFuncionaria::query()->whereIn('rut_normalizado', $runs)->pluck('id', 'rut_normalizado');
+
+        return array_map(function (array $resultado) use ($vigentesPorRun, $carpetas): array {
+            $rut = $resultado['rut'];
+            $vigentes = (int) $vigentesPorRun->get($rut, 0);
+            $enPadron = $resultado['vinculos'] !== [];
+            $motivo = null;
+            if ($vigentes > 1 || ($vigentes > 0 && $enPadron)) {
+                $resultado['estado'] = 'revision_requerida';
+                $motivo = 'dependencia_ac_en_revision';
+            } elseif (!$enPadron && $vigentes === 1) {
+                $resultado['estado'] = 'encontrado';
+            }
+
+            return $resultado + [
+                'fuentes' => [
+                    'funcionarios_ac_autorizados' => $vigentes > 0,
+                    'autorizacion_ac_vigente' => $vigentes > 0,
+                    'reemplazos_personal' => $enPadron,
+                ],
+                'motivo' => $motivo,
+                'carpeta_id' => $carpetas->get($rut),
+            ];
+        }, $this->consultar($runs));
     }
 
     public function consultar(array $runs): array
