@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Services\Funcionarios\CarpetaFuncionariaService;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 
@@ -85,6 +86,7 @@ class SlepUiRegistry
             'Trámites y operación' => [
                 self::entry('Maternidad', 'tramites.maternidad.index', 'slep-icon-baby', ['admin', 'funcionario_slep', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani']),
                 self::entry('Consulta de funcionarios', 'funcionarios.consulta.index', 'bi-person-vcard', ['admin', 'funcionario_estab', 'funcionario_establecimiento']),
+                self::entry('Carpetas funcionarias', 'carpetas-funcionarias.index', 'bi-folder2-open', [...CarpetaFuncionariaService::ROLES_CENTRALES, ...CarpetaFuncionariaService::ROLES_ESTABLECIMIENTO]),
                 self::entry('Votaciones CCAF y Mutualidades', 'votaciones.admin.dashboard', 'bi-geo-alt-fill', ['admin', 'coordinador_gdp', 'funcionario_slep'], 'votaciones'),
                 self::entry('Operación de votaciones', 'votaciones.operacion.index', 'bi-sign-turn-right-fill', ['admin', 'coordinador_gdp', 'funcionario_slep', 'funcionario_ac'], 'votaciones'),
                 self::entry('Certificados laborales', 'certificados.index', 'bi-file-earmark-check', ['admin', 'coordinador_gdp', 'funcionario_slep', 'funcionario', 'funcionario_ac'], 'certificados'),

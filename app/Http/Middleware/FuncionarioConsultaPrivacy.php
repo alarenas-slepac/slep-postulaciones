@@ -8,6 +8,7 @@ use App\Services\Funcionarios\ConsultaRut;
 use Closure;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
@@ -16,12 +17,13 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 class FuncionarioConsultaPrivacy
 {
-    public function handle(Request $request, Closure $next)
+    public function handle(Request $request, Closure $next, ?string $operation = null)
     {
         $request->headers->set('Accept', 'application/json');
         $id = (string) Str::uuid();
         try {
-            $ingress = 'funcionario-consulta-ingreso:'.hash('sha256', (string) $request->ip());
+            $bucket = $operation ? 'carpetas-funcionarias' : 'funcionario-consulta';
+            $ingress = $bucket.'-ingreso:'.hash('sha256', (string) $request->ip());
             if (!RateLimiter::attempt($ingress, (int) config('funcionario_consulta.unauthenticated_requests_per_minute'), fn () => true, 60)) {
                 $response = response()->json(['error' => 'limite_excedido', 'message' => 'Alcanzaste el límite de consultas. Intenta más tarde.'], 429)
                     ->header('Retry-After', RateLimiter::availableIn($ingress));
@@ -58,13 +60,19 @@ class FuncionarioConsultaPrivacy
         try {
             $actor = $request->user();
             if ($actor instanceof User || $actor instanceof FuncionarioApiIntegration) {
-                $rut = ConsultaRut::normalize($request->json('rut'));
+                $rut = $operation === null ? ConsultaRut::normalize($request->json('rut')) : null;
+                $status = $response->getStatusCode();
+                $estado = $response instanceof JsonResponse ? ($response->getData(true)['estado'] ?? null) : null;
+                $outcome = $status === 200 ? ($estado ?? 'completado') : 'http_'.$status;
+                if ($operation !== null) {
+                    $outcome = $operation.':'.($estado ?? $outcome);
+                }
                 DB::table('funcionario_consulta_audits')->insert([
                     'request_id' => $id, 'user_id' => $actor instanceof User ? $actor->id : null,
                     'integration_id' => $actor instanceof FuncionarioApiIntegration ? $actor->id : null,
                     'rut_fingerprint' => $rut ? hash_hmac('sha256', $rut, (string) config('app.key')) : null,
-                    'http_status' => $response->getStatusCode(),
-                    'outcome' => $response->getStatusCode() === 200 ? ($response->getData(true)['estado'] ?? 'completado') : 'http_'.$response->getStatusCode(),
+                    'http_status' => $status,
+                    'outcome' => $outcome,
                     'created_at' => now(),
                 ]);
             }
