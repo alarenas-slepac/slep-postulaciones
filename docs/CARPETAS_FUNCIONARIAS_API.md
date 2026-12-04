@@ -83,7 +83,7 @@ Si algún vínculo tiene observaciones, el estado del RUN es `revision_requerida
 {"rut": "990000018", "anio": 2026, "mes": 8}
 ```
 
-Laravel consulta de nuevo agosto y usa los establecimientos del padrón. Los identificadores de establecimiento enviados por el consumidor se ignoran.
+Laravel vuelve a consultar el padrón de agosto y las autorizaciones vigentes de Administración Central. Los vínculos con establecimientos se toman del padrón. Una coincidencia exclusiva en Administración Central permite crear o abrir una carpeta con `vinculos: []`.
 
 ```json
 {
@@ -100,7 +100,7 @@ Laravel consulta de nuevo agosto y usa los establecimientos del padrón. Los ide
 
 Al repetir la petición con vínculos válidos, la respuesta es `200`, `estado: reutilizada` y el mismo UUID. El reintento incorpora correcciones válidas del padrón de agosto a los vínculos de ese período. Las restricciones únicas cubren el RUN normalizado de la carpeta y la combinación carpeta, establecimiento, año y mes.
 
-Si faltan vínculos o existen observaciones, la respuesta es `422` sin cambios en la carpeta ni en sus vínculos. El cuerpo incluye `anio`, `mes`, `estado: revision_requerida`, `motivo` (`sin_coincidencia` o `vinculos_inconsistentes`) y `vinculos` con el formato de la consulta. Una petición inválida devuelve `422` con `error: solicitud_invalida`.
+Si faltan coincidencias aplicables o existen observaciones, la respuesta es `422` sin cambios en la carpeta ni en sus vínculos. El cuerpo incluye `anio`, `mes`, `estado: revision_requerida`, `motivo` (`sin_coincidencia`, `vinculos_inconsistentes` o `dependencia_ac_en_revision`) y `vinculos` con el formato de la consulta. Una petición inválida devuelve `422` con `error: solicitud_invalida`.
 
 ## Vista y acceso
 
@@ -108,7 +108,7 @@ Si faltan vínculos o existen observaciones, la respuesta es `422` sin cambios e
 | --- | --- |
 | `GET /carpetas-funcionarias` | Listado paginado por alcance del rol activo |
 | `GET /carpetas-funcionarias/{uuid}` | Carpeta dentro del alcance, visible desde su creación. Una carpeta fuera de alcance responde `404` |
-| `POST /carpetas-funcionarias` | Alta o apertura central desde el formulario web con sesión y CSRF. El período del piloto lo fija el servidor |
+| `POST /carpetas-funcionarias` | Alta o apertura central desde el formulario web con sesión y CSRF. Si el RUN no coincide con ninguna fuente, el formulario indica «No se encuentra registro para el RUN ingresado». |
 
 El rol activo `admin` o `coordinador_gdp` accede de forma central, crea carpetas y ve la evidencia histórica. Los roles `funcionario_estab`, `funcionario_establecimiento`, `funcionario_directivo_estab` y `funcionario_directivo_establecimiento` consultan expedientes del personal vigente en el establecimiento asignado a su cuenta. El servidor comprueba la asignación y el padrón vigente del SGA en el listado y en el detalle, incluidas las fechas del contrato cuando están registradas. Agosto sirve como evidencia histórica de alta.
 

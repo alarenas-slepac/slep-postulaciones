@@ -384,6 +384,49 @@ class CarpetasFuncionariasTest extends IsolatedSecurityTestCase
         $this->assertDatabaseHas('funcionario_consulta_audits', ['outcome' => 'carpeta_crear:http_503', 'rut_fingerprint' => null]);
     }
 
+    public function test_formulario_abre_carpeta_de_administracion_central_sin_vinculos_de_agosto(): void
+    {
+        DB::table('funcionarios_ac_autorizados')->insert([
+            'rut_normalizado' => self::RUN_SIN_AGOSTO,
+            'fecha_inicio_autorizacion' => '2026-12-04',
+            'fecha_fin_autorizacion' => '2026-12-04',
+        ]);
+        $this->actingAs($this->testUser(1, 3), 'web');
+        $this->get(self::WEB)->assertOk()->assertSee('autorizaciones vigentes de Administración Central');
+
+        $respuesta = $this->post(self::WEB, ['rut' => '99.000.002-6']);
+        $carpeta = CarpetaFuncionaria::sole();
+        $respuesta->assertRedirect(self::WEB.'/'.$carpeta->id)->assertSessionHas('success', 'Carpeta creada.');
+        $this->post(self::WEB, ['rut' => self::RUN_SIN_AGOSTO])
+            ->assertRedirect(self::WEB.'/'.$carpeta->id)->assertSessionHas('success', 'Se abrió la carpeta existente.');
+        $this->assertDatabaseCount('carpetas_funcionarias', 1);
+        $this->assertDatabaseCount('carpeta_funcionaria_vinculos', 0);
+    }
+
+    public function test_formulario_indica_que_no_se_encuentra_registro_sin_coincidencias_vigentes(): void
+    {
+        $this->actingAs($this->testUser(1, 3), 'web');
+        $datos = ['rut' => self::RUN_SIN_AGOSTO];
+        $aviso = 'No se encuentra registro para el RUN ingresado.';
+
+        $this->followingRedirects()->post(self::WEB, $datos)->assertOk()->assertSee($aviso);
+        DB::table('funcionarios_ac_autorizados')->insert([
+            'rut_normalizado' => self::RUN_SIN_AGOSTO, 'fecha_fin_autorizacion' => '2026-12-03',
+        ]);
+        $this->post(self::WEB, $datos)->assertRedirect(self::WEB)->assertSessionHasErrors(['rut' => $aviso]);
+        $this->assertDatabaseCount('carpetas_funcionarias', 0);
+    }
+
+    public function test_formulario_distingue_el_cruce_de_ambas_fuentes_de_un_registro_faltante(): void
+    {
+        $this->contrato();
+        DB::table('funcionarios_ac_autorizados')->insert(['rut_normalizado' => self::RUT]);
+        $this->actingAs($this->testUser(1, 3), 'web')->post(self::WEB, ['rut' => self::RUT])
+            ->assertRedirect(self::WEB)
+            ->assertSessionHasErrors(['rut' => 'Revisión requerida. Comprueba la autorización de Administración Central y los vínculos de agosto de 2026.']);
+        $this->assertDatabaseCount('carpetas_funcionarias', 0);
+    }
+
     public function test_migracion_recupera_indice_y_clave_foranea_sin_perder_vinculos(): void
     {
         $id = (string) Str::uuid();
