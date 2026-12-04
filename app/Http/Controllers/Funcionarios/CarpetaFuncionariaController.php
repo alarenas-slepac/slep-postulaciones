@@ -59,9 +59,11 @@ class CarpetaFuncionariaController extends Controller
         }
 
         if ($status === 422) {
-            return $this->volverConError($resultado['motivo'] === 'sin_coincidencia'
-                ? 'Revisión requerida. El RUN no figura en el padrón de agosto de 2026.'
-                : 'Revisión requerida. Revisa los establecimientos y RBD registrados en agosto de 2026.');
+            return $this->volverConError(match ($resultado['motivo']) {
+                'sin_coincidencia' => 'No se encuentra registro para el RUN ingresado.',
+                'dependencia_ac_en_revision' => 'Revisión requerida. Comprueba la autorización de Administración Central y los vínculos de agosto de 2026.',
+                default => 'Revisión requerida. Comprueba los establecimientos y RBD del padrón de agosto de 2026.',
+            });
         }
 
         return redirect()->route('carpetas-funcionarias.show', $resultado['id'])

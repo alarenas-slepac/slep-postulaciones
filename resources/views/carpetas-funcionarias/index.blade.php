@@ -11,7 +11,7 @@
             <span class="slep-listing__icon" aria-hidden="true"><i class="bi bi-folder2-open"></i></span>
             <div>
                 <h1 class="mb-1">Carpetas funcionarias</h1>
-                <p class="slep-listing__muted mb-0">{{ $central ? 'Expedientes registrados en el piloto de agosto de 2026.' : 'Expedientes del personal vigente en tu establecimiento.' }}</p>
+                <p class="slep-listing__muted mb-0">{{ $central ? 'Consulta por RUN en el padrón de agosto de 2026 y en las autorizaciones vigentes de Administración Central.' : 'Expedientes del personal vigente en tu establecimiento.' }}</p>
             </div>
         </div>
     </header>

@@ -25,11 +25,11 @@ class CarpetaFuncionariaService
 
     public function crear(string $rut): array
     {
-        $resultado = $this->padron->consultar([$rut])[0];
+        $resultado = $this->padron->consultarConFuentes([$rut])[0];
         if ($resultado['estado'] !== 'encontrado') {
             return [
                 'estado' => 'revision_requerida',
-                'motivo' => $resultado['estado'] === 'sin_coincidencia' ? 'sin_coincidencia' : 'vinculos_inconsistentes',
+                'motivo' => $resultado['motivo'] ?? ($resultado['estado'] === 'sin_coincidencia' ? 'sin_coincidencia' : 'vinculos_inconsistentes'),
                 'vinculos' => $resultado['vinculos'],
             ];
         }

@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.04.737',
+    'current_version' => '2026.12.04.738',
     'entries' => [
+        [
+            'version' => '2026.12.04.738',
+            'title' => 'Consulta de Administración Central en Carpetas funcionarias',
+            'summary' => 'El formulario consulta el padrón de agosto y las autorizaciones vigentes de Administración Central por RUN. Informa cuando no encuentra registro en ninguna fuente.',
+            'roles' => ['admin', 'coordinador_gdp'],
+            'published_at' => '2026-12-04',
+        ],
         [
             'version' => '2026.12.04.737',
             'title' => 'Vigencia de Administración Central en el piloto ADP',
