@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.04.736',
+    'current_version' => '2026.12.04.737',
     'entries' => [
+        [
+            'version' => '2026.12.04.737',
+            'title' => 'Vigencia de Administración Central en el piloto ADP',
+            'summary' => 'El cruce de carpetas funcionarias considera las autorizaciones vigentes según la fecha de Chile y conserva los vínculos del padrón de agosto de 2026.',
+            'roles' => ['admin', 'coordinador_gdp'],
+            'published_at' => '2026-12-04',
+        ],
         [
             'version' => '2026.12.04.736',
             'title' => 'Piloto de Carpetas funcionarias',

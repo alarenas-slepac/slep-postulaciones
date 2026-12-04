@@ -16,6 +16,7 @@ class CarpetaFuncionariaApiController extends Controller
         $validator = Validator::make($request->json()->all(), [
             ...$this->periodoRules(),
             'ruts' => ['required', 'array', 'list', 'min:1', 'max:100'],
+            'incluir_fuentes' => ['sometimes', 'boolean'],
         ]);
         if ($validator->fails()) {
             return $this->invalid();
@@ -27,7 +28,11 @@ class CarpetaFuncionariaApiController extends Controller
         }
 
         try {
-            return response()->json($this->periodo() + ['resultados' => $service->consultar(array_values(array_unique($ruts)))]);
+            $unicos = array_values(array_unique($ruts));
+            $resultados = $request->boolean('incluir_fuentes')
+                ? $service->consultarConFuentes($unicos)
+                : $service->consultar($unicos);
+            return response()->json($this->periodo() + ['resultados' => $resultados]);
         } catch (\Throwable) {
             return $this->unavailable();
         }

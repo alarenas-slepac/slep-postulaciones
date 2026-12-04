@@ -63,6 +63,18 @@ Se agrupan los contratos del período por `establecimiento_id`. `rbd` contiene e
 | `rbd_ausente` | Falta un RBD positivo en el padrón o en el establecimiento asociado |
 | `rbd_inconsistente` | Un RBD del padrón difiere del RBD registrado en el catálogo |
 
+Envía `"incluir_fuentes": true` para el cruce de expedientes. Cada resultado agrega `fuentes.funcionarios_ac_autorizados`, `fuentes.autorizacion_ac_vigente`, `fuentes.reemplazos_personal`, `motivo` y `carpeta_id`. Ambos cruces usan la columna normalizada e indexada `rut_consulta_api`. Si omites la opción o envías `false`, se mantiene la respuesta del padrón de agosto de 2026.
+
+Las dos banderas de Administración Central valen `true` cuando existe al menos una autorización con estado `activo`. Su fecha de inicio debe ser nula o igual o anterior a hoy y su fecha de término debe ser nula o igual o posterior a hoy. La consulta SQL usa la fecha de Chile continental (`America/Santiago`) e ignora las autorizaciones inactivas, futuras y vencidas.
+
+| Coincidencia al incluir fuentes | Resultado |
+| --- | --- |
+| Una autorización central vigente y ningún vínculo en agosto | `encontrado` con `vinculos: []` |
+| Autorización central vigente y vínculos en agosto | `revision_requerida` con `motivo: dependencia_ac_en_revision` y todos los vínculos del padrón |
+| Más de una autorización central vigente | `revision_requerida` con `motivo: dependencia_ac_en_revision` |
+| Vínculos solo en el padrón de agosto | Conserva el resultado del padrón |
+| Ninguna coincidencia aplicable | `sin_coincidencia` con `vinculos: []` |
+
 Si algún vínculo tiene observaciones, el estado del RUN es `revision_requerida` y la respuesta de la consulta sigue siendo `200`.
 
 ## Crear o abrir una carpeta
