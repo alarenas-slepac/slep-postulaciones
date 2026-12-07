@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.07.747',
+    'current_version' => '2026.12.07.748',
     'entries' => [
+        [
+            'version' => '2026.12.07.748',
+            'title' => 'Carga de opciones para asignar docentes a vacantes',
+            'summary' => 'Abre el formulario desde el listado y consulta los candidatos al elegir la forma de cobertura. Muestra el avance y permite filtrar por comunas, nivel y área de enseñanza.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
+            'published_at' => '2026-12-07',
+        ],
         [
             'version' => '2026.12.07.747',
             'title' => 'Cobertura de vacantes docentes 2027',

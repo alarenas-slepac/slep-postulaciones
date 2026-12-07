@@ -1,7 +1,7 @@
 @extends('layouts.app')
 
 @push('styles')
-    @vite('resources/js/slep-listados.js')
+    @vite($coberturaDisponible ? 'resources/js/dotacion-vacante-cobertura.js' : 'resources/js/slep-listados.js')
 @endpush
 
 @section('content')
@@ -161,7 +161,12 @@
                                         @if ($cobertura && $cobertura['saldo'] > 0)
                                             <a class="slep-listing__button slep-listing__button--primary slep-listing__button--compact" id="asignar-vacante-{{ $cupo->id }}"
                                                href="{{ route($ruta, $filtrosVacantes + ['asignar' => $cupo->id]) }}#vacante-{{ $cupo->id }}"
-                                               aria-label="Asignar docente al cupo {{ $cupo->id }}">Asignar docente</a>
+                                               aria-label="Asignar docente al cupo {{ $cupo->id }}" aria-haspopup="dialog"
+                                               data-cobertura-cupo="{{ $cupo->id }}" data-cobertura-saldo="{{ $fmt($cobertura['saldo'] / 100) }}"
+                                               data-cobertura-comuna="{{ $ee->comuna }}"
+                                               data-cobertura-referencia="{{ $ee->nombre_establecimiento }} · {{ $bloques[$cupo->bloque] }}"
+                                               data-cobertura-opciones="{{ route('admin.dotacion-establecimiento.disposicion.vacantes.cobertura.opciones', ['cupo' => $cupo->id]) }}"
+                                               data-cobertura-guardar="{{ route('admin.dotacion-establecimiento.disposicion.vacantes.cobertura.store', ['cupo' => $cupo->id] + $filtrosCobertura) }}">Asignar docente</a>
                                         @elseif ($cobertura && $cobertura['plan'])
                                             <form method="POST" action="{{ route('admin.dotacion-establecimiento.disposicion.vacantes.cobertura.destroy', ['cupo' => $cupo->id] + $filtrosCobertura) }}"
                                                   onsubmit="return confirm('¿Liberar la cobertura registrada para este cupo?');">
@@ -187,10 +192,8 @@
             </table></div>
             @if ($vacantes) @include('partials.ui.paginacion', ['paginador' => $vacantes, 'etiqueta' => 'Páginas de vacantes']) @endif
         </section>
-        @if ($vacanteAsignar && $opcionesCobertura->isNotEmpty())
-            @include('admin.dotacion-establecimiento.partials._vacante-cobertura-2027', [
-                'ee' => $escuelasPorId[$vacanteAsignar->establecimiento_id], 'saldo' => $coberturas[$vacanteAsignar->id]['saldo'],
-            ])
+        @if ($coberturaDisponible && $coberturas->contains(fn ($cobertura) => $cobertura['saldo'] > 0))
+            @include('admin.dotacion-establecimiento.partials._vacante-cobertura-2027')
         @endif
     @endif
 

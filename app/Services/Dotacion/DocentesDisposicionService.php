@@ -38,21 +38,22 @@ class DocentesDisposicionService
         return $cache ? app(DisposicionLecturaCache::class)->recordar('fuente:'.$ee->id.':'.$anio, $calcular) : $calcular();
     }
 
-    public function listado(int $anio, bool $cache = false): Collection
+    public function listado(int $anio, bool $cache = false, ?array $origenes = null): Collection
     {
-        $calcular = fn () => DotacionLecturaCache::ejecutar(function () use ($anio, $cache): Collection {
+        $establecimientos = self::establecimientos($anio)->when($origenes !== null, fn ($q) => $q->whereKey($origenes));
+        $calcular = fn () => DotacionLecturaCache::ejecutar(function () use ($anio, $cache, $establecimientos): Collection {
             $filas = collect();
-            self::establecimientos($anio)->orderBy('id')->chunkById(50, function ($ees) use ($anio, $cache, &$filas): void {
+            (clone $establecimientos)->orderBy('id')->chunkById(50, function ($ees) use ($anio, $cache, &$filas): void {
                 foreach ($ees as $ee) { $filas = $filas->concat($this->fuentes($ee, $anio, $cache)['filas']); }
             });
             return $filas;
         });
-        $filas = $cache ? app(DisposicionLecturaCache::class)->recordar('nomina:'.$anio, $calcular) : $calcular();
+        $filas = $cache && $origenes === null ? app(DisposicionLecturaCache::class)->recordar('nomina:'.$anio, $calcular) : $calcular();
         // El cierre anual se verifica de nuevo, incluso con una fuente reutilizada.
-        $vigentes = self::establecimientos($anio)->pluck('id')->all();
+        $vigentes = (clone $establecimientos)->pluck('id')->all();
         $filas = collect($filas)->whereIn('origen_id', $vigentes);
         $filas = $filas->keyBy(fn ($f) => self::clave($f));
-        $historial = DotacionDocenteDistribucion::query()->where('anio', $anio)->whereIn('origen_id', self::establecimientos($anio)->select('id'))->orderByDesc('id')->get();
+        $historial = DotacionDocenteDistribucion::query()->where('anio', $anio)->whereIn('origen_id', (clone $establecimientos)->select('id'))->orderByDesc('id')->get();
         return $this->completar($filas, $historial);
     }
 

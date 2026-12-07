@@ -15,6 +15,8 @@ Route::prefix('admin/dotacion-establecimiento/disposicion')->name('admin.dotacio
         Route::post('/revision-2027/matricula', [DotacionRevision2027Controller::class, 'importarMatricula'])->name('matricula.importar');
         Route::patch('/revision-2027/vacantes/{cupo}/ensenanza', [DotacionRevision2027Controller::class, 'actualizarEnsenanza'])
             ->whereNumber('cupo')->name('vacantes.ensenanza.update');
+        Route::get('/revision-2027/vacantes/{cupo}/cobertura/opciones', [DotacionRevision2027Controller::class, 'opcionesCobertura'])
+            ->whereNumber('cupo')->name('vacantes.cobertura.opciones');
         Route::post('/revision-2027/vacantes/{cupo}/cobertura', [DotacionRevision2027Controller::class, 'asignarDocente'])
             ->whereNumber('cupo')->name('vacantes.cobertura.store');
         Route::delete('/revision-2027/vacantes/{cupo}/cobertura', [DotacionRevision2027Controller::class, 'liberarCobertura'])

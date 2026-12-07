@@ -117,7 +117,7 @@ class DotacionDisposicionDatos
         return $referencias;
     }
 
-    private static function nivelesDestino(object|array $asignacion, array $docente, string $bloque): array
+    public static function nivelesDestino(object|array $asignacion, array $docente, string $bloque): array
     {
         $nivelCurso = (string) data_get($asignacion, 'establecimientoCurso.curso.nivel_educativo', data_get($asignacion, 'nivel_educativo', ''));
         $texto = Str::lower(Str::ascii($nivelCurso ?: ($docente['niveles_declarados'] ?? '')));
