@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.07.741',
+    'current_version' => '2026.12.07.742',
     'entries' => [
+        [
+            'version' => '2026.12.07.742',
+            'title' => 'Guardado accesible en modales de Descuentos CGR',
+            'summary' => 'Permite recorrer todas las cuotas de los modales de liquidaciones y comprobantes y mantiene visibles los botones para guardar y cancelar.',
+            'roles' => ['admin', 'funcionario_slep', 'funcionario_daf', 'auditoria_slep'],
+            'published_at' => '2026-12-07',
+        ],
         [
             'version' => '2026.12.07.741',
             'title' => 'Interés sobre saldo nominal en Descuentos CGR',

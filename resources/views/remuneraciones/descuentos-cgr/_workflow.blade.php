@@ -70,8 +70,8 @@
 @foreach (['liquidacion' => ['modalLiquidaciones', 'Liquidaciones de sueldo', 'descuentos-cgr.liquidaciones', $puedeRegistrar], 'liquidacion_validada' => ['modalValidadas', 'Liquidaciones validadas', 'descuentos-cgr.auditoria.liquidaciones', $puedeAuditoria]] as $tipo => [$modalId, $titulo, $ruta, $visible])
     @if ($visible)
         <div class="modal fade cgr-document-modal" id="{{ $modalId }}" tabindex="-1" aria-labelledby="{{ $modalId }}Titulo" aria-hidden="true">
-            <div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">
-                <form method="POST" action="{{ route($ruta, $descuentoCgr) }}" enctype="multipart/form-data">
+            <div class="modal-dialog modal-lg modal-dialog-scrollable">
+                <form class="modal-content" method="POST" action="{{ route($ruta, $descuentoCgr) }}" enctype="multipart/form-data">
                     @csrf
                     <div class="modal-header"><h2 class="modal-title fs-5" id="{{ $modalId }}Titulo">{{ $titulo }}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
                     <div class="modal-body"><p class="text-muted">Carga una, varias o todas las cuotas. Los archivos ya cargados se conservan si dejas su campo vacío.</p>
@@ -83,9 +83,9 @@
                             </div>
                         @endforeach
                     </div>
-                    <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary"><i class="bi bi-upload me-1"></i>Guardar liquidaciones seleccionadas</button></div>
+                    <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button><button type="submit" class="btn btn-primary"><i class="bi bi-upload me-1"></i>Guardar liquidaciones seleccionadas</button></div>
                 </form>
-            </div></div>
+            </div>
         </div>
     @endif
 @endforeach
@@ -94,7 +94,7 @@
     @php $corrigiendoComprobantes = ! empty($observacionActiva); @endphp
     @foreach (['sigfe' => ['modalSigfe', 'Comprobante de reintegro SIGFE'], 'tgr' => ['modalTgr', 'Comprobante de reintegro a TGR'], 'transferencia_institucion' => ['modalTransferenciaInstitucion', 'Comprobante de transferencia a otra institución']] as $tipo => [$modalId, $titulo])
         <div class="modal fade cgr-document-modal" id="{{ $modalId }}" tabindex="-1" aria-labelledby="{{ $modalId }}Titulo" aria-hidden="true" @if ($corrigiendoComprobantes) data-cgr-corregir-comprobante @endif>
-            <div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content"><form method="POST" action="{{ route('descuentos-cgr.comprobantes', [$descuentoCgr, $tipo]) }}" enctype="multipart/form-data">
+            <div class="modal-dialog modal-lg modal-dialog-scrollable"><form class="modal-content" method="POST" action="{{ route('descuentos-cgr.comprobantes', [$descuentoCgr, $tipo]) }}" enctype="multipart/form-data">
                 @csrf
                 <div class="modal-header"><h2 class="modal-title fs-5" id="{{ $modalId }}Titulo">{{ $titulo }}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
                 <div class="modal-body">
@@ -126,8 +126,8 @@
                         </div>
                     </fieldset>
                 </div>
-                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary"><i class="bi bi-upload me-1"></i>Guardar comprobante</button></div>
-            </form></div></div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button><button type="submit" class="btn btn-primary"><i class="bi bi-upload me-1"></i>Guardar comprobante</button></div>
+            </form></div>
         </div>
     @endforeach
 @endif
