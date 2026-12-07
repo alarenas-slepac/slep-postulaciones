@@ -19,6 +19,8 @@ use Illuminate\Validation\ValidationException;
 
 class DotacionFuncionesController extends Controller
 {
+    public const ROLES_COORDINACION_PIE = ['admin', 'supervisor_plani'];
+
     private array $allowedRoles = ['admin', 'funcionario_directivo_estab', 'coordinador_uatp', 'coordinador_gdp', 'supervisor_plani'];
     private array $editableRoles = ['admin', 'funcionario_directivo_estab', 'coordinador_uatp', 'supervisor_plani'];
     private array $validatorRoles = ['admin', 'coordinador_uatp', 'supervisor_plani'];
@@ -124,7 +126,7 @@ class DotacionFuncionesController extends Controller
             'canEdit' => in_array($activeRole, $this->editableRoles, true),
             'canValidate' => in_array($activeRole, $this->validatorRoles, true),
             'canConfigureDirectorAdp' => in_array($activeRole, $this->directorAdpRoles, true),
-            'canConfigureCoordinacionPie' => $activeRole === 'admin'
+            'canConfigureCoordinacionPie' => in_array($activeRole, self::ROLES_COORDINACION_PIE, true)
                 && Schema::hasColumn('dotacion_establecimiento_configuraciones', 'horas_coordinacion_pie'),
             'bloquesConsolidados' => $this->bloquesConsolidados(),
             'proceso2027' => $proceso2027,
@@ -145,7 +147,7 @@ class DotacionFuncionesController extends Controller
         abort_unless(in_array($activeRole, [...$this->editableRoles, ...$this->directorAdpRoles], true), 403);
 
         if ($request->has('horas_coordinacion_pie')) {
-            abort_unless($activeRole === 'admin', 403);
+            abort_unless(in_array($activeRole, self::ROLES_COORDINACION_PIE, true), 403);
             abort_unless(Schema::hasColumn('dotacion_establecimiento_configuraciones', 'horas_coordinacion_pie'), 503,
                 'Debe ejecutar la migración de horas de coordinación PIE antes de configurarlas.');
         }

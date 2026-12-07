@@ -14,7 +14,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class DotacionResumenSobredotacionExport
 {
-    public const ROLES = ['admin', 'coordinador_uatp', 'coordinador_gdp'];
+    public const ROLES = ['admin', 'coordinador_uatp', 'coordinador_gdp', 'supervisor_plani'];
 
     public const HEADERS = [
         'RBD', 'Establecimiento', 'Matrícula', 'Cursos', 'Docentes',

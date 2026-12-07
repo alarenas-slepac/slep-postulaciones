@@ -10,6 +10,8 @@ use Illuminate\Validation\ValidationException;
 
 class PieComparisonController extends Controller
 {
+    public const ROLES = ['admin', 'coordinador_uatp', 'supervisor_plani'];
+
     public function index(Request $request, PieComparisonService $service)
     {
         $this->authorizeAccess($request);
@@ -50,7 +52,7 @@ class PieComparisonController extends Controller
     private function authorizeAccess(Request $request): void
     {
         $user = $request->user(); $role = $user?->activeRoleName();
-        abort_unless($user && in_array($role, ['admin', 'coordinador_uatp'], true)
+        abort_unless($user && in_array($role, self::ROLES, true)
             && $user->hasRole($role) && $user->canModule('admin.establecimiento-curso-pie', $role), 403);
     }
 

@@ -101,7 +101,7 @@
                                 <div class="form-text">Habilita 44 horas como función directiva normativa sólo para este establecimiento y año.</div>
                             </div>
                         @endif
-                        @if (($canConfigureCoordinacionPie ?? false) && ($activeRole ?? null) === 'admin')
+                        @if ($canConfigureCoordinacionPie ?? false)
                             <div id="coordinacion-pie-config" class="border rounded-4 bg-light p-3 mb-3">
                                 <label class="form-label fw-semibold" for="horas-coordinacion-pie"><i class="bi bi-universal-access me-1" aria-hidden="true"></i>Horas de coordinación PIE · {{ $anio }}</label>
                                 <input id="horas-coordinacion-pie" type="number" name="horas_coordinacion_pie" class="form-control rounded-3 @error('horas_coordinacion_pie') is-invalid @enderror" min="0" max="9999" step="1" value="{{ old('formulario') === 'parametros' ? old('horas_coordinacion_pie', $config->horas_coordinacion_pie) : $config->horas_coordinacion_pie }}" placeholder="Automático: {{ (int) $contexto['cursos_nee'] * 2 }} h" aria-describedby="coordinacion-pie-ayuda @error('horas_coordinacion_pie') coordinacion-pie-error @enderror">

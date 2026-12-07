@@ -36,19 +36,15 @@ class SupervisorPlaniDotacionAccessTest extends TestCase
             }
 
             $roleMiddleware = collect($route->gatherMiddleware())
-                ->first(fn (string $middleware) => str_starts_with($middleware, 'ensure.role:'));
+                ->filter(fn (string $middleware) => str_starts_with($middleware, 'ensure.role:'));
 
-            $this->assertNotNull($roleMiddleware, "La ruta {$routeName} no tiene middleware de rol.");
-            if (str_starts_with($routeName, 'admin.establecimiento-curso-pie.comparison')) {
-                // Comparación y guardado conjunto: reservados expresamente a admin y UATP.
-                $this->assertStringNotContainsString('supervisor_plani', $roleMiddleware);
-                continue;
+            $this->assertNotEmpty($roleMiddleware, "La ruta {$routeName} no tiene middleware de rol.");
+            $activeRoleMiddleware = collect($route->gatherMiddleware())
+                ->filter(fn (string $middleware) => str_starts_with($middleware, 'ensure.active-role:'));
+            foreach ($roleMiddleware->merge($activeRoleMiddleware) as $middleware) {
+                $this->assertContains('supervisor_plani', preg_split('/[|,]/', explode(':', $middleware, 2)[1]),
+                    "La ruta {$routeName} no permite acceso a supervisor_plani mediante {$middleware}.");
             }
-            $this->assertStringContainsString(
-                'supervisor_plani',
-                $roleMiddleware,
-                "La ruta {$routeName} no permite acceso a supervisor_plani."
-            );
             $checked[] = $routeName;
         }
 
