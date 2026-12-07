@@ -60,7 +60,7 @@
         @include('remuneraciones.descuentos-cgr._observaciones')
 
         @if ($calculo['utm_faltantes'] !== [])
-            <div class="alert alert-warning"><i class="bi bi-exclamation-triangle me-2" aria-hidden="true"></i><strong>Cronograma pendiente:</strong> faltan valores UTM para {{ implode(', ', $calculo['utm_faltantes']) }}. Las columnas en pesos se completarán automáticamente al registrar esos periodos en el <a href="{{ route('descuentos-cgr.utm.index') }}" class="alert-link">mantenedor UTM</a>.</div>
+            <div class="alert alert-warning"><i class="bi bi-exclamation-triangle me-2" aria-hidden="true"></i><strong>Cronograma pendiente:</strong> faltan valores UTM para {{ implode(', ', $calculo['utm_faltantes']) }}. Los importes que dependen de la UTM se completarán al registrar esos períodos en el <a href="{{ route('descuentos-cgr.utm.index') }}" class="alert-link">mantenedor UTM</a>.</div>
         @endif
         @if (abs((float) $descuentoCgr->tasa_interes_mensual - $tasaEsperada) > 0.0001)
             <div class="alert alert-info"><i class="bi bi-info-circle me-2" aria-hidden="true"></i>La tasa mensual informada ({{ number_format((float) $descuentoCgr->tasa_interes_mensual, 4, ',', '.') }}%) difiere de la tasa anual dividida por 12 ({{ number_format($tasaEsperada, 4, ',', '.') }}%). El cronograma respeta la tasa mensual de la resolución.</div>
@@ -83,7 +83,7 @@
             <div class="card-header d-flex justify-content-between align-items-center gap-2 flex-wrap">
                 <span><i class="bi bi-calendar3 me-2 text-primary" aria-hidden="true"></i>Cronograma de descuentos</span>
                 <div class="d-flex flex-wrap align-items-center gap-2">
-                    <span class="text-muted small">Montos en pesos redondeados visualmente</span>
+                    <span class="text-muted small">{{ $descuentoCgr->usaInteresNominal() ? 'Interés sobre saldo nominal · Montos en pesos enteros' : 'Montos en pesos redondeados visualmente' }}</span>
                     @if ($puedeAuditoria || $estado === 'cerrado')
                         <a href="{{ route('descuentos-cgr.expediente.zip', $descuentoCgr) }}" class="btn btn-sm btn-outline-primary"><i class="bi bi-download me-1" aria-hidden="true"></i>Descargar respaldos ZIP</a>
                     @endif
@@ -131,7 +131,7 @@
                         @endforeach
                     </tbody>
                     <tfoot class="table-light fw-semibold">
-                        <tr><td colspan="7" class="text-end">Totales calculados</td><td class="text-end">{{ $pesos($calculo['totales']['capital_pesos']) }}</td><td class="text-end">{{ $pesos($calculo['totales']['interes_pesos']) }}</td><td class="text-end">{{ $pesos($calculo['totales']['descuento_pesos']) }}</td><td colspan="2"></td></tr>
+                        <tr><td colspan="7" class="text-end">Totales de cuotas con UTM</td><td class="text-end">{{ $pesos($calculo['totales']['capital_pesos']) }}</td><td class="text-end">{{ $pesos($calculo['totales']['interes_pesos']) }}</td><td class="text-end">{{ $pesos($calculo['totales']['descuento_pesos']) }}</td><td colspan="2"></td></tr>
                     </tfoot>
                 </table>
             </div>

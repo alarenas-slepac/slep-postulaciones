@@ -41,7 +41,10 @@
                 </div>
                 @if ($completos('liquidacion_validada') && ! $documentosYValoresCompletos) <div class="alert alert-warning">Completa los valores UTM para generar el certificado.</div>
                 @elseif ($completos('liquidacion_validada') && $calculo['saldo_final_utm'] > \App\Services\Remuneraciones\DescuentoCgrCertificadoService::RESIDUO_MAXIMO_UTM) <div class="alert alert-warning">Las cuotas no extinguen la deuda. Revisa los datos de la resolución para generar el certificado.</div> @endif
-                @if ($completos('liquidacion_validada'))
+                @if ($descuentoCgr->certificado_generado_en && ! $descuentoCgr->certificado_interes_nominal)
+                    <div class="alert alert-warning">Genera el certificado Word con el interés recalculado y carga el PDF firmado antes de cerrar el registro.</div>
+                @endif
+                @if ($completos('liquidacion_validada') && $descuentoCgr->certificado_generado_en && $descuentoCgr->certificado_interes_nominal)
                     <p class="form-text">Descarga primero el certificado Word, complétalo con la firma electrónica y carga aquí el PDF firmado.</p>
                     <form method="POST" action="{{ route('descuentos-cgr.auditoria.certificado-firmado', $descuentoCgr) }}" enctype="multipart/form-data" class="row g-3 align-items-end mb-3">
                         @csrf
@@ -49,7 +52,7 @@
                         <div class="col-md-auto"><button class="btn btn-outline-primary"><i class="bi bi-upload me-1"></i>Subir certificado firmado</button></div>
                     </form>
                 @endif
-                @if ($descuentoCgr->certificado_firmado_path)
+                @if ($descuentoCgr->certificado_firmado_path && $descuentoCgr->certificado_interes_nominal)
                     <form method="POST" action="{{ route('descuentos-cgr.auditoria.cerrar', $descuentoCgr) }}" onsubmit="return confirm('Se cerrará el registro CGR. ¿Deseas realizar el alzamiento?');">@csrf<button class="btn btn-success"><i class="bi bi-check-circle me-1"></i>Realizar Alzamiento de Reintegro</button></form>
                 @endif
             @endif

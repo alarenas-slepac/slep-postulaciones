@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.07.740',
+    'current_version' => '2026.12.07.741',
     'entries' => [
+        [
+            'version' => '2026.12.07.741',
+            'title' => 'Interés sobre saldo nominal en Descuentos CGR',
+            'summary' => 'Recalcula los cronogramas abiertos con la tasa mensual sobre el saldo nominal en pesos y suma el capital reajustado por UTM. Los cierres previos conservan su cálculo histórico.',
+            'roles' => ['admin', 'funcionario_slep', 'funcionario_daf', 'auditoria_slep'],
+            'published_at' => '2026-12-07',
+        ],
         [
             'version' => '2026.12.07.740',
             'title' => 'Exportación completa por etapa en Descuentos CGR',
