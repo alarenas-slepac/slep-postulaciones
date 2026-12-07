@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.07.748',
+    'current_version' => '2026.12.07.749',
     'entries' => [
+        [
+            'version' => '2026.12.07.749',
+            'title' => 'Cobertura de vacantes en Educación Especial',
+            'summary' => 'Incluye docentes diferenciales con supresión total en PIE y saldo suficiente al consultar vacantes de Planes de Estudio en establecimientos de Educación Especial. El filtro por comuna usa la misma referencia que la nómina de Docentes a disposición.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
+            'published_at' => '2026-12-07',
+        ],
         [
             'version' => '2026.12.07.748',
             'title' => 'Carga de opciones para asignar docentes a vacantes',

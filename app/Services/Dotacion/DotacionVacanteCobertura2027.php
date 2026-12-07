@@ -133,28 +133,45 @@ class DotacionVacanteCobertura2027
         }
 
         $matriculas = $this->matricula->porRbd()->whereIn('matricula', $grupo === 'baja' ? ['baja'] : ['sube', 'mantiene']);
+        if (! empty($filtros['comunas'])) {
+            // La nómina de Docentes a disposición muestra la comuna de la planilla de matrícula.
+            $normalizarComuna = fn (string $comuna) => Str::upper(Str::ascii(Str::squish($comuna)));
+            $comunas = array_map($normalizarComuna, $filtros['comunas']);
+            $matriculas = $matriculas->filter(fn ($registro) => in_array($normalizarComuna($registro->comuna), $comunas, true));
+        }
         $origenes = DocentesDisposicionService::establecimientos()->whereIn('rbd', $matriculas->keys())
-            ->when(! empty($filtros['comunas']), fn ($q) => $q->whereIn('comuna', $filtros['comunas']))
             ->whereKeyNot($vacante->establecimiento_id)->pluck('id')->all();
         if ($origenes === []) {
             return collect();
         }
 
+        $especial = $vacante->bloque === 'plan_estudio'
+            && (bool) Establecimiento::whereKey($vacante->establecimiento_id)->value('especial');
         // La nómina ya viene ordenada por prelación, antigüedad y nombre.
         return $this->disposicion->listado(2027, $usarCache, $origenes)
-            ->where('bloque', $vacante->bloque)->where('estado_justificacion', 'Vigente')
+            ->where('estado_justificacion', 'Vigente')
             ->whereIn('rbd', $matriculas->keys())
-            ->filter(fn ($fila) => self::centavos($fila['saldo']) >= $saldo
+            ->filter(fn ($fila) => self::bloqueCompatibleParaDestinacion($vacante, $fila, $especial)
+                && self::centavos($fila['saldo']) >= $saldo
                 && (! isset($filtros['nivel']) || ($fila['nivel_ensenanza'] ?? null) === $filtros['nivel'])
                 && (! isset($filtros['area']) || collect($fila['areas_ensenanza'] ?? [])->pluck('id')->contains($filtros['area'])))
-            ->map(function ($fila) use ($grupo, $matriculas) {
+            ->map(function ($fila) use ($vacante, $grupo, $matriculas) {
                 $tendencia = $matriculas[$fila['rbd']]->matricula;
+                $bloqueOrigen = $fila['bloque'] !== $vacante->bloque ? ' · Horas de origen: '.DotacionDisposicionDatos::BLOQUES[$fila['bloque']] : '';
 
                 return $fila + ['grupo' => $grupo, 'opcion' => hash('sha256', 'destino|'.$fila['clave']),
                     'detalle' => $fila['rut'].' · '.$fila['establecimiento'].' · '.DotacionMatriculaRevision2027::ETIQUETAS[$tendencia]
                         .' · '.$fila['prelacion'].' · Antigüedad: '.($fila['fecha_antiguedad'] ?: 'sin informar')
-                        .' · '.DotacionEstablecimientoCalculator::formatHoras($fila['saldo']).' h disponibles ('.$fila['tipo_horas'].')'];
+                        .' · '.DotacionEstablecimientoCalculator::formatHoras($fila['saldo']).' h disponibles ('.$fila['tipo_horas'].')'.$bloqueOrigen];
             })->values();
+    }
+
+    public static function bloqueCompatibleParaDestinacion(object $vacante, array $fuente, bool $especial): bool
+    {
+        return $fuente['bloque'] === $vacante->bloque
+            || ($especial && $vacante->bloque === 'plan_estudio' && $fuente['bloque'] === 'pie'
+                && $fuente['tipo'] === 'Supresión total'
+                && DotacionProfesionDocenteResolver::perfilTitulo($fuente)['es_educacion_diferencial']);
     }
 
     private function extensiones(Establecimiento $destino, string $bloque, int $saldo, bool $usarCache, array $filtros): Collection
