@@ -28,6 +28,7 @@ class DotacionVacanteEnsenanza2027
             $hayCursos = Schema::hasTable('establecimiento_cursos') && Schema::hasTable('cursos');
             $asignadas = DotacionDocenteAsignacion::query()
                 ->where('anio', 2027)->where('estado', 'activa')
+                ->where('tipo_asignacion', '!=', 'reserva_no_normativa')
                 ->whereIn('establecimiento_id', $cupos->pluck('establecimiento_id')->unique())
                 ->where(fn ($q) => $q->whereIn('docente_rut_normalizado', $ruts->map(DotacionEstablecimientoCalculator::normalizeRut(...)))
                     ->orWhereIn('docente_rut', $ruts))
@@ -67,7 +68,7 @@ class DotacionVacanteEnsenanza2027
 
     private function referencias(Collection $asignaciones): array
     {
-        $niveles = $cursos = $asignaturas = [];
+        $niveles = $cursos = $asignaturas = $funciones = [];
         foreach ($asignaciones as $asignacion) {
             $grupo = $asignacion->getRelations()['cursoCombinado'] ?? null;
             $combinado = $grupo && $grupo->establecimiento_id === $asignacion->establecimiento_id && $grupo->anio === $asignacion->anio;
@@ -102,9 +103,19 @@ class DotacionVacanteEnsenanza2027
                 $niveles['parvularia'] = true;
             }
 
-            $asignatura = trim((string) $asignacion->asignatura_nombre);
-            if ($asignatura !== '' && ($secciones->isNotEmpty() || $asignacion->asignatura_id || $asignacion->tipo_asignacion === 'plan_estudio')) {
-                $asignaturas[Str::lower($asignatura)] ??= $asignatura;
+            $nombre = trim((string) $asignacion->asignatura_nombre);
+            $tipoFuncion = match ($asignacion->tipo_asignacion) {
+                'otra_funcion' => 'Función no normativa',
+                'plan_normativo', 'funcion_directiva', 'funcion_tecnico_pedagogica' => $asignacion->dotacion_funcion_id > 0
+                    ? 'Función no normativa' : $asignacion->tipo_label,
+                default => null,
+            };
+            if ($tipoFuncion !== null) {
+                $funcion = $nombre !== '' && Str::lower($tipoFuncion) !== Str::lower($nombre) ? $tipoFuncion.' · '.$nombre : $tipoFuncion;
+                $funciones[Str::lower($funcion)] ??= $funcion;
+            } elseif ($nombre !== '' && ($asignacion->asignatura_id
+                || in_array($asignacion->tipo_asignacion, ['plan_estudio', 'acompanamiento_parvularia'], true))) {
+                $asignaturas[Str::lower($nombre)] ??= $nombre;
             }
         }
 
@@ -112,6 +123,7 @@ class DotacionVacanteEnsenanza2027
             'niveles_asignados' => array_keys(array_intersect_key(DotacionSobredotacionJustificacion::NIVELES_ENSENANZA, $niveles)),
             'cursos' => array_values(array_unique($cursos)),
             'asignaturas' => array_values($asignaturas),
+            'funciones' => array_values($funciones),
         ];
     }
 

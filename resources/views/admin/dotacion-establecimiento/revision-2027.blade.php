@@ -109,8 +109,10 @@
             <div class="slep-listing__table-wrap"><table class="slep-listing__table" role="table">
                 <thead><tr>
                     <th class="w-auto" scope="col">Establecimiento</th><th class="w-auto" scope="col">Cupo</th>
-                    <th class="w-auto" scope="col">Función</th><th class="w-auto" scope="col">Título</th>
-                    <th scope="col">Nivel de enseñanza</th><th scope="col">Área de enseñanza</th><th scope="col">Horas por contratar</th>
+                    <th class="w-auto text-nowrap" scope="col">Función</th><th class="w-auto" scope="col">Título</th>
+                    <th scope="col">Nivel de enseñanza</th><th scope="col">Área de enseñanza</th>
+                    <th class="text-md-end text-nowrap" scope="col">Horas por contratar</th>
+                    @if ($ensenanzaDisponible)<th class="text-md-end" scope="col">Acción</th>@endif
                 </tr></thead>
                 <tbody>
                     @forelse ($vacantes ?? [] as $cupo)
@@ -119,13 +121,8 @@
                             $perfil = $perfiles[$cupo->id];
                         @endphp
                         <tr id="vacante-{{ $cupo->id }}"><td data-label="Establecimiento"><strong>{{ $ee->nombre_establecimiento }}</strong><div class="small">RBD {{ $ee->rbd }} · {{ $ee->comuna }}</div></td>
-                            <td data-label="Cupo">
-                                <div>Docente por contratar #{{ $cupo->id }}</div>
-                                @if ($ensenanzaDisponible)
-                                    <a class="slep-listing__button slep-listing__button--secondary mt-2" href="{{ route($ruta, $filtrosVacantes + ['editar' => $cupo->id]) }}#ensenanza-vacante" aria-label="Editar enseñanza del cupo {{ $cupo->id }}">Editar enseñanza</a>
-                                @endif
-                            </td>
-                            <td data-label="Función">DOCENTE</td>
+                            <td data-label="Cupo">Docente por contratar #{{ $cupo->id }}</td>
+                            <td class="text-nowrap" data-label="Función">DOCENTE</td>
                             <td data-label="Título">{{ $cupo->titulo ?? 'Sin título informado' }}</td>
                             <td data-label="Nivel de enseñanza">
                                 <strong>{{ $nombresNiveles($perfil['niveles']) ?: 'Sin nivel asignado' }}</strong>
@@ -136,11 +133,21 @@
                             </td>
                             <td data-label="Área de enseñanza">
                                 <strong>{{ collect($perfil['areas'])->pluck('nombre')->implode(', ') ?: 'Sin área asignada' }}</strong>
-                                <div class="small slep-listing__muted">{{ $perfil['asignaturas'] ? 'Asignaturas: '.implode(', ', $perfil['asignaturas']) : 'Sin asignaturas registradas' }}</div>
+                                <div class="small slep-listing__muted">
+                                    @include('admin.dotacion-establecimiento.partials._vacante-referencias-2027')
+                                </div>
                             </td>
-                            <td data-label="Horas por contratar"><strong>{{ $fmt($cupo->horas) }} h</strong></td></tr>
+                            <td class="text-md-end text-nowrap" data-label="Horas por contratar"><strong>{{ $fmt($cupo->horas) }} h</strong></td>
+                            @if ($ensenanzaDisponible)
+                                <td class="text-md-end" data-label="Acción">
+                                    <a class="slep-listing__button slep-listing__button--secondary slep-listing__button--compact"
+                                       href="{{ route($ruta, $filtrosVacantes + ['editar' => $cupo->id]) }}#ensenanza-vacante"
+                                       aria-label="Editar enseñanza del cupo {{ $cupo->id }}">Editar enseñanza</a>
+                                </td>
+                            @endif
+                        </tr>
                     @empty
-                        <tr><td colspan="7" class="p-3">No hay cupos por contratar para esta selección.</td></tr>
+                        <tr><td colspan="{{ $ensenanzaDisponible ? 8 : 7 }}" class="p-3">No hay cupos por contratar para esta selección.</td></tr>
                     @endforelse
                 </tbody>
             </table></div>
