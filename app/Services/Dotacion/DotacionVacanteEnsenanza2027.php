@@ -1,0 +1,124 @@
+<?php
+
+namespace App\Services\Dotacion;
+
+use App\Models\DotacionDocenteAsignacion;
+use App\Models\DotacionSobredotacionJustificacion;
+use App\Models\EstablecimientoCurso;
+use App\Support\DotacionAsignacionCalculator;
+use App\Support\DotacionEstablecimientoCalculator;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+
+class DotacionVacanteEnsenanza2027
+{
+    public const TABLA = 'dotacion_contrata_habilitaciones';
+
+    public static function disponible(): bool
+    {
+        return Schema::hasColumn(self::TABLA, 'ensenanza_revision');
+    }
+
+    public function paraCupos(Collection $cupos): Collection
+    {
+        $asignadas = collect();
+        if ($cupos->isNotEmpty() && Schema::hasTable('dotacion_docente_asignaciones')) {
+            $ruts = $cupos->map(fn ($cupo) => ContratacionHabilitacionService::rutVirtual((int) $cupo->id));
+            $hayCursos = Schema::hasTable('establecimiento_cursos') && Schema::hasTable('cursos');
+            $asignadas = DotacionDocenteAsignacion::query()
+                ->where('anio', 2027)->where('estado', 'activa')
+                ->whereIn('establecimiento_id', $cupos->pluck('establecimiento_id')->unique())
+                ->where(fn ($q) => $q->whereIn('docente_rut_normalizado', $ruts->map(DotacionEstablecimientoCalculator::normalizeRut(...)))
+                    ->orWhereIn('docente_rut', $ruts))
+                ->where(fn ($q) => $q->where('horas_contrato', '>', 0)->orWhere('horas_plan_pedagogicas', '>', 0))
+                ->when($hayCursos, fn ($q) => $q->with('establecimientoCurso.curso'))
+                ->when($hayCursos && Schema::hasTable('dotacion_curso_combinado_miembros'),
+                    fn ($q) => $q->with('cursoCombinado.miembros.curso.curso'))
+                ->orderBy('id')->get()
+                ->filter(fn ($fila) => DotacionAsignacionCalculator::coverageEstamento($fila) === 'docente')
+                ->groupBy(fn ($fila) => $fila->establecimiento_id.'|'.DotacionEstablecimientoCalculator::normalizeRut(
+                    $fila->docente_rut_normalizado ?: $fila->docente_rut
+                ));
+        }
+
+        return $cupos->mapWithKeys(function ($cupo) use ($asignadas): array {
+            $rut = DotacionEstablecimientoCalculator::normalizeRut(ContratacionHabilitacionService::rutVirtual((int) $cupo->id));
+            $referencias = $this->referencias($asignadas->get($cupo->establecimiento_id.'|'.$rut, collect()));
+            $perfil = self::perfilGuardado($cupo);
+
+            return [$cupo->id => $referencias + [
+                'niveles' => $perfil['niveles'] ?? $referencias['niveles_asignados'],
+                'areas' => $perfil['areas'] ?? [],
+            ]];
+        });
+    }
+
+    public static function perfilGuardado(object $cupo): array
+    {
+        return json_decode($cupo->ensenanza_revision ?? 'null', true) ?? [];
+    }
+
+    public static function opcionesAreas(array $areasGuardadas): Collection
+    {
+        return DotacionSobredotacionJustificacion::areasDocentesActivas()->pluck('nombre', 'id')
+            ->union(collect($areasGuardadas)->pluck('nombre', 'id'));
+    }
+
+    private function referencias(Collection $asignaciones): array
+    {
+        $niveles = $cursos = $asignaturas = [];
+        foreach ($asignaciones as $asignacion) {
+            $grupo = $asignacion->getRelations()['cursoCombinado'] ?? null;
+            $combinado = $grupo && $grupo->establecimiento_id === $asignacion->establecimiento_id && $grupo->anio === $asignacion->anio;
+            $secciones = $combinado ? $grupo->miembros->pluck('curso') : collect([$asignacion->getRelations()['establecimientoCurso'] ?? null]);
+            $secciones = $secciones->filter(fn ($seccion) => $seccion && $seccion->establecimiento_id === $asignacion->establecimiento_id
+                && $seccion->anio === $asignacion->anio);
+            if ($combinado) {
+                $miembros = $secciones->sortBy([['curso.orden', 'asc'], ['id', 'asc']])->map($this->nombreSeccion(...))->implode(' + ');
+                $cursos['combinado-'.$grupo->id] = $miembros === '' ? $grupo->nombre : $grupo->nombre.' ('.$miembros.')';
+            } elseif ($seccion = $secciones->first()) {
+                $cursos[$seccion->id] = $this->nombreSeccion($seccion);
+            }
+
+            foreach ($secciones as $seccion) {
+                $nivel = Str::lower(Str::ascii($seccion->curso?->nivel_educativo ?? ''));
+                $clave = match (true) {
+                    Str::contains($nivel, ['epja', 'adult']) => 'epja',
+                    Str::contains($nivel, ['especial', 'laboral']) => 'especial',
+                    str_contains($nivel, 'parvul') => 'parvularia',
+                    str_contains($nivel, 'basic') => 'basica',
+                    str_contains($nivel, 'media') => 'media',
+                    default => null,
+                };
+                if ($clave !== null) {
+                    $niveles[$clave] = true;
+                }
+            }
+
+            if (in_array($asignacion->tipo_asignacion, ['pie_colaborativo', 'pie_educadora_diferencial'], true)) {
+                $niveles['pie'] = true;
+            } elseif ($asignacion->tipo_asignacion === 'acompanamiento_parvularia') {
+                $niveles['parvularia'] = true;
+            }
+
+            $asignatura = trim((string) $asignacion->asignatura_nombre);
+            if ($asignatura !== '' && ($secciones->isNotEmpty() || $asignacion->asignatura_id || $asignacion->tipo_asignacion === 'plan_estudio')) {
+                $asignaturas[Str::lower($asignatura)] ??= $asignatura;
+            }
+        }
+
+        return [
+            'niveles_asignados' => array_keys(array_intersect_key(DotacionSobredotacionJustificacion::NIVELES_ENSENANZA, $niveles)),
+            'cursos' => array_values(array_unique($cursos)),
+            'asignaturas' => array_values($asignaturas),
+        ];
+    }
+
+    private function nombreSeccion(EstablecimientoCurso $seccion): string
+    {
+        $nombre = trim((string) $seccion->nombre_seccion) ?: ($seccion->curso?->nombre ?? 'Curso');
+        return $seccion->letra && ! str_ends_with($nombre, ' '.$seccion->letra)
+            ? $nombre.' '.$seccion->letra : $nombre;
+    }
+}

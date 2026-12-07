@@ -22,6 +22,9 @@
     @if ($errors->any())
         <div class="slep-listing__notice slep-listing__notice--danger" role="alert"><ul class="mb-0">@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>
     @endif
+    @if (session('ensenanza_guardada'))
+        <div class="alert alert-success" role="status">{{ session('ensenanza_guardada') }}</div>
+    @endif
 
     <nav class="slep-listing__actions mb-3" aria-label="Nóminas 2027">
         @foreach (['contratas' => 'Horas a contrata que se mantienen', 'vacantes' => 'Vacantes y docentes por contratar'] as $clave => $nombre)
@@ -56,7 +59,9 @@
     @if ($vista === 'contratas')
         <p class="slep-listing__muted">Las horas mantenidas corresponden a asignaciones y reservas 2027 que utilizan contrata, después de cubrir la planta. Se excluyen las no renovaciones registradas.</p>
         @forelse ($contratas as $grupo)
-            @php($ee = $grupo['establecimiento'])
+            @php
+                $ee = $grupo['establecimiento'];
+            @endphp
             <section class="slep-listing__panel" aria-labelledby="contrata-ee-{{ $ee->id }}">
                 <div class="slep-listing__panel-header"><div>
                     <h2 id="contrata-ee-{{ $ee->id }}">{{ $ee->nombre_establecimiento }}</h2>
@@ -87,23 +92,55 @@
                 <a class="slep-listing__button slep-listing__button--{{ $bloque === $clave ? 'primary' : 'secondary' }}" href="{{ route($ruta, array_replace($filtros, ['vista' => 'vacantes', 'bloque' => $clave])) }}" @if ($bloque === $clave) aria-current="page" @endif>{{ $nombre }}</a>
             @endforeach
         </nav>
+        @php
+            $filtrosVacantes = array_replace($filtros, ['vista' => 'vacantes', 'bloque' => $bloque, 'page' => $vacantes?->currentPage()]);
+            $nombresNiveles = fn (array $claves) => implode(', ', array_intersect_key($nivelesEnsenanza, array_flip($claves)));
+        @endphp
+        @if ($cupoEditar)
+            @include('admin.dotacion-establecimiento.partials._vacante-ensenanza-2027', [
+                'perfil' => $perfiles[$cupoEditar->id], 'ee' => $escuelasPorId[$cupoEditar->establecimiento_id],
+            ])
+        @endif
         <section class="slep-listing__panel" aria-labelledby="vacantes-2027-nomina">
             <div class="slep-listing__panel-header"><div>
                 <h2 id="vacantes-2027-nomina">{{ $bloques[$bloque] }}</h2>
                 <p class="mb-0 slep-listing__muted">{{ $vacantes?->total() ?? 0 }} cupo(s) habilitados en el bloque.</p>
             </div></div>
             <div class="slep-listing__table-wrap"><table class="slep-listing__table" role="table">
-                <thead><tr><th scope="col">Establecimiento</th><th scope="col">Cupo</th><th scope="col">Función</th><th scope="col">Título</th><th scope="col">Horas por contratar</th></tr></thead>
+                <thead><tr>
+                    <th class="w-auto" scope="col">Establecimiento</th><th class="w-auto" scope="col">Cupo</th>
+                    <th class="w-auto" scope="col">Función</th><th class="w-auto" scope="col">Título</th>
+                    <th scope="col">Nivel de enseñanza</th><th scope="col">Área de enseñanza</th><th scope="col">Horas por contratar</th>
+                </tr></thead>
                 <tbody>
                     @forelse ($vacantes ?? [] as $cupo)
-                        @php($ee = $escuelasPorId[$cupo->establecimiento_id])
-                        <tr><td data-label="Establecimiento"><strong>{{ $ee->nombre_establecimiento }}</strong><div class="small">RBD {{ $ee->rbd }} · {{ $ee->comuna }}</div></td>
-                            <td data-label="Cupo">Docente por contratar #{{ $cupo->id }}</td>
-                            <td data-label="Función">{{ $cupo->funcion ?? 'Sin función informada' }}</td>
+                        @php
+                            $ee = $escuelasPorId[$cupo->establecimiento_id];
+                            $perfil = $perfiles[$cupo->id];
+                        @endphp
+                        <tr id="vacante-{{ $cupo->id }}"><td data-label="Establecimiento"><strong>{{ $ee->nombre_establecimiento }}</strong><div class="small">RBD {{ $ee->rbd }} · {{ $ee->comuna }}</div></td>
+                            <td data-label="Cupo">
+                                <div>Docente por contratar #{{ $cupo->id }}</div>
+                                @if ($ensenanzaDisponible)
+                                    <a class="slep-listing__button slep-listing__button--secondary mt-2" href="{{ route($ruta, $filtrosVacantes + ['editar' => $cupo->id]) }}#ensenanza-vacante" aria-label="Editar enseñanza del cupo {{ $cupo->id }}">Editar enseñanza</a>
+                                @endif
+                            </td>
+                            <td data-label="Función">DOCENTE</td>
                             <td data-label="Título">{{ $cupo->titulo ?? 'Sin título informado' }}</td>
+                            <td data-label="Nivel de enseñanza">
+                                <strong>{{ $nombresNiveles($perfil['niveles']) ?: 'Sin nivel asignado' }}</strong>
+                                @if ($perfil['niveles_asignados'] && $perfil['niveles'] !== $perfil['niveles_asignados'])
+                                    <div class="small slep-listing__muted">Detectado por las horas asignadas: {{ $nombresNiveles($perfil['niveles_asignados']) }}</div>
+                                @endif
+                                <div class="small slep-listing__muted">{{ $perfil['cursos'] ? 'Cursos asignados: '.implode(', ', $perfil['cursos']) : 'Sin cursos asignados' }}</div>
+                            </td>
+                            <td data-label="Área de enseñanza">
+                                <strong>{{ collect($perfil['areas'])->pluck('nombre')->implode(', ') ?: 'Sin área asignada' }}</strong>
+                                <div class="small slep-listing__muted">{{ $perfil['asignaturas'] ? 'Asignaturas: '.implode(', ', $perfil['asignaturas']) : 'Sin asignaturas registradas' }}</div>
+                            </td>
                             <td data-label="Horas por contratar"><strong>{{ $fmt($cupo->horas) }} h</strong></td></tr>
                     @empty
-                        <tr><td colspan="5" class="p-3">No hay cupos por contratar para esta selección.</td></tr>
+                        <tr><td colspan="7" class="p-3">No hay cupos por contratar para esta selección.</td></tr>
                     @endforelse
                 </tbody>
             </table></div>
