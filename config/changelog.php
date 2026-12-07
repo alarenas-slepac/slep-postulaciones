@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.07.743',
+    'current_version' => '2026.12.07.744',
     'entries' => [
+        [
+            'version' => '2026.12.07.744',
+            'title' => 'Nivel y área de enseñanza en vacantes docentes 2027',
+            'summary' => 'Permite definir niveles y áreas de enseñanza por cupo y muestra los cursos y asignaturas con horas asignadas como referencia.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
+            'published_at' => '2026-12-07',
+        ],
         [
             'version' => '2026.12.07.743',
             'title' => 'Revisión de contratas, vacantes y asignaciones docentes 2027',

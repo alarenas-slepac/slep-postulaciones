@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\DotacionSobredotacionJustificacion;
 use App\Services\Dotacion\DocentesDisposicionService;
 use App\Services\Dotacion\DotacionMatriculaRevision2027;
+use App\Services\Dotacion\DotacionVacanteEnsenanza2027;
 use App\Support\DotacionDisposicionDatos;
 use App\Support\DotacionEstablecimientoCalculator;
 use App\Support\DotacionLecturaCache;
@@ -16,7 +18,7 @@ use Illuminate\Validation\Rule;
 
 class DotacionRevision2027Controller extends Controller
 {
-    public function index(Request $request)
+    public function index(Request $request, DotacionVacanteEnsenanza2027 $ensenanza)
     {
         $filtros = $request->validate([
             'vista' => ['nullable', Rule::in(['contratas', 'vacantes'])],
@@ -39,15 +41,58 @@ class DotacionRevision2027Controller extends Controller
                 DotacionEstablecimientoCalculator::docentes($ee, 2027)
             )]));
 
-        $vacantes = $vista === 'vacantes' && Schema::hasTable('dotacion_contrata_habilitaciones')
-            ? DB::table('dotacion_contrata_habilitaciones as cupo')->join('establecimientos as ee', 'ee.id', '=', 'cupo.establecimiento_id')
+        $vacantes = $vista === 'vacantes' && Schema::hasTable(DotacionVacanteEnsenanza2027::TABLA)
+            ? DB::table(DotacionVacanteEnsenanza2027::TABLA.' as cupo')->join('establecimientos as ee', 'ee.id', '=', 'cupo.establecimiento_id')
                 ->where('cupo.anio', 2027)->where('cupo.bloque', $bloque)->whereIn('cupo.establecimiento_id', $ids)
-                ->orderBy('ee.comuna')->orderBy('ee.nombre_establecimiento')->orderBy('cupo.id')->paginate(30, ['cupo.*'])->withQueryString()
+                ->orderBy('ee.comuna')->orderBy('ee.nombre_establecimiento')->orderBy('cupo.id')->paginate(30, ['cupo.*'])->appends($filtros)
             : null;
+        $perfiles = $ensenanza->paraCupos($vacantes?->getCollection() ?? collect());
+        $ensenanzaDisponible = $vacantes !== null && DotacionVacanteEnsenanza2027::disponible();
+        $cupoEditar = $ensenanzaDisponible ? $vacantes->getCollection()->firstWhere('id', $request->integer('editar')) : null;
+        $nivelesEnsenanza = DotacionSobredotacionJustificacion::NIVELES_ENSENANZA;
+        $opcionesAreas = $cupoEditar ? DotacionVacanteEnsenanza2027::opcionesAreas($perfiles[$cupoEditar->id]['areas']) : collect();
 
         return view('admin.dotacion-establecimiento.revision-2027', compact(
-            'vista', 'bloque', 'filtros', 'establecimientos', 'escuelas', 'contratas', 'vacantes'
+            'vista', 'bloque', 'filtros', 'establecimientos', 'escuelas', 'contratas', 'vacantes', 'perfiles',
+            'ensenanzaDisponible', 'cupoEditar', 'nivelesEnsenanza', 'opcionesAreas'
         ) + ['bloques' => DotacionDisposicionDatos::BLOQUES, 'matriculaDisponible' => DotacionMatriculaRevision2027::disponible()]);
+    }
+
+    public function actualizarEnsenanza(Request $request, int $cupo)
+    {
+        abort_unless(DotacionVacanteEnsenanza2027::disponible(), 503);
+
+        $consulta = DB::table(DotacionVacanteEnsenanza2027::TABLA)->where('id', $cupo)->where('anio', 2027)
+            ->whereIn('bloque', array_keys(DotacionDisposicionDatos::BLOQUES))
+            ->whereIn('establecimiento_id', DocentesDisposicionService::establecimientos()->where('rbd', '>', 0)->select('id'));
+        $vacante = $consulta->first();
+        abort_if($vacante === null, 404);
+
+        $perfil = DotacionVacanteEnsenanza2027::perfilGuardado($vacante);
+        $areas = DotacionVacanteEnsenanza2027::opcionesAreas($perfil['areas'] ?? []);
+        $niveles = DotacionSobredotacionJustificacion::NIVELES_ENSENANZA;
+        $datos = $request->validate([
+            'niveles' => ['sometimes', 'array', 'list', 'max:'.count($niveles)],
+            'niveles.*' => ['string', 'distinct', Rule::in(array_keys($niveles))],
+            'areas' => ['sometimes', 'array', 'list', 'max:'.$areas->count()],
+            'areas.*' => ['integer', 'distinct', Rule::in($areas->keys()->all())],
+            'comuna' => ['nullable', 'string', 'max:100'],
+            'establecimiento_id' => ['nullable', 'integer', 'min:1'],
+            'page' => ['nullable', 'integer', 'min:1'],
+        ], [], ['niveles' => 'nivel de enseñanza', 'niveles.*' => 'nivel de enseñanza', 'areas' => 'área de enseñanza', 'areas.*' => 'área de enseñanza']);
+
+        $consulta->update([
+            'ensenanza_revision' => json_encode([
+                'niveles' => $datos['niveles'] ?? [],
+                'areas' => array_map(fn ($id) => ['id' => (int) $id, 'nombre' => $areas[$id]], $datos['areas'] ?? []),
+            ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+            'updated_at' => now(),
+        ]);
+
+        return redirect()->route('admin.dotacion-establecimiento.disposicion.revision-2027', [
+            'vista' => 'vacantes', 'bloque' => $vacante->bloque,
+        ] + array_intersect_key($datos, array_flip(['comuna', 'establecimiento_id', 'page'])))
+            ->withFragment('vacante-'.$cupo)->with('ensenanza_guardada', 'Se guardaron el nivel y el área de enseñanza del cupo.');
     }
 
     public function importarMatricula(Request $request, DotacionMatriculaRevision2027 $matricula)

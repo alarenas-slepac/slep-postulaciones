@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\DotacionDocenteAsignacion;
 use App\Models\DotacionDocenteDistribucion;
 use App\Models\DotacionNoRenovacion;
 use App\Models\DotacionSobredotacionJustificacion;
@@ -225,6 +226,7 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         auth()->user()->unsetRelation('roles'); $this->withSession(['active_role' => 'funcionario_directivo_estab']);
         $this->get($this->url('index'))->assertForbidden();
         $this->get($this->url('revision-2027'))->assertForbidden();
+        $this->patch($this->url('vacantes.ensenanza.update', [1]))->assertForbidden();
         $this->post($this->url('matricula.importar'))->assertForbidden();
         $this->get($this->url('gestionar', $this->payload()))->assertForbidden();
         $this->post($this->url(), $this->payload())->assertForbidden();
@@ -287,18 +289,104 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
 
     public function test_nomina_de_vacantes_usa_cupos_de_2027_y_separa_los_tres_bloques(): void
     {
+        $this->withoutExceptionHandling();
         $this->get($this->url('revision-2027'))->assertOk()->assertSee('Horas a contrata que se mantienen');
-        foreach (['plan_estudio' => 'Cargo plan sintético', 'pie' => 'Cargo PIE sintético', 'parvularia' => 'Cargo parvularia sintético'] as $bloque => $funcion) {
+        $titulos = ['plan_estudio' => 'Título plan sintético', 'pie' => 'Título PIE sintético', 'parvularia' => 'Título parvularia sintético'];
+        foreach ($titulos as $bloque => $titulo) {
             DB::table('dotacion_contrata_habilitaciones')->insert(['establecimiento_id' => $this->origen->id,
-                'anio' => 2027, 'bloque' => $bloque, 'horas' => 25, 'funcion' => $funcion]);
+                'anio' => 2027, 'bloque' => $bloque, 'horas' => 25, 'titulo' => $titulo, 'funcion' => 'Función de origen']);
         }
         DB::table('dotacion_contrata_habilitaciones')->insert(['establecimiento_id' => $this->origen->id,
-            'anio' => 2026, 'bloque' => 'pie', 'horas' => 20, 'funcion' => 'Cupo anterior']);
+            'anio' => 2026, 'bloque' => 'pie', 'horas' => 20, 'titulo' => 'Cupo anterior']);
 
-        foreach (['plan_estudio' => 'Cargo plan sintético', 'pie' => 'Cargo PIE sintético', 'parvularia' => 'Cargo parvularia sintético'] as $bloque => $funcion) {
+        foreach ($titulos as $bloque => $titulo) {
             $respuesta = $this->get($this->url('revision-2027', ['vista' => 'vacantes', 'bloque' => $bloque]));
-            $respuesta->assertOk()->assertSee('1 cupo(s)')->assertSee($funcion)->assertDontSee('Cupo anterior');
+            $respuesta->assertOk()->assertSee('1 cupo(s)')->assertSee('DOCENTE')->assertSee($titulo)
+                ->assertDontSee('Función de origen')->assertDontSee('Cupo anterior');
         }
+    }
+
+    public function test_vacante_muestra_cursos_y_asignaturas_vigentes_y_guarda_el_perfil_docente(): void
+    {
+        $this->prepararTablasCalculo();
+        foreach (['2026_01_30_173934_create_areas_desempeno_tables.php',
+            '2026_07_23_160000_create_dotacion_cursos_combinados_tables.php',
+            '2026_12_07_140000_add_ensenanza_revision_to_dotacion_contrata_habilitaciones.php'] as $archivo) {
+            (require database_path('migrations/'.$archivo))->up();
+        }
+
+        $cupos = DB::table('dotacion_contrata_habilitaciones');
+        $id = $cupos->insertGetId(['establecimiento_id' => $this->origen->id, 'anio' => 2027, 'bloque' => 'plan_estudio',
+            'horas' => 25, 'titulo' => 'Título original sintético', 'funcion' => 'Función histórica sintética']);
+        $curso = DB::table('establecimiento_cursos')->insertGetId(['establecimiento_id' => $this->origen->id, 'anio' => 2027,
+            'curso_id' => DB::table('cursos')->where('codigo', '1B')->value('id'), 'letra' => 'A',
+            'nombre_seccion' => '1° Básico A', 'regimen_jec' => 'jec']);
+        $otroCurso = DB::table('establecimiento_cursos')->insertGetId(['establecimiento_id' => $this->origen->id, 'anio' => 2027,
+            'curso_id' => DB::table('cursos')->where('codigo', '1M')->value('id'), 'letra' => 'B',
+            'nombre_seccion' => '1° Medio B', 'regimen_jec' => 'jec']);
+        $combinado = DB::table('dotacion_cursos_combinados')->insertGetId(['establecimiento_id' => $this->origen->id,
+            'anio' => 2027, 'nombre' => 'Curso combinado sintético']);
+        foreach ([$curso, $otroCurso] as $miembro) {
+            DB::table('dotacion_curso_combinado_miembros')->insert(['dotacion_curso_combinado_id' => $combinado, 'establecimiento_curso_id' => $miembro]);
+        }
+
+        $asignacion = ['establecimiento_id' => $this->origen->id, 'anio' => 2027, 'docente_rut' => 'VACANTE-'.$id,
+            'docente_rut_normalizado' => 'VACANTE_'.$id, 'establecimiento_curso_id' => $curso, 'tipo_asignacion' => 'plan_estudio',
+            'asignatura_nombre' => 'Matemática sintética', 'estado' => 'activa', 'horas_contrato' => 5];
+        foreach ([[], ['asignatura_nombre' => 'MATEMÁTICA SINTÉTICA'],
+            ['dotacion_curso_combinado_id' => $combinado, 'asignatura_nombre' => 'Lenguaje sintético'],
+            ['estado' => 'anulada', 'asignatura_nombre' => 'Asignatura anulada sintética'],
+            ['anio' => 2026, 'asignatura_nombre' => 'Asignatura anterior sintética'],
+            ['horas_contrato' => 0, 'asignatura_nombre' => 'Asignatura sin horas sintética'],
+            ['establecimiento_id' => $this->destino->id, 'asignatura_nombre' => 'Asignatura de otro RBD sintética']] as $cambios) {
+            DotacionDocenteAsignacion::create(array_replace($asignacion, $cambios));
+        }
+        DB::table('areas_desempeno')->insert([
+            ['id' => 1, 'estamento' => 'docente', 'activo' => true, 'nombre' => 'Área docente sintética A'],
+            ['id' => 2, 'estamento' => 'docente', 'activo' => true, 'nombre' => 'Área docente sintética B'],
+            ['id' => 3, 'estamento' => 'asistente', 'activo' => true, 'nombre' => 'Área asistente sintética'],
+        ]);
+
+        $filtros = ['vista' => 'vacantes', 'bloque' => 'plan_estudio', 'establecimiento_id' => $this->origen->id, 'page' => 1];
+        $editar = $this->url('revision-2027', $filtros + ['editar' => $id]);
+        $guardar = $this->url('vacantes.ensenanza.update', ['cupo' => $id, 'establecimiento_id' => $this->origen->id, 'page' => 1]);
+        $lista = $this->url('revision-2027', $filtros);
+        $respuesta = $this->get($editar)->assertOk()->assertSee('1° Básico A')->assertSee('Curso combinado sintético')
+            ->assertSee('Matemática sintética, Lenguaje sintético')->assertSee('Enseñanza Básica, Enseñanza Media')
+            ->assertSee('Área docente sintética A')->assertDontSee('Área asistente sintética');
+        $perfil = $respuesta->viewData('perfiles')[$id];
+        $this->assertSame(['basica', 'media'], $perfil['niveles']);
+        $this->assertSame(['1° Básico A', 'Curso combinado sintético (1° Básico A + 1° Medio B)'], $perfil['cursos']);
+        $this->assertSame(['Matemática sintética', 'Lenguaje sintético'], $perfil['asignaturas']);
+
+        $this->from($editar)->patch($guardar, ['niveles' => ['inventado'], 'areas' => [3]])
+            ->assertRedirect($editar)->assertSessionHasErrors(['niveles.0', 'areas.0']);
+        $this->get($editar)->assertOk()->assertSee('vacante-areas-error');
+        $this->patch($guardar, ['niveles' => ['media', 'pie'], 'areas' => [1, 2], 'titulo' => 'Alterado'])
+            ->assertSessionHasNoErrors()->assertRedirect($lista.'#vacante-'.$id);
+        $this->get($lista)->assertOk()->assertSee('Enseñanza Media, PIE')->assertSee('Área docente sintética A, Área docente sintética B')
+            ->assertSee('Detectado por las horas asignadas: Enseñanza Básica, Enseñanza Media')->assertSee('Título original sintético');
+        $this->assertDatabaseHas('dotacion_contrata_habilitaciones', ['id' => $id, 'titulo' => 'Título original sintético',
+            'funcion' => 'Función histórica sintética', 'horas' => 25]);
+        $this->assertDatabaseCount('dotacion_docente_asignaciones', 7);
+
+        $this->patch($guardar, [])->assertSessionHasNoErrors()->assertRedirect();
+        $this->get($lista)->assertOk()->assertSee('Sin nivel asignado')->assertSee('Sin área asignada')->assertSee('Lenguaje sintético');
+        $this->assertSame(['niveles' => [], 'areas' => []], json_decode($cupos->where('id', $id)->value('ensenanza_revision'), true));
+    }
+
+    public function test_edicion_de_ensenanza_exige_migracion_y_un_cupo_de_2027_visible(): void
+    {
+        $cupo = DB::table('dotacion_contrata_habilitaciones')->insertGetId(['establecimiento_id' => $this->origen->id,
+            'anio' => 2026, 'bloque' => 'plan_estudio', 'horas' => 25]);
+        $editar = $this->url('vacantes.ensenanza.update', [$cupo]);
+        $this->patch($editar)->assertStatus(503);
+
+        $migracion = require database_path('migrations/2026_12_07_140000_add_ensenanza_revision_to_dotacion_contrata_habilitaciones.php');
+        $migracion->up();
+        $migracion->up();
+        $this->patch($editar)->assertNotFound();
+        $this->assertDatabaseHas('dotacion_contrata_habilitaciones', ['id' => $cupo, 'anio' => 2026, 'ensenanza_revision' => null]);
     }
 
     public function test_selector_muestra_referencia_separada_y_permanece_disponible_con_cero(): void
