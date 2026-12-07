@@ -177,6 +177,7 @@ class ContratacionHabilitacionService
             if (! $cupo) {
                 return false;
             }
+            DotacionVacanteCobertura2027::verificarCupoLibre($cupo);
 
             if (! empty($cupo->no_renovacion_id)) {
                 return app(NoRenovacionService::class)->anular($establecimiento, $anio, (int) $cupo->no_renovacion_id, auth()->id());

@@ -227,6 +227,8 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         $this->get($this->url('index'))->assertForbidden();
         $this->get($this->url('revision-2027'))->assertForbidden();
         $this->patch($this->url('vacantes.ensenanza.update', [1]))->assertForbidden();
+        $this->post($this->url('vacantes.cobertura.store', [1]))->assertForbidden();
+        $this->delete($this->url('vacantes.cobertura.destroy', [1]))->assertForbidden();
         $this->post($this->url('matricula.importar'))->assertForbidden();
         $this->get($this->url('gestionar', $this->payload()))->assertForbidden();
         $this->post($this->url(), $this->payload())->assertForbidden();
@@ -343,6 +345,112 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
                 ->assertSee('Sin asignaturas ni funciones asignadas')->assertDontSee('Editar enseñanza')
                 ->assertDontSee('Función de origen')->assertDontSee('Cupo anterior');
         }
+    }
+
+    private function habilitarCoberturaVacantes(): void
+    {
+        $this->prepararTablasCalculo();
+        (require database_path('migrations/2026_12_07_150000_add_cobertura_to_dotacion_contrata_habilitaciones.php'))->up();
+    }
+
+    private function vacanteParaCobertura(float $horas, string $bloque = 'plan_estudio'): int
+    {
+        return DB::table('dotacion_contrata_habilitaciones')->insertGetId([
+            'establecimiento_id' => $this->destino->id, 'anio' => 2027, 'bloque' => $bloque, 'horas' => $horas,
+        ]);
+    }
+
+    public function test_extension_de_vacante_considera_titulares_contratas_y_tope_acumulado_en_el_slep(): void
+    {
+        $this->habilitarCoberturaVacantes();
+        foreach ([
+            [$this->destino, '99000001-K', 'Titular disponible', 'PLANTA', 18, 'Pedagogía en Educación Básica'],
+            [$this->origen, '99000001-K', 'Titular disponible', 'PLANTA', 14, 'Pedagogía en Educación Básica'],
+            [$this->destino, '99000002-K', 'Contrata disponible', 'CONTRATA', 30, 'Pedagogía en Educación Básica'],
+            [$this->destino, '99000003-K', 'Supera el máximo', 'PLANTA', 33, 'Pedagogía en Educación Básica'],
+            [$this->destino, '99000004-K', 'Educadora de párvulos', 'CONTRATA', 30, 'Pedagogía en Educación de Párvulos'],
+            [$this->destino, '99000005-K', 'Docente diferencial', 'PLANTA', 30, 'Pedagogía en Educación Diferencial'],
+        ] as [$ee, $rut, $nombre, $contrato, $horas, $titulo]) {
+            DB::table('reemplazos_personal')->insert(['establecimiento_id' => $ee->id, 'rbd' => $ee->rbd, 'rut' => $rut,
+                'nombre' => $nombre, 'tipocontrato' => $contrato, 'anio' => 2026, 'mes' => 11, 'jornada' => $horas,
+                'estatuto' => 'DOCENTE', 'escalafon' => 'DOCENTE', 'row_hash' => $rut.'-'.$ee->id]);
+            DB::table('declaracion_sostenedores')->insert(['rbd' => $ee->rbd, 'rut' => $rut, 'nombres' => $nombre,
+                'nombre_titulo' => $titulo, 'nombre_funcion' => 'DOCENTE', 'estamento' => 'DOCENTE']);
+        }
+        $id = $this->vacanteParaCobertura(12);
+        $otro = $this->vacanteParaCobertura(3);
+        $parvularia = $this->vacanteParaCobertura(12, 'parvularia');
+        $pie = $this->vacanteParaCobertura(12, 'pie');
+        $this->get($this->url('revision-2027', ['vista' => 'vacantes', 'asignar' => $id]))->assertOk()
+            ->assertSee('Asignar docente al cupo')->assertSee('Titular disponible')->assertSee('Contrata disponible')
+            ->assertSee('44 h con extensión')->assertDontSee('Supera el máximo')->assertDontSee('Educadora de párvulos')->assertDontSee('Docente diferencial');
+        $this->get($this->url('revision-2027', ['vista' => 'vacantes', 'bloque' => 'parvularia', 'asignar' => $parvularia]))
+            ->assertOk()->assertSee('Educadora de párvulos')->assertDontSee('Contrata disponible');
+        $this->get($this->url('revision-2027', ['vista' => 'vacantes', 'bloque' => 'pie', 'asignar' => $pie]))
+            ->assertOk()->assertSee('Docente diferencial')->assertDontSee('Educadora de párvulos')->assertDontSee('Contrata disponible');
+
+        $opcion = hash('sha256', 'extension|99000001K');
+        $this->post($this->url('vacantes.cobertura.store', [$id]), ['opcion' => $opcion, 'horas_pendientes' => 1200])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->postJson($this->url('vacantes.cobertura.store', [$otro]), ['opcion' => $opcion, 'horas_pendientes' => 300])
+            ->assertUnprocessable()->assertJsonValidationErrors('opcion');
+        $this->get($this->url('revision-2027', ['vista' => 'vacantes']))->assertOk()->assertSee('12 h de extensión');
+        $this->assertDatabaseHas('reemplazos_personal', ['rut' => '99000001-K', 'jornada' => 18]);
+        $this->assertDatabaseCount('dotacion_docente_distribuciones', 0);
+    }
+
+    public function test_cobertura_por_destinacion_prioriza_matricula_prelacion_y_antiguedad_y_consume_el_saldo(): void
+    {
+        $this->habilitarCoberturaVacantes();
+        $baja = Establecimiento::create(['rbd' => 99992, 'cod_estab' => 'COB-BAJA', 'nombre_establecimiento' => 'Origen a la baja']);
+        foreach ([$this->origen, $this->destino, $baja] as $ee) {
+            app(DotacionRevisionService::class)->finalizar($ee->id, 2027, auth()->id());
+        }
+        DB::table('dotacion_matricula_revision_2027')->insert([
+            ['rbd' => $this->origen->rbd, 'comuna' => 'Comuna sintética', 'equipo' => 'UATP', 'matricula' => 'mantiene'],
+            ['rbd' => $baja->rbd, 'comuna' => 'Comuna sintética', 'equipo' => 'UATP', 'matricula' => 'baja'],
+        ]);
+        $this->fuentes = [
+            $this->fila(['anio' => 2027, 'rut' => '99000001K', 'nombre' => 'Titular antigua', 'prioridad' => 3, 'fecha_antiguedad' => '2000-01-01']),
+            $this->fila(['anio' => 2027, 'rut' => '99000002K', 'nombre' => 'Titular reciente', 'prioridad' => 3, 'fecha_antiguedad' => '2012-01-01']),
+            $this->fila(['anio' => 2027, 'rut' => '99000003K', 'nombre' => 'Contrata con prelación posterior', 'prioridad' => 5, 'fecha_antiguedad' => '1998-01-01']),
+            $this->fila(['anio' => 2027, 'rut' => '99000004K', 'nombre' => 'Docente de matrícula a la baja', 'origen_id' => $baja->id, 'rbd' => $baja->rbd, 'prioridad' => 2]),
+            $this->fila(['anio' => 2027, 'rut' => '99000005K', 'nombre' => 'Saldo insuficiente', 'horas' => 8]),
+            $this->fila(['anio' => 2027, 'rut' => '99000006K', 'nombre' => 'Bloque diferente', 'bloque' => 'pie']),
+            $this->fila(['anio' => 2027, 'rut' => '99000007K', 'nombre' => 'Justificación desactualizada', 'estado_justificacion' => 'Desactualizada']),
+        ];
+        $id = $this->vacanteParaCobertura(12);
+        $otro = $this->vacanteParaCobertura(12);
+        $modal = $this->url('revision-2027', ['vista' => 'vacantes', 'asignar' => $id]);
+        $this->get($modal)->assertOk()->assertSeeInOrder(['Titular antigua', 'Titular reciente', 'Contrata con prelación posterior', 'Docente de matrícula a la baja'])
+            ->assertDontSee('Saldo insuficiente')->assertDontSee('Bloque diferente')->assertDontSee('Justificación desactualizada')
+            ->assertDontSee('Nueva contratación 2027');
+        $opcion = hash('sha256', 'destino|'.DocentesDisposicionService::clave($this->fuentes[0]));
+        $this->post($this->url('vacantes.cobertura.store', [$id]), ['opcion' => $opcion, 'horas_pendientes' => 1200])
+            ->assertSessionHasNoErrors()->assertRedirect();
+        $destinacion = DotacionDocenteDistribucion::sole();
+        $this->assertSame($this->destino->id, (int) $destinacion->destino_id);
+        $this->assertSame('12.00', $destinacion->horas);
+        $this->assertSame($this->claveCupo('plan_estudio', 'VACANTE_'.$id), $destinacion->antecedente['destino_cupo']['clave']);
+        $this->get($this->url('revision-2027', ['vista' => 'vacantes', 'asignar' => $otro]))->assertOk()->assertSee('12 h destinadas');
+        $this->postJson($this->url('vacantes.cobertura.store', [$otro]), ['opcion' => $opcion, 'horas_pendientes' => 1200])
+            ->assertUnprocessable()->assertJsonValidationErrors('opcion');
+        $this->assertDatabaseCount('dotacion_docente_distribuciones', 1);
+    }
+
+    public function test_nueva_contratacion_se_registra_cuando_no_hay_alternativas_y_puede_liberarse(): void
+    {
+        $this->habilitarCoberturaVacantes();
+        $id = $this->vacanteParaCobertura(30, 'pie');
+        $this->get($this->url('revision-2027', ['vista' => 'vacantes', 'bloque' => 'pie', 'asignar' => $id]))
+            ->assertOk()->assertSee('Nueva contratación 2027');
+        $guardar = $this->url('vacantes.cobertura.store', [$id]);
+        $this->postJson($guardar, ['opcion' => 'nueva', 'horas_pendientes' => 2900])->assertUnprocessable();
+        $this->post($guardar, ['opcion' => 'nueva', 'horas_pendientes' => 3000])->assertSessionHasNoErrors()->assertRedirect();
+        $plan = json_decode(DB::table('dotacion_contrata_habilitaciones')->where('id', $id)->value('cobertura_2027'), true);
+        $this->assertSame('nueva', $plan['tipo']);
+        $this->delete($this->url('vacantes.cobertura.destroy', [$id]), ['cobertura' => $plan['id']])->assertRedirect();
+        $this->assertDatabaseHas('dotacion_contrata_habilitaciones', ['id' => $id, 'cobertura_2027' => null]);
     }
 
     public function test_vacante_muestra_cursos_y_asignaturas_vigentes_y_guarda_el_perfil_docente(): void
