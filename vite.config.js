@@ -17,6 +17,7 @@ export default defineConfig({
                 'resources/css/slep-sidebar.css',
                 'resources/js/account-verification.js',
                 'resources/js/dotacion-disposicion.js',
+                'resources/js/dotacion-vacante-cobertura.js',
                 'resources/js/slep-listados.js',
                 'resources/js/maternidad.js',
                 'resources/js/reemplazo-modificacion-termino.js',

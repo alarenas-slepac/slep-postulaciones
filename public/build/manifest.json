@@ -2434,6 +2434,16 @@
       "assets/dotacion-docente-asignaciones-WnRkXQQJ.css"
     ]
   },
+  "resources/js/dotacion-vacante-cobertura.js": {
+    "file": "assets/dotacion-vacante-cobertura-BO5iH3Cg.js",
+    "name": "dotacion-vacante-cobertura",
+    "src": "resources/js/dotacion-vacante-cobertura.js",
+    "isEntry": true,
+    "imports": [
+      "resources/js/slep-listados.js",
+      "__commonjsHelpers-92s3wAHG.js"
+    ]
+  },
   "resources/js/funcionario-consulta.js": {
     "file": "assets/funcionario-consulta-DXrrOlQA.js",
     "name": "funcionario-consulta",

@@ -66,7 +66,7 @@ class DotacionVacanteEnsenanza2027
             ->union(collect($areasGuardadas)->pluck('nombre', 'id'));
     }
 
-    private function referencias(Collection $asignaciones): array
+    public function referencias(Collection $asignaciones): array
     {
         $niveles = $cursos = $asignaturas = $funciones = [];
         foreach ($asignaciones as $asignacion) {

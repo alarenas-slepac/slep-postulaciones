@@ -25,7 +25,11 @@ class DotacionVacanteCobertura2027
         'nueva' => 'Nueva contratación 2027',
     ];
 
-    public function __construct(private DocentesDisposicionService $disposicion, private DotacionMatriculaRevision2027 $matricula) {}
+    public function __construct(
+        private DocentesDisposicionService $disposicion,
+        private DotacionMatriculaRevision2027 $matricula,
+        private DotacionVacanteEnsenanza2027 $ensenanza,
+    ) {}
 
     public static function disponible(): bool
     {
@@ -87,47 +91,80 @@ class DotacionVacanteCobertura2027
         }
     }
 
-    public function opciones(object $vacante, int $saldo, bool $usarCache = true): Collection
+    public static function cargarVacante(int $cupo): object
     {
-        if ($saldo <= 0) {
-            return collect();
-        }
+        abort_unless(self::disponible(), 503);
+        $vacante = self::consulta()->where('id', $cupo)->first();
+        abort_if($vacante === null, 404);
 
-        return DotacionLecturaCache::ejecutar(function () use ($vacante, $saldo, $usarCache): Collection {
-            $destino = DocentesDisposicionService::establecimientos()->findOrFail($vacante->establecimiento_id);
-            $opciones = $this->extensiones($destino, $vacante->bloque, $saldo);
-            if (DotacionRevisionService::finalizado((int) $destino->id, 2027)) {
-                $matriculas = $this->matricula->porRbd();
-                // La nómina ya viene ordenada por prelación, antigüedad y nombre.
-                $filas = $this->disposicion->listado(2027, $usarCache)
-                    ->where('bloque', $vacante->bloque)->where('origen_id', '!=', $destino->id)
-                    ->where('estado_justificacion', 'Vigente')
-                    ->filter(fn ($fila) => self::centavos($fila['saldo']) >= $saldo);
+        return $vacante;
+    }
 
-                foreach ($filas as $fila) {
-                    $tendencia = $matriculas->get((int) $fila['rbd'])?->matricula;
-                    if (! isset(DotacionMatriculaRevision2027::ETIQUETAS[$tendencia])) { continue; }
-                    $grupo = $tendencia === 'baja' ? 'baja' : 'destinacion';
-                    $opciones->push($fila + ['grupo' => $grupo, 'opcion' => hash('sha256', 'destino|'.$fila['clave']),
-                        'detalle' => $fila['rut'].' · '.$fila['establecimiento'].' · '.DotacionMatriculaRevision2027::ETIQUETAS[$tendencia]
-                            .' · '.$fila['prelacion'].' · Antigüedad: '.($fila['fecha_antiguedad'] ?: 'sin informar')
-                            .' · '.DotacionEstablecimientoCalculator::formatHoras($fila['saldo']).' h disponibles ('.$fila['tipo_horas'].')']);
+    public function opciones(object $vacante, int $saldo, string $grupo, bool $usarCache = true, array $filtros = []): Collection
+    {
+        return DotacionLecturaCache::ejecutar(function () use ($vacante, $saldo, $grupo, $usarCache, $filtros): Collection {
+            if ($grupo === 'extension') {
+                $destino = DocentesDisposicionService::establecimientos()->findOrFail($vacante->establecimiento_id);
+                if (! empty($filtros['comunas']) && ! in_array($destino->comuna, $filtros['comunas'], true)) {
+                    return collect();
+                }
+
+                return $this->extensiones($destino, $vacante->bloque, $saldo, $usarCache, $filtros);
+            }
+
+            if ($grupo !== 'nueva') {
+                return $this->destinaciones($vacante, $saldo, $grupo, $usarCache, $filtros);
+            }
+
+            foreach (['extension', 'destinacion', 'baja'] as $alternativa) {
+                if ($this->opciones($vacante, $saldo, $alternativa, $usarCache)->isNotEmpty()) {
+                    return collect();
                 }
             }
 
-            return $opciones->isNotEmpty() ? $opciones->groupBy('grupo') : collect([
-                'nueva' => collect([['grupo' => 'nueva', 'opcion' => 'nueva', 'nombre' => self::GRUPOS['nueva'], 'detalle' => '']]),
-            ]);
+            return collect([['grupo' => 'nueva', 'opcion' => 'nueva', 'nombre' => self::GRUPOS['nueva'], 'detalle' => '']]);
         });
     }
 
-    private function extensiones(Establecimiento $destino, string $bloque, int $saldo): Collection
+    private function destinaciones(object $vacante, int $saldo, string $grupo, bool $usarCache, array $filtros): Collection
+    {
+        if (! DotacionRevisionService::finalizado((int) $vacante->establecimiento_id, 2027)) {
+            return collect();
+        }
+
+        $matriculas = $this->matricula->porRbd()->whereIn('matricula', $grupo === 'baja' ? ['baja'] : ['sube', 'mantiene']);
+        $origenes = DocentesDisposicionService::establecimientos()->whereIn('rbd', $matriculas->keys())
+            ->when(! empty($filtros['comunas']), fn ($q) => $q->whereIn('comuna', $filtros['comunas']))
+            ->whereKeyNot($vacante->establecimiento_id)->pluck('id')->all();
+        if ($origenes === []) {
+            return collect();
+        }
+
+        // La nómina ya viene ordenada por prelación, antigüedad y nombre.
+        return $this->disposicion->listado(2027, $usarCache, $origenes)
+            ->where('bloque', $vacante->bloque)->where('estado_justificacion', 'Vigente')
+            ->whereIn('rbd', $matriculas->keys())
+            ->filter(fn ($fila) => self::centavos($fila['saldo']) >= $saldo
+                && (! isset($filtros['nivel']) || ($fila['nivel_ensenanza'] ?? null) === $filtros['nivel'])
+                && (! isset($filtros['area']) || collect($fila['areas_ensenanza'] ?? [])->pluck('id')->contains($filtros['area'])))
+            ->map(function ($fila) use ($grupo, $matriculas) {
+                $tendencia = $matriculas[$fila['rbd']]->matricula;
+
+                return $fila + ['grupo' => $grupo, 'opcion' => hash('sha256', 'destino|'.$fila['clave']),
+                    'detalle' => $fila['rut'].' · '.$fila['establecimiento'].' · '.DotacionMatriculaRevision2027::ETIQUETAS[$tendencia]
+                        .' · '.$fila['prelacion'].' · Antigüedad: '.($fila['fecha_antiguedad'] ?: 'sin informar')
+                        .' · '.DotacionEstablecimientoCalculator::formatHoras($fila['saldo']).' h disponibles ('.$fila['tipo_horas'].')'];
+            })->values();
+    }
+
+    private function extensiones(Establecimiento $destino, string $bloque, int $saldo, bool $usarCache, array $filtros): Collection
     {
         $locales = DotacionEstablecimientoCalculator::docentes($destino, 2027)
             ->filter(fn ($docente) => ! $docente['no_renovacion_activa'] && $docente['horas_contrato'] > 0
                 && ($docente['horas_planta'] > 0 || $docente['horas_contrata'] > 0)
                 && $this->compatible($docente, $bloque)
-                && self::centavos($docente['horas_contrato_base']) + $saldo <= 4400)
+                && self::centavos($docente['horas_contrato_base']) + $saldo <= 4400
+                && $this->coincideEnsenanza($docente, $bloque, $filtros))
             ->keyBy('rut_normalizado');
         if ($locales->isEmpty()) {
             return collect();
@@ -135,11 +172,11 @@ class DotacionVacanteCobertura2027
 
         $totales = $locales->map(fn ($docente) => self::centavos($docente['horas_contrato_base']));
         foreach (Establecimiento::whereKeyNot($destino->id)->get() as $otro) {
-            foreach (DotacionEstablecimientoCalculator::docentes($otro, 2027, false) as $docente) {
-                $rut = $docente['rut_normalizado'];
-                if ($totales->has($rut)) {
-                    $totales[$rut] += self::centavos($docente['horas_contrato_base']);
-                }
+            $calcular = fn () => DotacionEstablecimientoCalculator::docentes($otro, 2027, false)
+                ->mapWithKeys(fn ($docente) => [$docente['rut_normalizado'] => self::centavos($docente['horas_contrato_base'])])->all();
+            $jornadas = $usarCache ? app(DisposicionLecturaCache::class)->recordar('vacante:jornadas:2027:'.$otro->id, $calcular) : $calcular();
+            foreach ($totales as $rut => $total) {
+                $totales[$rut] = $total + ($jornadas[$rut] ?? 0);
             }
         }
         foreach (self::consulta()->whereNotNull('cobertura_2027')->get(['cobertura_2027']) as $cupo) {
@@ -157,6 +194,20 @@ class DotacionVacanteCobertura2027
             ->values();
     }
 
+    private function coincideEnsenanza(array $docente, string $bloque, array $filtros): bool
+    {
+        if (! isset($filtros['nivel']) && ! isset($filtros['nombre_area'])) {
+            return true;
+        }
+
+        $referencias = $this->ensenanza->referencias($docente['asignaciones']);
+        $niveles = array_merge($referencias['niveles_asignados'], DotacionDisposicionDatos::nivelesDestino([], $docente, $bloque));
+        $normalizar = fn ($texto) => Str::lower(Str::ascii(trim($texto)));
+
+        return (! isset($filtros['nivel']) || in_array($filtros['nivel'], $niveles, true))
+            && (! isset($filtros['nombre_area']) || collect($referencias['asignaturas'])->map($normalizar)->contains($normalizar($filtros['nombre_area'])));
+    }
+
     private function compatible(array $docente, string $bloque): bool
     {
         $titulo = DotacionProfesionDocenteResolver::perfilTitulo($docente);
@@ -171,10 +222,10 @@ class DotacionVacanteCobertura2027
         };
     }
 
-    public function guardar(int $cupo, string $opcion, int $horas, int $usuario): void
+    public function guardar(int $cupo, string $opcion, int $horas, int $usuario, ?string $grupo = null): void
     {
         abort_unless(self::disponible(), 503);
-        DB::transaction(function () use ($cupo, $opcion, $horas, $usuario): void {
+        DB::transaction(function () use ($cupo, $opcion, $horas, $usuario, $grupo): void {
             // Una extensión cuenta en la jornada del RUN aunque figure en más de un establecimiento.
             // Usa el mismo orden de bloqueos que Docentes a disposición antes de leer el saldo.
             Establecimiento::query()->orderBy('id')->lockForUpdate()->pluck('id');
@@ -185,7 +236,15 @@ class DotacionVacanteCobertura2027
                 throw ValidationException::withMessages(['opcion' => 'Las horas pendientes cambiaron. Revise la cobertura actual de la vacante.']);
             }
 
-            $seleccion = $this->opciones($vacante, $saldo, false)->flatten(1)->firstWhere('opcion', $opcion);
+            // Los formularios previos enviaban únicamente el identificador de la opción.
+            $grupos = $grupo !== null ? [$grupo] : ($opcion === 'nueva' ? ['nueva'] : ['extension', 'destinacion', 'baja']);
+            $seleccion = null;
+            foreach ($grupos as $alternativa) {
+                $seleccion = $this->opciones($vacante, $saldo, $alternativa, false)->firstWhere('opcion', $opcion);
+                if ($seleccion) {
+                    break;
+                }
+            }
             if (! $seleccion) {
                 throw ValidationException::withMessages(['opcion' => 'La opción ya no está disponible. Revise el saldo, el bloque y la jornada del docente.']);
             }
