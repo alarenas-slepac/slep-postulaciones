@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.07.746',
+    'current_version' => '2026.12.07.747',
     'entries' => [
+        [
+            'version' => '2026.12.07.747',
+            'title' => 'Cobertura de vacantes docentes 2027',
+            'summary' => 'Permite registrar extensiones horarias, destinar docentes con horas justificadas u optar por una nueva contratación según el bloque y la disponibilidad del cupo.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
+            'published_at' => '2026-12-07',
+        ],
         [
             'version' => '2026.12.07.746',
             'title' => 'Acceso completo de supervisión de Planificación a Dotación docente',

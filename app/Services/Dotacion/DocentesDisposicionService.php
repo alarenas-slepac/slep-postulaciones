@@ -95,20 +95,22 @@ class DocentesDisposicionService
     {
         $ocupacion = DotacionDocenteDistribucion::where('anio', $anio)->whereNull('anulada_at')
             ->when($corregirId, fn ($q) => $q->whereKeyNot($corregirId))->get()->groupBy('destino_id');
-        return DotacionLecturaCache::ejecutar(fn () => self::establecimientos($anio)->whereKeyNot($origen)->get()->map(function ($ee) use ($anio, $bloque, $cache, $ocupacion): array {
+        $establecimientos = self::establecimientos($anio)->whereKeyNot($origen)->get();
+        $cerradas = DotacionVacanteCobertura2027::clavesCerradas($anio, $establecimientos->pluck('id'));
+        return DotacionLecturaCache::ejecutar(fn () => $establecimientos->map(function ($ee) use ($anio, $bloque, $cache, $ocupacion, $cerradas): array {
             $calcular = fn () => $this->datos->referenciasDestino($ee, $anio);
             $referencias = $cache ? app(DisposicionLecturaCache::class)->recordar('destino:cupos:'.$ee->id.':'.$anio, $calcular) : $calcular();
             $necesidad = $referencias[$bloque];
             return ['id' => $ee->id, 'rbd' => $ee->rbd, 'nombre' => $ee->nombre_establecimiento, 'bloques' => $referencias,
-                'cupos_destino' => DotacionDisposicionCupos::opciones($referencias, $ocupacion->get($ee->id, collect()))->all()] + $necesidad;
+                'cupos_destino' => DotacionDisposicionCupos::opciones($referencias, $ocupacion->get($ee->id, collect()), $cerradas->get($ee->id, []))->all()] + $necesidad;
         }))->sort(function ($a, $b): int {
             return ($b['horas'] ?? -1) <=> ($a['horas'] ?? -1) ?: strnatcasecmp($a['nombre'], $b['nombre']);
         })->values();
     }
 
-    public function guardar(array $datos, int $userId, ?int $corregirId = null): DotacionDocenteDistribucion
+    public function guardar(array $datos, int $userId, ?int $corregirId = null, ?int $vacanteCobertura = null): DotacionDocenteDistribucion
     {
-        return DB::transaction(function () use ($datos, $userId, $corregirId): DotacionDocenteDistribucion {
+        return DB::transaction(function () use ($datos, $userId, $corregirId, $vacanteCobertura): DotacionDocenteDistribucion {
             // Orden común para dos establecimientos; evita ciclos entre redistribuciones cruzadas.
             $bloqueados = self::establecimientos()->whereIn('id', [$datos['origen_id'], $datos['destino_id']])->orderBy('id')->lockForUpdate()->get()->keyBy('id');
             $ee = $bloqueados->get((int) $datos['origen_id']);
@@ -140,11 +142,14 @@ class DocentesDisposicionService
             if (! $fuente || $horas <= 0 || $horas > $saldo) {
                 throw ValidationException::withMessages(['horas' => 'Las horas superan el saldo actual del docente: '.DotacionEstablecimientoCalculator::formatHoras(max(0, $saldo) / 100).' h. Revise o anule las distribuciones anteriores.']);
             }
+            if ($vacanteCobertura && ($fuente['estado_justificacion'] ?? null) !== 'Vigente') {
+                throw ValidationException::withMessages(['opcion' => 'La justificación de origen ya no está vigente.']);
+            }
             $destino = self::establecimientos()->whereKey($datos['destino_id'])->first();
             if (! $destino || $destino->id === $ee->id || ! DotacionRevisionService::finalizado((int) $destino->id, $clave['anio'])) {
                 throw ValidationException::withMessages(['destino_id' => 'Seleccione un establecimiento de destino distinto del origen y participante de dotación.']);
             }
-            $cupo = $this->cupoAlGuardar($destino, $clave['anio'], $datos, $anterior);
+            $cupo = $this->cupoAlGuardar($destino, $clave['anio'], $datos, $anterior, $vacanteCobertura);
             if ($cupo) { $fuente['destino_cupo'] = $cupo; }
             // Se permite superar la necesidad del cupo; el límite sigue siendo el origen.
             if ($anterior) {
@@ -159,7 +164,7 @@ class DocentesDisposicionService
         }, 3);
     }
 
-    private function cupoAlGuardar(Establecimiento $destino, int $anio, array $datos, ?DotacionDocenteDistribucion $anterior): ?array
+    private function cupoAlGuardar(Establecimiento $destino, int $anio, array $datos, ?DotacionDocenteDistribucion $anterior, ?int $vacanteCobertura): ?array
     {
         $clave = $datos['destino_cupo'] ?? null;
         $previo = $anterior?->antecedente['destino_cupo'] ?? null;
@@ -168,7 +173,24 @@ class DocentesDisposicionService
         if (! $clave && $mismoDestino && ! $previo) { return null; }
         $ocupacion = DotacionDocenteDistribucion::where('anio', $anio)->where('destino_id', $destino->id)->whereNull('anulada_at')
             ->when($anterior, fn ($q) => $q->whereKeyNot($anterior->id))->lockForUpdate()->get();
-        $cupos = DotacionDisposicionCupos::opciones($this->datos->referenciasDestino($destino, $anio), $ocupacion);
+        $cerradas = DotacionVacanteCobertura2027::clavesCerradas($anio, collect([$destino->id]))->get($destino->id, []);
+        if (isset($cerradas[$clave ?? ''])) {
+            throw ValidationException::withMessages(['destino_cupo' => 'La vacante ya tiene una cobertura registrada.']);
+        }
+
+        if ($vacanteCobertura) {
+            $vacante = DotacionVacanteCobertura2027::consulta()->where('id', $vacanteCobertura)
+                ->where('anio', $anio)->where('establecimiento_id', $destino->id)->where('bloque', $datos['bloque'])->first();
+            abort_unless($vacante, 404);
+            $referencias = [$vacante->bloque => ['detalles' => [[
+                'persona' => DotacionDisposicionCupos::identidadVacante($vacante), 'tipo' => 'cupos',
+                'nombre' => 'Docente por contratar #'.$vacante->id, 'titulo' => $vacante->titulo ?? 'Sin título informado',
+                'horas' => (float) $vacante->horas,
+            ]]]];
+        } else {
+            $referencias = $this->datos->referenciasDestino($destino, $anio);
+        }
+        $cupos = DotacionDisposicionCupos::opciones($referencias, $ocupacion);
         $cupo = $cupos->firstWhere('clave', $clave);
         if (! $cupo && $mismoDestino && $previo && $previo['clave'] === $clave) {
             // Permite regularizar una vinculación histórica si cambió la fuente del cupo.
@@ -176,6 +198,9 @@ class DocentesDisposicionService
         }
         if (! $clave || ! $cupo || $cupo['disponibles'] <= 0) {
             throw ValidationException::withMessages(['destino_cupo' => 'Seleccione un cupo disponible del destino. Sus horas pueden haber sido destinadas por otro usuario; actualice la selección.']);
+        }
+        if ($vacanteCobertura && (float) $datos['horas'] > $cupo['disponibles']) {
+            throw ValidationException::withMessages(['opcion' => 'Las horas pendientes de la vacante cambiaron.']);
         }
 
         return array_diff_key($cupo, array_flip(['destinaciones', 'label', 'estado']));

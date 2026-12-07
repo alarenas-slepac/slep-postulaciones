@@ -129,6 +129,7 @@ class NoRenovacionService
             }
             $cupos = DB::table('dotacion_contrata_habilitaciones')->where('no_renovacion_id', $registro->id)
                 ->where('establecimiento_id', $establecimiento->id)->where('anio', $anio)->lockForUpdate()->get();
+            $cupos->each(DotacionVacanteCobertura2027::verificarCupoLibre(...));
             $ruts = $cupos->map(fn ($row) => DotacionEstablecimientoCalculator::normalizeRut(
                 ContratacionHabilitacionService::rutVirtual((int) $row->id)
             ));

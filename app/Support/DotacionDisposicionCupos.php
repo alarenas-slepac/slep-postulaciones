@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Services\Dotacion\ContratacionHabilitacionService;
 use Illuminate\Support\Collection;
 
 /** Cupos por persona y bloque; la ocupación se lee siempre del registro vigente. */
@@ -12,7 +13,17 @@ class DotacionDisposicionCupos
         return hash('sha256', implode('|', [$bloque, $tipo, $persona]));
     }
 
-    public static function opciones(array $referencias, Collection $distribuciones): Collection
+    public static function identidadVacante(object $vacante): string
+    {
+        return DotacionEstablecimientoCalculator::normalizeRut(ContratacionHabilitacionService::rutVirtual((int) $vacante->id));
+    }
+
+    public static function claveVacante(object $vacante): string
+    {
+        return self::clave($vacante->bloque, 'cupos', self::identidadVacante($vacante));
+    }
+
+    public static function opciones(array $referencias, Collection $distribuciones, array $clavesCerradas = []): Collection
     {
         $cupos = collect();
         foreach ($referencias as $bloque => $referencia) {
@@ -21,6 +32,7 @@ class DotacionDisposicionCupos
                 if ($persona === '' || (float) ($detalle['horas'] ?? 0) <= 0) { continue; }
                 $tipo = (string) $detalle['tipo'];
                 $clave = self::clave($bloque, $tipo, $persona);
+                if (isset($clavesCerradas[$clave])) { continue; }
                 $cupo = $cupos->get($clave, [
                     'clave' => $clave, 'bloque' => $bloque, 'tipo' => $tipo, 'persona' => $persona,
                     'nombre' => $detalle['nombre'] ?? (($tipo === 'cupos' ? 'Cupo ' : 'Contrata ').$persona),
