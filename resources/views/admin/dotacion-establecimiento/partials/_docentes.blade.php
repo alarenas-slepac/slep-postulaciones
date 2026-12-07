@@ -205,6 +205,7 @@
                 @forelse ($docentes as $docente)
                     @php
                         $esCupo = isset($docente['cupo_contrata_id']);
+                        $comparacion = $comparacionDocentes2027[$docente['rut_normalizado'] ?? ''] ?? null;
                         $collapseId = 'docente-detalle-'.$loop->iteration;
                         $redondeoParvularia = (float) ($docente['redondeo_parvularia'] ?? 0);
                         $redondeoTitular = min($redondeoParvularia, (float) ($docente['horas_titulares_disponibles'] ?? 0));
@@ -252,6 +253,7 @@
                         if ($diferencia < -0.01) $estadosRevision[] = 'sobrecarga';
                         if ($diferencia !== null && abs($diferencia) <= 0.01) $estadosRevision[] = 'cuadra';
                         if ($reservadasDocente > 0.01) $estadosRevision[] = 'reserva';
+                        if (!empty($comparacion['filtro'])) $estadosRevision[] = $comparacion['filtro'];
                         $revisionKey = sha1((string) $docente['rut']);
                     @endphp
                     <tr data-revision-row="{{ $revisionKey }}" data-revision-search="{{ $docente['nombre'] }} {{ $docente['rut'] }} {{ $docente['titulo'] }} {{ $docente['funcion'] }}" data-revision-block="{{ implode(' ', $bloquesRevision) }}" data-revision-state="{{ implode(' ', $estadosRevision) }}" data-revision-error="{{ $detalleAbierto ? '1' : '0' }}">
@@ -286,6 +288,9 @@
                         <td class="text-end" data-label="Saldo contrato">@if ($diferencia === null)—@elseif ($diferencia < -0.01)<span class="text-danger fw-semibold">-{{ $fmt(abs($diferencia)) }}</span>@elseif ($diferencia > 0.01)<span class="text-warning fw-semibold">{{ $fmt($diferencia) }}</span>@else<span class="text-success fw-semibold">0</span>@endif</td>
                         <td data-label="Estado">
                             <span class="badge rounded-pill {{ $estado['class'] ?? 'text-bg-secondary' }}">{{ $estado['label'] ?? 'Sin estado' }}</span>
+                            @if ($comparacion)
+                                <div class="small fw-semibold mt-1">{{ $comparacion['estado'] }}</div>
+                            @endif
                             @if ($exclusionDocente)
                                 @if (($exclusionDocente['motivo'] ?? '') === 'proceso_bir')
                                     <div class="small text-primary mt-1">Proceso BIR · contrato completo considerado este año</div>
@@ -311,6 +316,9 @@
                                         <a class="btn btn-sm btn-outline-secondary rounded-pill" data-dotacion-contexto-salida href="{{ route('admin.dotacion-establecimiento.show', [$establecimiento, 'anio' => $anio, 'tab' => 'sobredotacion', 'revision_sobredotacion_q' => $docente['rut'], 'revision_sobredotacion_state' => 'saldo']) }}">Revisar y justificar saldo</a>
                                     @endif
                                 </div>
+                                @endif
+                                @if ($comparacion)
+                                    @include('admin.dotacion-establecimiento.partials._comparacion_docente_2027')
                                 @endif
                                 <div class="row g-3">
                                     <div class="col-lg-4">

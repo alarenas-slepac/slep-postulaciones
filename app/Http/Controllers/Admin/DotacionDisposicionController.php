@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\DotacionDocenteDistribucion;
 use App\Models\DotacionSobredotacionJustificacion;
 use App\Services\Dotacion\DocentesDisposicionService;
+use App\Services\Dotacion\DotacionMatriculaRevision2027;
 use App\Support\DotacionDisposicionDatos;
 use App\Support\DotacionDisposicionCupos;
 use Illuminate\Http\Request;
@@ -40,11 +41,29 @@ class DotacionDisposicionController extends Controller
             'titulo' => ['nullable', 'string', 'max:255'],
             'nivel' => ['nullable', Rule::in([...array_keys(DotacionSobredotacionJustificacion::NIVELES_ENSENANZA), 'sin_informar'])],
             'area' => ['nullable', 'string', 'max:30', 'regex:/^(?:[1-9][0-9]*|sin_informar)$/'],
+            'comuna' => ['nullable', 'string', 'max:100'],
+            'matricula' => ['nullable', Rule::in([...array_keys(DotacionMatriculaRevision2027::ETIQUETAS), 'destinacion', 'sin_informar'])],
             'page' => ['sometimes', 'integer', 'min:1'],
         ]);
         $anio = (int) ($filtros['anio'] ?? now()->year);
         $bloque = $filtros['bloque'] ?? 'plan_estudio';
         $fuentes = $this->servicio->listado($anio, true);
+        $establecimientos = DocentesDisposicionService::establecimientos($anio)->orderBy('nombre_establecimiento')
+            ->get(['id', 'rbd', 'nombre_establecimiento', 'comuna'])->keyBy('id');
+        if ($anio === 2027) {
+            $matriculas = app(DotacionMatriculaRevision2027::class)->porRbd();
+            $fuentes = $fuentes->map(function (array $fila) use ($matriculas, $establecimientos): array {
+                $matricula = $matriculas->get((int) $fila['rbd']);
+
+                return $fila + [
+                    'comuna' => $matricula?->comuna ?? $establecimientos->get($fila['origen_id'])?->comuna,
+                    'equipo' => $matricula?->equipo,
+                    'matricula' => $matricula?->matricula ?? 'sin_informar',
+                ];
+            });
+        } else {
+            unset($filtros['comuna'], $filtros['matricula']);
+        }
         $titulos = $fuentes->pluck('titulo')->filter()->unique()->sort(SORT_NATURAL | SORT_FLAG_CASE)->values();
         $areas = $fuentes->flatMap(fn ($f) => $f['areas_ensenanza'] ?? [])->filter(fn ($a) => ! empty($a['id']) && ! empty($a['nombre']))
             ->unique('id')->sortBy('nombre')->values();
@@ -54,6 +73,12 @@ class DotacionDisposicionController extends Controller
             return (! $q || str_contains(mb_strtolower(implode(' ', [$f['nombre'], $f['rut'], $f['titulo'], $f['rbd'], $f['establecimiento']])), $q)
                 || ($rutBuscado !== '' && str_contains($f['rut'], $rutBuscado)))
                 && (empty($filtros['origen_id']) || $f['origen_id'] === (int) $filtros['origen_id'])
+                && (empty($filtros['comuna']) || ($f['comuna'] ?? null) === $filtros['comuna'])
+                && match ($filtros['matricula'] ?? null) {
+                    null, '' => true,
+                    'destinacion' => in_array($f['matricula'] ?? null, ['sube', 'mantiene'], true),
+                    default => ($f['matricula'] ?? null) === $filtros['matricula'],
+                }
                 && (empty($filtros['tipo']) || (in_array($filtros['tipo'], ['titular', 'contrata'], true)
                     ? $f['tipo_horas'] === $filtros['tipo'] : $f['tipo'] === self::TIPOS[$filtros['tipo']]))
                 && (empty($filtros['titulo']) || Str::lower(Str::ascii(trim((string) ($f['titulo'] ?? '')))) === Str::lower(Str::ascii(trim($filtros['titulo']))))
@@ -72,7 +97,9 @@ class DotacionDisposicionController extends Controller
             'bloques' => DotacionDisposicionDatos::BLOQUES, 'estados' => self::ESTADOS,
             'tipos' => self::TIPOS, 'titulos' => $titulos, 'areas' => $areas,
             'niveles' => DotacionSobredotacionJustificacion::NIVELES_ENSENANZA,
-            'establecimientos' => DocentesDisposicionService::establecimientos($anio)->orderBy('nombre_establecimiento')->get(['id', 'rbd', 'nombre_establecimiento']),
+            'establecimientos' => $establecimientos,
+            'comunas2027' => $fuentes->pluck('comuna')->filter()->unique()->sort(SORT_NATURAL | SORT_FLAG_CASE)->values(),
+            'estadosMatricula2027' => DotacionMatriculaRevision2027::ETIQUETAS + ['sin_informar' => 'Sin clasificación'],
             'resumen' => ['horas' => $filas->sum('horas'), 'distribuidas' => $filas->sum('distribuidas'), 'saldo' => $filas->sum('saldo')],
         ]);
     }
