@@ -9,6 +9,13 @@ use Illuminate\Support\Str;
 
 class DescuentoCgr extends Model
 {
+    public const ETAPAS = [
+        'ingresado' => 'Ingresados',
+        'descuentos_realizados' => 'En registro de Finanzas',
+        'en_auditoria' => 'En gestión de Auditoría',
+        'cerrado' => 'Finalizados',
+    ];
+
     protected $table = 'descuentos_cgr';
 
     protected $fillable = [

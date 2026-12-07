@@ -24,12 +24,7 @@
         @endif
 
         @php
-            $pestanas = [
-                'ingresado' => 'Registros CGR: Ingresados',
-                'descuentos_realizados' => 'Registros CGR: En registro de Finanzas',
-                'en_auditoria' => 'Registros CGR: En gestión de Auditoría',
-                'cerrado' => 'Registros CGR: Finalizados',
-            ];
+            $pestanas = array_map(fn ($etapa) => 'Registros CGR: '.$etapa, \App\Models\DescuentoCgr::ETAPAS);
         @endphp
         <nav class="nav nav-pills cgr-tabs flex-wrap gap-2 mb-4" aria-label="Etapas de Descuentos CGR">
             @foreach ($pestanas as $clave => $etiqueta)
@@ -143,7 +138,18 @@
         </div>
 
         <div class="card">
-            <div class="card-header d-flex justify-content-between align-items-center gap-2 flex-wrap"><span><i class="bi bi-list-ul me-2 text-primary" aria-hidden="true"></i>{{ $pestanas[$estado] }}</span><span class="small text-muted">{{ $descuentos->total() }} registro(s)</span></div>
+            <div class="card-header d-flex justify-content-between align-items-center gap-2 flex-wrap">
+                <span><i class="bi bi-list-ul me-2 text-primary" aria-hidden="true"></i>{{ $pestanas[$estado] }}</span>
+                <div class="d-flex align-items-center gap-3 flex-wrap">
+                    <span class="small text-muted">{{ $descuentos->total() }} registro(s)</span>
+                    @if ($puedeRegistrar)
+                        <a href="{{ route('descuentos-cgr.index', ['estado' => $estado, 'exportar_etapa' => 1]) }}" class="btn btn-outline-success btn-sm" aria-describedby="cgr-exportar-etapa-ayuda">
+                            <i class="bi bi-file-earmark-excel me-1" aria-hidden="true"></i>Exportar toda la pestaña
+                        </a>
+                        <span id="cgr-exportar-etapa-ayuda" class="visually-hidden">Incluye todos los registros de la etapa, aunque haya filtros activos.</span>
+                    @endif
+                </div>
+            </div>
             <div class="table-responsive">
                 <table class="table table-hover align-middle mb-0">
                     <thead class="table-light">
