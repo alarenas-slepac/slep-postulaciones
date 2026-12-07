@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.07.744',
+    'current_version' => '2026.12.07.745',
     'entries' => [
+        [
+            'version' => '2026.12.07.745',
+            'title' => 'Acciones y funciones asignadas en vacantes 2027',
+            'summary' => 'La edición de enseñanza se ubica al final de la nómina. Las vacantes sin asignaturas muestran sus funciones docentes asignadas como referencia.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
+            'published_at' => '2026-12-07',
+        ],
         [
             'version' => '2026.12.07.744',
             'title' => 'Nivel y área de enseñanza en vacantes docentes 2027',

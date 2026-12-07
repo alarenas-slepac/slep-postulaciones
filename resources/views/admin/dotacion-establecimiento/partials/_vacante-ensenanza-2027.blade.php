@@ -50,7 +50,7 @@
                     @else
                         <div>Puedes seleccionar varias áreas del catálogo docente.</div>
                     @endif
-                    {{ $perfil['asignaturas'] ? 'Asignaturas: '.implode(', ', $perfil['asignaturas']) : 'Sin asignaturas registradas.' }}
+                    @include('admin.dotacion-establecimiento.partials._vacante-referencias-2027')
                 </div>
                 @if ($errorAreas)<div class="invalid-feedback d-block" id="vacante-areas-error">{{ $errorAreas }}</div>@endif
             </div>

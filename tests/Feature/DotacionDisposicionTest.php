@@ -302,6 +302,7 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         foreach ($titulos as $bloque => $titulo) {
             $respuesta = $this->get($this->url('revision-2027', ['vista' => 'vacantes', 'bloque' => $bloque]));
             $respuesta->assertOk()->assertSee('1 cupo(s)')->assertSee('DOCENTE')->assertSee($titulo)
+                ->assertSee('Sin asignaturas ni funciones asignadas')->assertDontSee('Editar enseñanza')
                 ->assertDontSee('Función de origen')->assertDontSee('Cupo anterior');
         }
     }
@@ -373,6 +374,54 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         $this->patch($guardar, [])->assertSessionHasNoErrors()->assertRedirect();
         $this->get($lista)->assertOk()->assertSee('Sin nivel asignado')->assertSee('Sin área asignada')->assertSee('Lenguaje sintético');
         $this->assertSame(['niveles' => [], 'areas' => []], json_decode($cupos->where('id', $id)->value('ensenanza_revision'), true));
+    }
+
+    public function test_vacante_muestra_funciones_asignadas_cuando_no_hay_asignaturas(): void
+    {
+        $this->prepararTablasCalculo();
+        (require database_path('migrations/2026_12_07_140000_add_ensenanza_revision_to_dotacion_contrata_habilitaciones.php'))->up();
+        $cupo = DB::table('dotacion_contrata_habilitaciones')->insertGetId(['establecimiento_id' => $this->origen->id,
+            'anio' => 2027, 'bloque' => 'plan_estudio', 'horas' => 44]);
+        $curso = DB::table('establecimiento_cursos')->insertGetId(['establecimiento_id' => $this->origen->id, 'anio' => 2027,
+            'curso_id' => DB::table('cursos')->where('codigo', '1B')->value('id'), 'nombre_seccion' => '1° Básico A', 'regimen_jec' => 'jec']);
+        $asignacion = ['establecimiento_id' => $this->origen->id, 'anio' => 2027, 'docente_rut' => 'VACANTE-'.$cupo,
+            'docente_rut_normalizado' => 'VACANTE_'.$cupo, 'estado' => 'activa', 'horas_contrato' => 4];
+        foreach ([
+            ['tipo_asignacion' => 'plan_normativo', 'asignatura_nombre' => 'Plan de convivencia sintético'],
+            ['tipo_asignacion' => 'funcion_directiva', 'asignatura_nombre' => 'Inspectoría sintética'],
+            ['tipo_asignacion' => 'funcion_tecnico_pedagogica', 'asignatura_nombre' => 'Coordinación PIE sintética'],
+            ['tipo_asignacion' => 'otra_funcion', 'asignatura_nombre' => 'Biblioteca sintética'],
+            ['tipo_asignacion' => 'funcion_tecnico_pedagogica', 'asignatura_nombre' => 'Taller comunitario sintético', 'dotacion_funcion_id' => 12],
+            ['tipo_asignacion' => 'funcion_directiva', 'asignatura_nombre' => 'INSPECTORÍA SINTÉTICA'],
+            ['tipo_asignacion' => 'pie_colaborativo', 'asignatura_nombre' => 'Trabajo colaborativo PIE', 'establecimiento_curso_id' => $curso],
+            ['tipo_asignacion' => 'reserva_no_normativa', 'asignatura_nombre' => 'Horas reservadas sintéticas'],
+            ['tipo_asignacion' => 'otra_funcion', 'asignatura_nombre' => 'Función anulada sintética', 'estado' => 'anulada'],
+            ['tipo_asignacion' => 'otra_funcion', 'asignatura_nombre' => 'Función de otro año sintética', 'anio' => 2026],
+            ['tipo_asignacion' => 'otra_funcion', 'asignatura_nombre' => 'Función de otro RBD sintética', 'establecimiento_id' => $this->destino->id],
+        ] as $campos) {
+            DotacionDocenteAsignacion::create(array_replace($asignacion, $campos));
+        }
+
+        $lista = ['vista' => 'vacantes'];
+        $respuesta = $this->get($this->url('revision-2027', $lista))->assertOk();
+        $respuesta->assertSeeInOrder(['data-label="Horas por contratar"', 'data-label="Acción"', 'Editar enseñanza'], false)
+            ->assertSee('Funciones asignadas')->assertDontSee('Horas reservadas sintéticas')->assertDontSee('Trabajo colaborativo PIE');
+        $perfil = $respuesta->viewData('perfiles')[$cupo];
+        $this->assertSame([], $perfil['asignaturas']);
+        $this->assertSame([
+            'Plan normativo · Plan de convivencia sintético',
+            'Función directiva · Inspectoría sintética',
+            'Función técnico-pedagógica · Coordinación PIE sintética',
+            'Función no normativa · Biblioteca sintética',
+            'Función no normativa · Taller comunitario sintético',
+        ], $perfil['funciones']);
+
+        $editar = $this->url('revision-2027', $lista + ['editar' => $cupo]);
+        $formulario = $this->get($editar)->assertOk()->assertSee('Editar enseñanza del cupo');
+        $this->assertSame(2, substr_count($formulario->getContent(), 'Función no normativa · Biblioteca sintética'));
+
+        DotacionDocenteAsignacion::create($asignacion + ['tipo_asignacion' => 'plan_estudio', 'asignatura_nombre' => 'Matemática sintética']);
+        $this->get($editar)->assertOk()->assertSee('Asignaturas: Matemática sintética')->assertDontSee('Biblioteca sintética');
     }
 
     public function test_edicion_de_ensenanza_exige_migracion_y_un_cupo_de_2027_visible(): void
