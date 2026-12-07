@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Remuneraciones;
 
+use App\Exports\DescuentosCgrEtapaExport;
 use App\Exports\DescuentosCgrMensualExport;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Remuneraciones\GuardarDescuentoCgrRequest;
@@ -19,6 +20,7 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -33,6 +35,16 @@ class DescuentoCgrController extends Controller
 
     public function index(Request $request): View|StreamedResponse
     {
+        if ($request->boolean('exportar_etapa')) {
+            abort_unless($request->user()->hasAnyRole(['admin', 'funcionario_slep']), 403);
+
+            $data = $request->validate([
+                'estado' => ['required', 'string', Rule::in(array_keys(DescuentoCgr::ETAPAS))],
+            ]);
+
+            return app(DescuentosCgrEtapaExport::class)->download($data['estado']);
+        }
+
         if ($request->boolean('exportar')) {
             abort_unless($request->user()->hasAnyRole(['admin', 'funcionario_slep']), 403);
             $data = $request->validate([
@@ -46,8 +58,8 @@ class DescuentoCgrController extends Controller
             return app(DescuentosCgrMensualExport::class)->download($periodo, $request->user());
         }
 
-        $estado = (string) $request->get('estado', 'ingresado');
-        if (! in_array($estado, ['ingresado', 'descuentos_realizados', 'en_auditoria', 'cerrado'], true)) {
+        $estado = $request->query('estado', 'ingresado');
+        if (! is_string($estado) || ! isset(DescuentoCgr::ETAPAS[$estado])) {
             $estado = 'ingresado';
         }
 

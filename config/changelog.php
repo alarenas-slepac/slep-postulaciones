@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.04.739',
+    'current_version' => '2026.12.07.740',
     'entries' => [
+        [
+            'version' => '2026.12.07.740',
+            'title' => 'Exportación completa por etapa en Descuentos CGR',
+            'summary' => 'Descarga en Excel todos los registros de la pestaña seleccionada y sus cuotas con el cálculo vigente, incluso si el listado tiene filtros activos.',
+            'roles' => ['admin', 'funcionario_slep'],
+            'published_at' => '2026-12-07',
+        ],
         [
             'version' => '2026.12.04.739',
             'title' => 'Documentos importados en Carpetas funcionarias',

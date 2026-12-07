@@ -30,6 +30,8 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
+use PhpOffice\PhpSpreadsheet\Reader\Xlsx;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Tests\Support\IsolatedSecurityTestCase;
 
@@ -598,6 +600,94 @@ class DescuentosCgrModuleTest extends IsolatedSecurityTestCase
         $respuesta = app(DescuentoCgrController::class)->index($solicitud);
         $this->assertInstanceOf(StreamedResponse::class, $respuesta);
         $this->assertStringContainsString('descuentos_cgr_2026_03_', (string) $respuesta->headers->get('content-disposition'));
+    }
+
+    public function test_exportacion_de_etapa_incluye_todos_los_registros_y_el_calculo_vigente_de_cada_cuota(): void
+    {
+        $this->withoutMiddleware([EnsureModuleAccess::class, CoordinarEscrituraPadron::class]);
+        $this->withoutVite();
+        $this->actingAs($this->testUser(1, 5));
+        UtmValor::create(['anio' => 2026, 'mes' => 2, 'valor' => 69611]);
+        UtmValor::create(['anio' => 2026, 'mes' => 3, 'valor' => 69889]);
+
+        $principal = $this->crearDescuento([
+            'nombre' => 'Registro visible al filtrar',
+            'numero_resolucion' => '=RESOLUCION-PRUEBA',
+            'deuda_equivalente_utm' => 6.168,
+            'numero_cuotas' => 3,
+        ]);
+        for ($i = 1; $i <= 20; $i++) {
+            $this->crearDescuento([
+                'numero_resolucion' => 'INGRESADO-PRUEBA-'.$i,
+                'fecha_primer_descuento' => '2026-04-01',
+            ]);
+        }
+        $this->crearDescuento(['numero_resolucion' => 'AUDITORIA-PRUEBA', 'estado' => 'en_auditoria']);
+
+        $exportar = ['estado' => 'ingresado', 'exportar_etapa' => 1];
+        $this->get(route('descuentos-cgr.index', ['estado' => 'ingresado', 'buscar' => $principal->nombre]))
+            ->assertOk()->assertSee('Exportar toda la pestaña')->assertSee(route('descuentos-cgr.index', $exportar));
+
+        $respuesta = $this->get(route('descuentos-cgr.index', $exportar + ['page' => 2, 'buscar' => 'Sin coincidencias']));
+        $respuesta->assertOk()->assertStreamed();
+        $this->assertStringContainsString('descuentos_cgr_ingresados_', $respuesta->headers->get('content-disposition'));
+        $this->assertStringContainsString('no-store', $respuesta->headers->get('cache-control'));
+        $libro = $this->leerExcelEtapa($respuesta->streamedContent());
+        try {
+            $this->assertSame(['Registros', 'Cuotas'], $libro->getSheetNames());
+            $registros = $libro->getSheet(0);
+            $cuotas = $libro->getSheet(1);
+            $this->assertSame(22, $registros->getHighestRow());
+            $this->assertSame(24, $cuotas->getHighestRow());
+            $this->assertSame($principal->id, $registros->getCell('A2')->getValue());
+            $this->assertSame('12.345.678-5', (string) $registros->getCell('C2')->getValue());
+            $this->assertSame('=RESOLUCION-PRUEBA', (string) $registros->getCell('H2')->getValue());
+            $this->assertFalse($registros->getCell('H2')->isFormula());
+            $this->assertSame('INGRESADO-PRUEBA-20', (string) $registros->getCell('H22')->getValue());
+            $this->assertSame(1, $registros->getCell('V2')->getValue());
+            $this->assertNull($registros->getCell('T22')->getValue());
+            $this->assertSame($principal->id, $cuotas->getCell('A3')->getValue());
+            $this->assertSame('2026-03', (string) $cuotas->getCell('E3')->getValue());
+            $this->assertSame(69889, $cuotas->getCell('F3')->getValue());
+            $this->assertEqualsWithDelta(2873.83568, $cuotas->getCell('L3')->getValue(), 0.000001);
+            $this->assertEqualsWithDelta(146565.61968, $cuotas->getCell('M3')->getValue(), 0.000001);
+            $this->assertNull($cuotas->getCell('L4')->getValue());
+            $this->assertSame('UTM pendiente', (string) $cuotas->getCell('N4')->getValue());
+        } finally {
+            $libro->disconnectWorksheets();
+        }
+    }
+
+    public function test_exportacion_separa_las_cuatro_etapas_y_aplica_los_permisos_del_exportador_mensual(): void
+    {
+        $this->withoutMiddleware([EnsureModuleAccess::class, CoordinarEscrituraPadron::class]);
+        $this->withoutVite();
+        $this->actingAs($this->testUser(1, 3));
+        $listado = route('descuentos-cgr.index');
+        foreach (array_keys(DescuentoCgr::ETAPAS) as $estado) {
+            $this->crearDescuento(['numero_resolucion' => 'PRUEBA-'.$estado, 'estado' => $estado]);
+        }
+
+        foreach (DescuentoCgr::ETAPAS as $estado => $etapa) {
+            $ruta = route('descuentos-cgr.index', ['estado' => $estado, 'exportar_etapa' => 1]);
+            $respuesta = $this->get($ruta)->assertOk()->assertStreamed();
+            $libro = $this->leerExcelEtapa($respuesta->streamedContent());
+            try {
+                $this->assertSame(2, $libro->getSheet(0)->getHighestRow());
+                $this->assertSame($etapa, (string) $libro->getSheet(0)->getCell('B2')->getValue());
+                $this->assertSame('PRUEBA-'.$estado, (string) $libro->getSheet(0)->getCell('H2')->getValue());
+                $this->assertSame('PRUEBA-'.$estado, (string) $libro->getSheet(1)->getCell('C2')->getValue());
+            } finally {
+                $libro->disconnectWorksheets();
+            }
+        }
+
+        $this->getJson($listado.'?exportar_etapa=1&estado=invalido')->assertUnprocessable()->assertJsonValidationErrors('estado');
+        foreach ([4, 6] as $rol) {
+            $this->actingAs($this->testUser($rol, $rol));
+            $this->get($listado)->assertOk()->assertDontSee('Exportar toda la pestaña');
+            $this->get($listado.'?exportar_etapa=1&estado=ingresado')->assertForbidden();
+        }
     }
 
     public function test_resolucion_no_se_puede_duplicar_y_edicion_ignora_el_registro_actual(): void
@@ -1390,6 +1480,18 @@ class DescuentosCgrModuleTest extends IsolatedSecurityTestCase
         $this->post($reenviar)->assertRedirect($detalle)->assertSessionHasNoErrors();
         $this->assertSame('en_auditoria', $descuento->fresh()->estadoActual());
         $this->assertSame($finanzas->id, $descuento->observacionesAuditoria()->sole()->reenviada_por_id);
+    }
+
+    private function leerExcelEtapa(string $contenido): Spreadsheet
+    {
+        $temporal = tempnam(sys_get_temp_dir(), 'cgr_excel_');
+        try {
+            file_put_contents($temporal, $contenido);
+
+            return (new Xlsx)->load($temporal);
+        } finally {
+            unlink($temporal);
+        }
     }
 
     private function crearDescuento(array $atributos = []): DescuentoCgr
