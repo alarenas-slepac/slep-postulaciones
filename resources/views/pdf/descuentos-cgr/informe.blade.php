@@ -92,11 +92,14 @@
 </div>
 
 @if($calculo['utm_faltantes'] !== [])
-    <div class="warning"><strong>Cronograma con valores pendientes:</strong> faltan las UTM de {{ implode(', ', $calculo['utm_faltantes']) }}. Los montos en pesos de esos periodos no fueron estimados.</div>
+    <div class="warning"><strong>Cronograma con valores pendientes:</strong> faltan las UTM de {{ implode(', ', $calculo['utm_faltantes']) }} para completar los importes que dependen de ellas.</div>
 @endif
 
 <div class="section">
     <h2>Cronograma de descuentos</h2>
+    @if ($descuentoCgr->usaInteresNominal())
+        <p>Interés sobre el saldo nominal en pesos y capital reajustado por la UTM de cada cuota.</p>
+    @endif
     <table class="data-table">
         <thead><tr><th>N°</th><th>Mes</th><th>Valor UTM</th><th>Saldo inicial UTM</th><th>Capital UTM</th><th>Saldo final UTM</th><th>Saldo inicial $</th><th>Capital $</th><th>Interés mes $</th><th>Descuento total $</th></tr></thead>
         <tbody>
@@ -115,7 +118,7 @@
                 </tr>
             @endforeach
         </tbody>
-        <tfoot><tr><td colspan="7" class="right">Totales calculados</td><td class="right">{{ $pesos($calculo['totales']['capital_pesos']) }}</td><td class="right">{{ $pesos($calculo['totales']['interes_pesos']) }}</td><td class="right">{{ $pesos($calculo['totales']['descuento_pesos']) }}</td></tr></tfoot>
+        <tfoot><tr><td colspan="7" class="right">Totales de cuotas con UTM</td><td class="right">{{ $pesos($calculo['totales']['capital_pesos']) }}</td><td class="right">{{ $pesos($calculo['totales']['interes_pesos']) }}</td><td class="right">{{ $pesos($calculo['totales']['descuento_pesos']) }}</td></tr></tfoot>
     </table>
 </div>
 

@@ -155,6 +155,7 @@ class DescuentoCgrWorkflowController extends Controller
             $contenido = $certificados->generar($registro, $request->user(), $aceptarResiduo);
             $firmadoAnterior = $registro->certificado_firmado_path;
             $registro->update(['certificado_generado_en' => now(), 'certificado_generado_por_id' => $request->user()->id,
+                'certificado_interes_nominal' => $registro->usaInteresNominal(),
                 'certificado_residuo_utm_aceptado' => $aceptarResiduo ? $saldo : null,
                 'certificado_firmado_path' => null, 'certificado_firmado_nombre' => null, 'certificado_firmado_en' => null, 'certificado_firmado_por_id' => null]);
 
@@ -180,6 +181,7 @@ class DescuentoCgrWorkflowController extends Controller
         if (! $descuentoCgr->certificado_generado_en) {
             throw ValidationException::withMessages(['certificado_pdf' => 'Primero genera el certificado Word desde la plantilla.']);
         }
+        $this->exigirCertificadoConInteresNominal($descuentoCgr);
         $data = $request->validate(['certificado_pdf' => ['required', 'file', 'mimes:pdf', 'max:20480']]);
         $archivo = $data['certificado_pdf'];
         $path = $archivo->storeAs("descuentos-cgr/{$descuentoCgr->id}/certificados", Str::uuid().'.pdf', 'local');
@@ -194,6 +196,7 @@ class DescuentoCgrWorkflowController extends Controller
                 if (! $flujo->completos($registro, ['liquidacion_validada']) || ! $registro->certificado_generado_en) {
                     throw ValidationException::withMessages(['certificado_pdf' => 'Primero completa las liquidaciones y genera el certificado Word.']);
                 }
+                $this->exigirCertificadoConInteresNominal($registro);
                 $anterior = $registro->certificado_firmado_path;
                 $registro->update(['certificado_firmado_path' => $path, 'certificado_firmado_nombre' => $archivo->getClientOriginalName(), 'certificado_firmado_en' => now(), 'certificado_firmado_por_id' => $request->user()->id]);
             });
@@ -224,6 +227,7 @@ class DescuentoCgrWorkflowController extends Controller
             if (! $flujo->completos($registro, ['liquidacion_validada']) || ! $registro->certificado_firmado_path || ! Storage::disk('local')->exists($registro->certificado_firmado_path)) {
                 throw ValidationException::withMessages(['documentos' => 'Se requieren todas las liquidaciones validadas y el certificado PDF firmado.']);
             }
+            $this->exigirCertificadoConInteresNominal($registro);
             $registro->update(['estado' => 'cerrado', 'cerrado_en' => now()]);
         });
 
@@ -266,5 +270,12 @@ class DescuentoCgrWorkflowController extends Controller
     private function autorizar(Request $request, array $roles): void
     {
         abort_unless($request->user()?->hasAnyRole($roles), 403);
+    }
+
+    private function exigirCertificadoConInteresNominal(DescuentoCgr $descuento): void
+    {
+        if (! $descuento->certificado_interes_nominal) {
+            throw ValidationException::withMessages(['certificado_pdf' => 'Genera el certificado Word con el interés recalculado y carga el PDF firmado para continuar.']);
+        }
     }
 }

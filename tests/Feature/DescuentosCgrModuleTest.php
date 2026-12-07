@@ -38,6 +38,7 @@ use Tests\Support\IsolatedSecurityTestCase;
 class DescuentosCgrModuleTest extends IsolatedSecurityTestCase
 {
     private const MIGRACION_OBSERVACIONES = '2026_11_26_120000_create_descuentos_cgr_observaciones_table.php';
+    private const MIGRACION_INTERES = '2026_12_07_120000_add_certificado_interes_nominal_to_descuentos_cgr.php';
 
     protected function setUp(): void
     {
@@ -160,6 +161,7 @@ class DescuentosCgrModuleTest extends IsolatedSecurityTestCase
             $table->unique(['descuento_cgr_id', 'numero_cuota']);
         });
         (require database_path('migrations/'.self::MIGRACION_OBSERVACIONES))->up();
+        (require database_path('migrations/'.self::MIGRACION_INTERES))->up();
     }
 
     protected function tearDown(): void
@@ -175,13 +177,15 @@ class DescuentosCgrModuleTest extends IsolatedSecurityTestCase
         parent::tearDown();
     }
 
-    public function test_cronograma_reproduce_formulas_de_la_planilla_referencia(): void
+    public function test_cronograma_finalizado_historico_conserva_el_calculo_anterior(): void
     {
         foreach ([2 => 69611, 3 => 69889, 4 => 69889, 5 => 70588] as $mes => $valor) {
             UtmValor::create(['anio' => 2026, 'mes' => $mes, 'valor' => $valor]);
         }
 
         $descuento = new DescuentoCgr([
+            'estado' => 'cerrado',
+            'deuda_definitiva_pesos' => 568000,
             'deuda_equivalente_utm' => 8.2240,
             'cuota_utm' => 2.0560,
             'numero_cuotas' => 4,
@@ -199,11 +203,59 @@ class DescuentosCgrModuleTest extends IsolatedSecurityTestCase
         $this->assertEqualsWithDelta(589993.39912, $resultado['totales']['descuento_pesos'], 0.000001);
     }
 
+    public function test_cronograma_aplica_el_saldo_nominal_en_todas_las_etapas_abiertas(): void
+    {
+        foreach ([2018 => [5 => 47396, 6 => 47538], 2019 => [2 => 48305]] as $anio => $valores) {
+            foreach ($valores as $mes => $valor) {
+                UtmValor::create(['anio' => $anio, 'mes' => $mes, 'valor' => $valor]);
+            }
+        }
+
+        $cronograma = app(CronogramaDescuentoCgrService::class);
+        foreach (['ingresado', 'descuentos_realizados', 'en_auditoria'] as $estado) {
+            $registro = $this->crearDescuento([
+                'estado' => $estado,
+                'numero_resolucion' => 'NOMINAL-'.$estado,
+                'deuda_definitiva_pesos' => 1000000,
+                'deuda_equivalente_utm' => 21.1412,
+                'cuota_utm' => 2.1141,
+                'numero_cuotas' => 10,
+                'fecha_primer_descuento' => '2018-05-01',
+            ])->refresh();
+            $calculo = $cronograma->calcular($registro);
+
+            $this->assertSame([10000.0, 9000.0, 8000.0, 7000.0, 6000.0, 5000.0, 4000.0, 3000.0, 2000.0, 1000.0], array_column($calculo['filas'], 'interes_pesos'));
+            $this->assertSame(100200.0, $calculo['filas'][0]['capital_pesos']);
+            $this->assertSame(110200.0, $calculo['filas'][0]['descuento_pesos']);
+            $this->assertSame(109500.0, $calculo['filas'][1]['descuento_pesos']);
+            $this->assertSame(103122.0, $calculo['filas'][9]['descuento_pesos']);
+            $this->assertSame(20000.0, $calculo['totales']['interes_pesos']);
+            $this->assertSame(0.0002, $calculo['saldo_final_utm']);
+            $this->assertSame($registro->getAttributes(), $registro->fresh()->getAttributes());
+        }
+    }
+
+    public function test_cronograma_redondea_el_capital_y_el_interes_al_peso_antes_de_sumarlos(): void
+    {
+        UtmValor::create(['anio' => 2026, 'mes' => 2, 'valor' => 69500]);
+        $descuento = $this->crearDescuento([
+            'deuda_definitiva_pesos' => 1050,
+            'deuda_equivalente_utm' => 0.001,
+            'cuota_utm' => 0.001,
+        ]);
+
+        $fila = app(CronogramaDescuentoCgrService::class)->calcular($descuento)['filas'][0];
+        $this->assertSame(70.0, $fila['capital_pesos']);
+        $this->assertSame(11.0, $fila['interes_pesos']);
+        $this->assertSame(81.0, $fila['descuento_pesos']);
+    }
+
     public function test_cronograma_marca_periodos_sin_utm_sin_inventar_montos_en_pesos(): void
     {
         UtmValor::create(['anio' => 2026, 'mes' => 2, 'valor' => 69611]);
 
         $resultado = app(CronogramaDescuentoCgrService::class)->calcular(new DescuentoCgr([
+            'deuda_definitiva_pesos' => 284000,
             'deuda_equivalente_utm' => 4.112,
             'cuota_utm' => 2.056,
             'numero_cuotas' => 2,
@@ -213,6 +265,8 @@ class DescuentosCgrModuleTest extends IsolatedSecurityTestCase
 
         $this->assertSame(['03-2026'], $resultado['utm_faltantes']);
         $this->assertNull($resultado['filas'][1]['capital_pesos']);
+        $this->assertSame(1420.0, $resultado['filas'][1]['interes_pesos']);
+        $this->assertNull($resultado['filas'][1]['descuento_pesos']);
         $this->assertTrue($resultado['filas'][1]['pendiente_utm']);
     }
 
@@ -551,6 +605,7 @@ class DescuentosCgrModuleTest extends IsolatedSecurityTestCase
             'rut' => '12345678-5',
             'nombre' => 'Persona con descuento vigente',
             'numero_resolucion' => 'EXPORT-2026',
+            'deuda_definitiva_pesos' => 284000,
             'deuda_equivalente_utm' => 4.1120,
             'cuota_utm' => 2.0560,
             'numero_cuotas' => 2,
@@ -577,9 +632,9 @@ class DescuentosCgrModuleTest extends IsolatedSecurityTestCase
         $this->assertEqualsWithDelta(2.056, $fila['saldo_inicial_utm'], 0.000001);
         $this->assertEqualsWithDelta(2.056, $fila['capital_utm'], 0.000001);
         $this->assertEqualsWithDelta(0.0, $fila['saldo_final_utm'], 0.000001);
-        $this->assertEqualsWithDelta(143691.784, $fila['saldo_inicial_pesos'], 0.000001);
-        $this->assertEqualsWithDelta(1436.91784, $fila['interes_pesos'], 0.000001);
-        $this->assertEqualsWithDelta(145128.70184, $fila['descuento_pesos'], 0.000001);
+        $this->assertSame(143692.0, $fila['saldo_inicial_pesos']);
+        $this->assertSame(1420.0, $fila['interes_pesos']);
+        $this->assertSame(145112.0, $fila['descuento_pesos']);
 
         $libro = $exportador->workbook($filas, $periodo);
         $hoja = $libro->getActiveSheet();
@@ -587,7 +642,7 @@ class DescuentosCgrModuleTest extends IsolatedSecurityTestCase
         $this->assertSame('Descuento total', $hoja->getCell('L1')->getValue());
         $this->assertSame('12.345.678-5', $hoja->getCell('A2')->getValue());
         $this->assertSame('EXPORT-2026', $hoja->getCell('C2')->getValue());
-        $this->assertSame(145128.70184, $hoja->getCell('L2')->getValue());
+        $this->assertSame(145112.0, $hoja->getCell('L2')->getValue());
         $libro->disconnectWorksheets();
 
         $solicitud = Request::create('/descuentos-cgr', 'GET', [
@@ -613,6 +668,7 @@ class DescuentosCgrModuleTest extends IsolatedSecurityTestCase
         $principal = $this->crearDescuento([
             'nombre' => 'Registro visible al filtrar',
             'numero_resolucion' => '=RESOLUCION-PRUEBA',
+            'deuda_definitiva_pesos' => 426000,
             'deuda_equivalente_utm' => 6.168,
             'numero_cuotas' => 3,
         ]);
@@ -649,9 +705,10 @@ class DescuentosCgrModuleTest extends IsolatedSecurityTestCase
             $this->assertSame($principal->id, $cuotas->getCell('A3')->getValue());
             $this->assertSame('2026-03', (string) $cuotas->getCell('E3')->getValue());
             $this->assertSame(69889, $cuotas->getCell('F3')->getValue());
-            $this->assertEqualsWithDelta(2873.83568, $cuotas->getCell('L3')->getValue(), 0.000001);
-            $this->assertEqualsWithDelta(146565.61968, $cuotas->getCell('M3')->getValue(), 0.000001);
-            $this->assertNull($cuotas->getCell('L4')->getValue());
+            $this->assertSame(2840, $cuotas->getCell('L3')->getValue());
+            $this->assertSame(146532, $cuotas->getCell('M3')->getValue());
+            $this->assertSame(1420, $cuotas->getCell('L4')->getValue());
+            $this->assertNull($cuotas->getCell('M4')->getValue());
             $this->assertSame('UTM pendiente', (string) $cuotas->getCell('N4')->getValue());
         } finally {
             $libro->disconnectWorksheets();
@@ -1215,6 +1272,57 @@ class DescuentosCgrModuleTest extends IsolatedSecurityTestCase
         }
     }
 
+    public function test_auditoria_actualiza_el_certificado_antes_de_cerrar_y_conserva_el_calculo_al_finalizar(): void
+    {
+        $this->withoutMiddleware([EnsureModuleAccess::class, CoordinarEscrituraPadron::class]);
+        $this->withoutVite();
+        $this->actingAs($this->testUser(1, 4));
+        UtmValor::create(['anio' => 2026, 'mes' => 2, 'valor' => 69611]);
+
+        $anterior = 'descuentos-cgr/pruebas/certificado-previo.pdf';
+        Storage::disk('local')->put($anterior, '%PDF-certificado-previo');
+        $registro = $this->crearDescuento([
+            'estado' => 'en_auditoria',
+            'certificado_generado_en' => now()->subDay(),
+            'certificado_firmado_path' => $anterior,
+            'certificado_firmado_nombre' => 'certificado-previo.pdf',
+        ]);
+        $this->registrarArchivoKpi($registro, 1, 'liquidacion_validada');
+        $cierre = route('descuentos-cgr.auditoria.cerrar', $registro);
+        $firma = route('descuentos-cgr.auditoria.certificado-firmado', $registro);
+        $cronograma = app(CronogramaDescuentoCgrService::class);
+        $previoAlCierre = $cronograma->calcular($registro)['totales'];
+
+        $this->get(route('descuentos-cgr.show', $registro))
+            ->assertOk()->assertSee('Genera el certificado Word con el interés recalculado');
+        $this->post($firma)->assertSessionHasErrors('certificado_pdf');
+        $this->post($cierre)->assertSessionHasErrors('certificado_pdf');
+        $this->assertSame('en_auditoria', $registro->fresh()->estado);
+        Storage::disk('local')->assertExists($anterior);
+
+        $this->get(route('descuentos-cgr.auditoria.certificado', $registro))->assertOk();
+        $this->assertTrue($registro->fresh()->certificado_interes_nominal);
+        $this->post($firma, ['certificado_pdf' => UploadedFile::fake()->create('certificado.pdf', 10, 'application/pdf')])
+            ->assertSessionHasNoErrors();
+        $this->post($cierre)->assertRedirect(route('descuentos-cgr.index', ['estado' => 'cerrado']));
+
+        $registro->refresh();
+        $this->assertSame('cerrado', $registro->estado);
+        $this->assertSame(1420.0, $previoAlCierre['interes_pesos']);
+        $this->assertSame($previoAlCierre, $cronograma->calcular($registro)['totales']);
+        Storage::disk('local')->assertExists($registro->certificado_firmado_path);
+    }
+
+    public function test_migracion_de_interes_es_reintentable_y_conserva_el_metodo_de_cierres_previos(): void
+    {
+        $historico = $this->crearDescuento(['estado' => 'cerrado'])->refresh();
+        $migracion = require database_path('migrations/'.self::MIGRACION_INTERES);
+        $migracion->up();
+
+        $this->assertFalse($historico->fresh()->certificado_interes_nominal);
+        $this->assertSame($historico->getAttributes(), $historico->fresh()->getAttributes());
+    }
+
     public function test_confirmacion_no_omite_liquidaciones_validadas(): void
     {
         UtmValor::create(['anio' => 2026, 'mes' => 2, 'valor' => 69611]);
@@ -1403,6 +1511,7 @@ class DescuentosCgrModuleTest extends IsolatedSecurityTestCase
         $ingreso = $this->testUser(2, 5);
         $descuento = $this->crearDescuento([
             'estado' => 'en_auditoria', 'certificado_generado_en' => now(),
+            'certificado_interes_nominal' => true,
             'certificado_firmado_path' => 'descuentos-cgr/pruebas/firmado.pdf',
         ]);
         Storage::disk('local')->put($descuento->certificado_firmado_path, '%PDF');
@@ -1420,6 +1529,7 @@ class DescuentosCgrModuleTest extends IsolatedSecurityTestCase
         $this->actingAs($auditor)->post($observar, $devolver)->assertRedirect($detalle);
         $this->post($observar, $devolver)->assertSessionHasErrors('estado');
         $this->assertNull($descuento->fresh()->certificado_firmado_path);
+        $this->assertFalse($descuento->fresh()->certificado_interes_nominal);
         $this->assertFalse($descuento->archivos()->where('tipo', 'liquidacion_validada')->exists());
         $this->assertSame($descuento->certificado_firmado_path, $descuento->observacionesAuditoria()->sole()->respaldos_previos['certificado']['certificado_firmado_path']);
         Storage::disk('local')->assertExists($descuento->certificado_firmado_path);

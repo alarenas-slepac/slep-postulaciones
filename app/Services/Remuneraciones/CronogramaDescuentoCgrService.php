@@ -11,8 +11,8 @@ class CronogramaDescuentoCgrService
     public function calcular(DescuentoCgr $descuento): array
     {
         $inicio = CarbonImmutable::parse($descuento->fecha_primer_descuento)->startOfMonth();
-        $numeroCuotas = (int) $descuento->numero_cuotas;
-        $periodos = collect(range(0, max(0, $numeroCuotas - 1)))
+        $numeroCuotas = max(1, (int) $descuento->numero_cuotas);
+        $periodos = collect(range(0, $numeroCuotas - 1))
             ->map(fn (int $offset) => $inicio->addMonthsNoOverflow($offset));
 
         $utmPorPeriodo = UtmValor::query()
@@ -29,6 +29,8 @@ class CronogramaDescuentoCgrService
         $saldoUtm = round((float) $descuento->deuda_equivalente_utm, 4);
         $cuotaUtm = round((float) $descuento->cuota_utm, 4);
         $tasaMensual = (float) $descuento->tasa_interes_mensual / 100;
+        $interesNominal = $descuento->usaInteresNominal();
+        $decimalesPesos = $interesNominal ? 0 : 6;
         $filas = [];
         $totales = ['capital_pesos' => 0.0, 'interes_pesos' => 0.0, 'descuento_pesos' => 0.0];
 
@@ -39,10 +41,14 @@ class CronogramaDescuentoCgrService
             $utm = $utmPorPeriodo->get($periodo->format('Y-m'));
             $valorUtm = $utm ? (float) $utm->valor : null;
 
-            $saldoInicialPesos = $valorUtm === null ? null : round($saldoInicialUtm * $valorUtm, 6);
-            $capitalPesos = $valorUtm === null ? null : round($capitalUtm * $valorUtm, 6);
-            $interesPesos = $saldoInicialPesos === null ? null : round($saldoInicialPesos * $tasaMensual, 6);
-            $descuentoPesos = $capitalPesos === null ? null : round($capitalPesos + $interesPesos, 6);
+            $saldoInicialPesos = $valorUtm === null ? null : round($saldoInicialUtm * $valorUtm, $decimalesPesos);
+            $capitalPesos = $valorUtm === null ? null : round($capitalUtm * $valorUtm, $decimalesPesos);
+            // Dictamen CGR 22.963/2019. Incluye la cuota en curso en el saldo nominal.
+            $baseInteres = $interesNominal
+                ? $descuento->deuda_definitiva_pesos * ($numeroCuotas - $indice) / $numeroCuotas
+                : $saldoInicialPesos;
+            $interesPesos = $baseInteres === null ? null : round($baseInteres * $tasaMensual, $decimalesPesos);
+            $descuentoPesos = $capitalPesos === null ? null : round($capitalPesos + $interesPesos, $decimalesPesos);
 
             if ($capitalPesos !== null) {
                 $totales['capital_pesos'] += $capitalPesos;
@@ -67,7 +73,7 @@ class CronogramaDescuentoCgrService
 
         return [
             'filas' => $filas,
-            'totales' => array_map(fn (float $valor) => round($valor, 6), $totales),
+            'totales' => array_map(fn (float $valor) => round($valor, $decimalesPesos), $totales),
             'saldo_final_utm' => $saldoUtm,
             'utm_faltantes' => collect($filas)
                 ->where('pendiente_utm', true)

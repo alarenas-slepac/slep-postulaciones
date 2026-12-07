@@ -49,6 +49,7 @@ class DescuentoCgr extends Model
         'cerrado_en',
         'certificado_generado_en',
         'certificado_generado_por_id',
+        'certificado_interes_nominal',
         'certificado_residuo_utm_aceptado',
         'certificado_firmado_path',
         'certificado_firmado_nombre',
@@ -73,6 +74,7 @@ class DescuentoCgr extends Model
             'enviado_auditoria_en' => 'datetime',
             'cerrado_en' => 'datetime',
             'certificado_generado_en' => 'datetime',
+            'certificado_interes_nominal' => 'boolean',
             'certificado_residuo_utm_aceptado' => 'decimal:4',
             'certificado_firmado_en' => 'datetime',
         ];
@@ -123,6 +125,11 @@ class DescuentoCgr extends Model
     public function estadoActual(): string
     {
         return $this->estado ?: 'ingresado';
+    }
+
+    public function usaInteresNominal(): bool
+    {
+        return $this->estadoActual() !== 'cerrado' || (bool) $this->certificado_interes_nominal;
     }
 
     public function etiquetaEstado(): string

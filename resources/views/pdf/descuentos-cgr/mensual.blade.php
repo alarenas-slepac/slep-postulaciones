@@ -75,7 +75,7 @@
 </div>
 
 @if($fila['pendiente_utm'])
-    <div class="warning"><strong>Valor pendiente:</strong> aún no existe una UTM registrada para {{ $fila['periodo']->format('m-Y') }}. Por ello, los montos en pesos no fueron estimados.</div>
+    <div class="warning"><strong>Valor pendiente:</strong> falta registrar la UTM de {{ $fila['periodo']->format('m-Y') }} para completar los importes que dependen de ella.</div>
 @endif
 
 <div class="section">
@@ -88,7 +88,7 @@
         <tr class="total"><th>Descuento total del mes</th><td>{{ $pesos($fila['descuento_pesos']) }}</td></tr>
         <tr><th>Saldo final</th><td>{{ $utm($fila['saldo_final_utm']) }} UTM</td></tr>
     </table>
-    <div class="formula">Descuento total del mes = capital de la cuota en pesos + interés mensual sobre el saldo inicial en pesos.</div>
+    <div class="formula">Descuento total del mes = capital reajustado por UTM + interés mensual sobre {{ $descuentoCgr->usaInteresNominal() ? 'el saldo nominal en pesos' : 'el saldo inicial reajustado en pesos' }}.</div>
 </div>
 
 <div class="section">
