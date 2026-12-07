@@ -8,7 +8,7 @@
         </div>
         @if ($canEditPie)
             <div class="d-flex flex-wrap gap-2">
-                @if (in_array($activeRole, ['admin', 'coordinador_uatp'], true))
+                @if (in_array($activeRole, \App\Http\Controllers\Admin\PieComparisonController::ROLES, true))
                     <a class="btn btn-outline-secondary pc-comparison-link" href="{{ route('admin.establecimiento-curso-pie.comparison', ['establecimiento_id' => $establecimientoId ?: null, 'anio_a' => $anio ?: now()->year, 'anio_b' => (int) ($anio ?: now()->year) + 1]) }}">
                         <i class="bi bi-layout-split" aria-hidden="true"></i> Comparar años
                     </a>

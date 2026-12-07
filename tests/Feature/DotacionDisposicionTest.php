@@ -236,6 +236,43 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         $this->post(route('admin.dotacion-establecimiento.revision.reabrir', $this->origen->id), ['anio' => 2028, 'revision_id' => 1, 'motivo' => 'Reapertura sintética no autorizada.'])->assertForbidden();
     }
 
+    public function test_supervisor_plani_puede_editar_una_vacante_y_asignar_un_docente_a_disposicion(): void
+    {
+        $this->prepararTablasCalculo();
+        (require database_path('migrations/2026_12_07_140000_add_ensenanza_revision_to_dotacion_contrata_habilitaciones.php'))->up();
+        foreach ([$this->origen, $this->destino] as $establecimiento) {
+            app(DotacionRevisionService::class)->finalizar($establecimiento->id, 2027, auth()->id());
+        }
+        $this->fuentes = [$this->fila(['anio' => 2027])];
+        $cupo = DB::table('dotacion_contrata_habilitaciones')->insertGetId(['establecimiento_id' => $this->destino->id,
+            'anio' => 2027, 'bloque' => 'plan_estudio', 'horas' => 25]);
+
+        Schema::create('module_role', function (Blueprint $tabla): void {
+            $tabla->unsignedBigInteger('module_id');
+            $tabla->unsignedBigInteger('role_id');
+        });
+        $rol = DB::table('roles')->insertGetId(['name' => 'supervisor_plani', 'guard_name' => 'web']);
+        $modulo = DB::table('modules')->insertGetId(['key' => 'admin.dotacion-establecimiento', 'name' => 'Dotación establecimiento']);
+        DB::table('module_role')->insert(['module_id' => $modulo, 'role_id' => $rol]);
+        $supervisor = $this->testUser(2, $rol);
+        $this->actingAs($supervisor)->withSession(['active_role' => 'supervisor_plani']);
+
+        $this->get(route('admin.dotacion-establecimiento.index', ['anio' => 2027]))
+            ->assertOk()->assertSee('Contratas y vacantes 2027')->assertSee('Docentes a disposición');
+        $this->get($this->url('revision-2027'))->assertOk()->assertSee('Horas a contrata que se mantienen');
+        $this->get($this->url('revision-2027', ['vista' => 'vacantes', 'editar' => $cupo]))
+            ->assertOk()->assertSee('Editar enseñanza del cupo');
+        $this->patch($this->url('vacantes.ensenanza.update', [$cupo]), ['niveles' => ['basica']])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('dotacion_contrata_habilitaciones', ['id' => $cupo, 'ensenanza_revision' => '{"niveles":["basica"],"areas":[]}']);
+
+        $this->get($this->url('index', ['anio' => 2027]))->assertOk()->assertSee('Asignar establecimiento');
+        $this->get($this->url('gestionar', $this->fila(['anio' => 2027])))->assertOk()->assertSee('Establecimiento de destino');
+        $this->guardar(['anio' => 2027]);
+        $this->assertDatabaseHas('dotacion_docente_distribuciones', ['anio' => 2027,
+            'destino_id' => $this->destino->id, 'created_by' => $supervisor->id]);
+    }
+
     public function test_nomina_aplica_prelacion_global_antiguedad_y_nombre_con_filtros(): void
     {
         $this->fuentes = [
@@ -290,6 +327,7 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
     public function test_nomina_de_vacantes_usa_cupos_de_2027_y_separa_los_tres_bloques(): void
     {
         $this->withoutExceptionHandling();
+        $this->prepararTablasCalculo();
         $this->get($this->url('revision-2027'))->assertOk()->assertSee('Horas a contrata que se mantienen');
         $titulos = ['plan_estudio' => 'Título plan sintético', 'pie' => 'Título PIE sintético', 'parvularia' => 'Título parvularia sintético'];
         foreach ($titulos as $bloque => $titulo) {

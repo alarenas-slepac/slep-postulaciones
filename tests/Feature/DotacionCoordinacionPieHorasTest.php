@@ -104,7 +104,7 @@ class DotacionCoordinacionPieHorasTest extends IsolatedSecurityTestCase
 
     public static function otrosRoles(): array
     {
-        return [['funcionario_directivo_estab'], ['coordinador_uatp'], ['supervisor_plani'], ['coordinador_gdp']];
+        return [['funcionario_directivo_estab'], ['coordinador_uatp'], ['coordinador_gdp']];
     }
 
     #[DataProvider('otrosRoles')]
@@ -117,6 +117,26 @@ class DotacionCoordinacionPieHorasTest extends IsolatedSecurityTestCase
             $this->assertSame(8, DotacionEstablecimientoConfiguracion::sole()->horas_coordinacion_pie);
         }
         $this->assertStringNotContainsString('name="horas_coordinacion_pie"', $this->vista($role));
+    }
+
+    public function test_supervisor_plani_puede_ver_ajustar_y_restablecer_coordinacion_pie(): void
+    {
+        $this->withoutExceptionHandling();
+        (require database_path('migrations/2026_01_29_000001_create_reemplazos_personal_table.php'))->up();
+        $rolId = DB::table('roles')->insertGetId(['name' => 'supervisor_plani', 'guard_name' => 'web']);
+        $user = $this->testUser(2, $rolId);
+        $this->actingAs($user)->withSession(['active_role' => 'supervisor_plani']);
+
+        $this->get(route('admin.dotacion-funciones.show', [1, 'anio' => 2027]))
+            ->assertOk()->assertSee('name="horas_coordinacion_pie"', false);
+        $this->guardar(['horas_coordinacion_pie' => 8])->assertRedirect()->assertSessionHasNoErrors();
+        $config = DotacionEstablecimientoConfiguracion::sole();
+        $this->assertSame(8, $config->horas_coordinacion_pie);
+        $this->assertSame($user->id, $config->updated_by);
+
+        $this->guardar(['horas_coordinacion_pie' => ''])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertNull($config->refresh()->horas_coordinacion_pie);
+        $this->assertSame(6, $this->coordinacion()['horas_sugeridas']);
     }
 
     public function test_guardar_otros_parametros_conserva_ajuste_y_creador(): void
@@ -190,7 +210,7 @@ class DotacionCoordinacionPieHorasTest extends IsolatedSecurityTestCase
         $this->assertStringContainsString('Deje el campo vacío', $html);
     }
 
-    public function test_proceso_guiado_ofrece_acceso_al_ajuste_solo_al_administrador(): void
+    public function test_proceso_guiado_ofrece_acceso_al_ajuste_a_administrador_y_supervisor_de_planificacion(): void
     {
         $process = DotacionProceso2027Calculator::resumen($this->ee(), 2027, ['asignacion' => ['necesidades' => []]]);
         foreach (['admin', 'funcionario_directivo_estab', 'coordinador_uatp', 'supervisor_plani', 'coordinador_gdp'] as $role) {
@@ -198,7 +218,7 @@ class DotacionCoordinacionPieHorasTest extends IsolatedSecurityTestCase
                 'establecimiento' => $this->ee(), 'anio' => 2027, 'tab' => 'sobredotacion',
                 'activeRole' => $role, 'proceso2027' => $process,
             ])->render();
-            if ($role === 'admin') {
+            if (in_array($role, ['admin', 'supervisor_plani'], true)) {
                 $this->assertStringContainsString('Ajustar coordinación PIE', $html);
                 $this->assertStringContainsString('tab_origen=sobredotacion#coordinacion-pie-config', $html);
             } else {
@@ -264,7 +284,8 @@ class DotacionCoordinacionPieHorasTest extends IsolatedSecurityTestCase
             'categorias' => DotacionFuncionEstablecimiento::CATEGORIAS, 'bloquesConsolidados' => [], 'manuales' => [],
             'sugerencias' => DotacionFuncionesCalculator::sugerencias($this->ee(), 2027)->groupBy('categoria'),
             'canEdit' => true, 'canValidate' => false, 'canConfigureDirectorAdp' => $role === 'admin',
-            'canConfigureCoordinacionPie' => $role === 'admin', 'proceso2027' => ['aplica' => true, 'funciones_no_normativas_habilitadas' => false],
+            'canConfigureCoordinacionPie' => in_array($role, ['admin', 'supervisor_plani'], true),
+            'proceso2027' => ['aplica' => true, 'funciones_no_normativas_habilitadas' => false],
         ])->render();
     }
 }

@@ -43,6 +43,10 @@ class PieComparisonTest extends IsolatedSecurityTestCase
         (require database_path('migrations/2026_05_25_160000_create_establecimiento_curso_pie_table.php'))->up();
         (require database_path('migrations/2026_05_25_170000_create_pie_horas_apoyo_minimo_table.php'))->up();
         (require database_path('migrations/2026_05_25_171000_add_calculo_horas_to_establecimiento_curso_pie_table.php'))->up();
+        DB::table('module_role')->insert([
+            'module_id' => DB::table('modules')->where('key', 'admin.establecimiento-curso-pie')->value('id'),
+            'role_id' => 5,
+        ]);
         DB::table('establecimientos')->insert([
             ['id' => 1, 'rbd' => 99901, 'nombre_establecimiento' => 'Establecimiento de prueba A', 'comuna' => 'Comuna de prueba'],
             ['id' => 2, 'rbd' => 99902, 'nombre_establecimiento' => 'Establecimiento de prueba B', 'comuna' => 'Comuna de prueba'],
@@ -85,12 +89,12 @@ class PieComparisonTest extends IsolatedSecurityTestCase
         $this->getJson(self::URL)->assertForbidden(); $this->putJson(self::URL, $this->payload())->assertForbidden();
         $this->assertSame($before, $this->stored(101));
     }
-    public static function unauthorizedRoles(): array { return [[1], [2], [5], [6], [7], [8]]; }
+    public static function unauthorizedRoles(): array { return [[1], [2], [6], [7], [8]]; }
 
-    public function test_both_authorized_roles_can_compare_without_get_writes(): void
+    public function test_authorized_roles_can_compare_without_get_writes(): void
     {
         $before = DB::table('establecimiento_curso_pie')->get()->toArray();
-        foreach ([3, 4] as $role) {
+        foreach ([3, 4, 5] as $role) {
             $this->actingAs($this->testUser($role, $role))->get(self::URL.'?establecimiento_id=1&anio_a=2026&anio_b=2027')
                 ->assertOk()->assertSee('Comparación PIE entre años')->assertSee('Guardar todas las modificaciones')
                 ->assertSee('Totales 2026')->assertSee('Totales 2027')->assertSee('rows[0][neet]', false)->assertHeader('Cache-Control', 'no-store, private');
@@ -100,11 +104,14 @@ class PieComparisonTest extends IsolatedSecurityTestCase
 
     public function test_active_role_module_and_verification_are_required(): void
     {
-        $user = $this->testUser(role: 4); $this->actingAs($user);
-        DB::table('module_role')->where('role_id', 4)->delete();
-        $this->getJson(self::URL)->assertForbidden(); $this->putJson(self::URL, $this->payload())->assertForbidden();
-        $admin = $this->testUser(2, 3); $admin->assignRole('supervisor_plani');
-        $this->actingAs($admin)->withSession(['active_role' => 'supervisor_plani'])->getJson(self::URL)->assertForbidden();
+        foreach ([4, 5] as $role) {
+            $this->actingAs($this->testUser($role, $role));
+            DB::table('module_role')->where('role_id', $role)->delete();
+            $this->getJson(self::URL)->assertForbidden();
+            $this->putJson(self::URL, $this->payload())->assertForbidden();
+        }
+        $admin = $this->testUser(2, 3); $admin->assignRole('coordinador_gdp');
+        $this->actingAs($admin)->withSession(['active_role' => 'coordinador_gdp'])->getJson(self::URL)->assertForbidden();
         $this->withSession(['active_role' => 'admin']); $admin->forceFill(['email_verified_at' => null])->save();
         $this->getJson(self::URL)->assertForbidden();
     }
@@ -126,9 +133,12 @@ class PieComparisonTest extends IsolatedSecurityTestCase
         $this->assertArrayNotHasKey(201, $screen['rows']); $this->assertArrayNotHasKey(104, $screen['rows']);
     }
 
-    public function test_both_years_save_atomically_recalculate_and_preserve_historical_metadata(): void
+    public static function comparisonWriters(): array { return ['UATP' => [4], 'supervisor de Planificación' => [5]]; }
+
+    #[DataProvider('comparisonWriters')]
+    public function test_both_years_save_atomically_recalculate_and_preserve_historical_metadata(int $role): void
     {
-        $user = $this->testUser(role: 4); $other = $this->stored(201); $payload = $this->payload();
+        $user = $this->testUser(role: $role); $other = $this->stored(201); $payload = $this->payload();
         $response = $this->actingAs($user)->putJson(self::URL, $payload)->assertOk()->assertJsonPath('saved', 2);
         $this->assertStringContainsString('anio_a=2026', $response->json('redirect'));
         $first = $this->stored(101); $second = $this->stored(102);
@@ -268,7 +278,7 @@ class PieComparisonTest extends IsolatedSecurityTestCase
         $this->assertSame('sin_jec', $this->stored(301)['regimen_calculo']); $this->assertSame(420, $this->stored(301)['total_crono_minutos']);
     }
 
-    public function test_comparison_link_is_visible_only_for_the_two_requested_active_roles(): void
+    public function test_comparison_link_is_visible_only_for_authorized_active_roles(): void
     {
         $this->actingAs($this->testUser(role: 3));
         $props = ['items' => new \Illuminate\Pagination\LengthAwarePaginator([], 0, 25),
@@ -278,7 +288,7 @@ class PieComparisonTest extends IsolatedSecurityTestCase
             'formatMinutes' => fn ($minutes) => PieHorasCalculator::formatMinutes($minutes)];
         foreach (['admin', 'coordinador_uatp', 'supervisor_plani', 'funcionario_directivo_estab'] as $role) {
             $html = view('admin.establecimiento-curso-pie.index', $props + ['activeRole' => $role])->render();
-            if (in_array($role, ['admin', 'coordinador_uatp'], true)) $this->assertStringContainsString('Comparar años', $html);
+            if (in_array($role, ['admin', 'coordinador_uatp', 'supervisor_plani'], true)) $this->assertStringContainsString('Comparar años', $html);
             else $this->assertStringNotContainsString('Comparar años', $html);
         }
     }

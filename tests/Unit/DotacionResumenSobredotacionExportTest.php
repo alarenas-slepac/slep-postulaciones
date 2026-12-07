@@ -92,11 +92,12 @@ class DotacionResumenSobredotacionExportTest extends TestCase
             ]);
         }
         $mock = \Mockery::mock(DotacionResumenSobredotacionExport::class);
-        $mock->shouldReceive('download')->times(3)
+        $roles = ['admin', 'coordinador_uatp', 'coordinador_gdp', 'supervisor_plani'];
+        $mock->shouldReceive('download')->times(count($roles))
             ->withArgs(fn ($schools, $year, $filters) => $schools->count() === 21 && $year === 2026 && $filters === ['q' => 'Escuela', 'comuna' => 'Prueba'])
             ->andReturn(response()->streamDownload(fn () => null, 'test.xlsx'));
         $this->app->instance(DotacionResumenSobredotacionExport::class, $mock);
-        foreach (DotacionResumenSobredotacionExport::ROLES as $role) {
+        foreach ($roles as $role) {
             $request = $this->request($role);
             $this->assertInstanceOf(\Symfony\Component\HttpFoundation\StreamedResponse::class, app(DotacionEstablecimientoController::class)->index($request));
         }
@@ -104,7 +105,7 @@ class DotacionResumenSobredotacionExportTest extends TestCase
 
     public function test_rechaza_otros_roles_aunque_intenten_la_url_directa(): void
     {
-        foreach (['supervisor_plani', 'funcionario_directivo_estab', 'funcionario_slep', 'postulante'] as $role) {
+        foreach (['funcionario_directivo_estab', 'funcionario_slep', 'postulante'] as $role) {
             $this->assertFalse(DotacionResumenSobredotacionExport::canExport($role));
             try {
                 app(DotacionEstablecimientoController::class)->index($this->request($role));

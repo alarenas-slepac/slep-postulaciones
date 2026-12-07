@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.07.745',
+    'current_version' => '2026.12.07.746',
     'entries' => [
+        [
+            'version' => '2026.12.07.746',
+            'title' => 'Acceso completo de supervisión de Planificación a Dotación docente',
+            'summary' => 'Habilita la comparación y el guardado de registros PIE entre años, el ajuste de horas de coordinación PIE y la exportación del resumen de sobredotación para el rol supervisor_plani.',
+            'roles' => ['supervisor_plani'],
+            'published_at' => '2026-12-07',
+        ],
         [
             'version' => '2026.12.07.745',
             'title' => 'Acciones y funciones asignadas en vacantes 2027',
