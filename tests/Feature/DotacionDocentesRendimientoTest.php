@@ -113,6 +113,31 @@ class DotacionDocentesRendimientoTest extends IsolatedSecurityTestCase
         }
     }
 
+    public function test_nomina_2027_compara_las_asignaciones_del_mismo_docente_con_2026(): void
+    {
+        $ee = $this->dataset(2, 1, 2027);
+        DB::table('dotacion_docente_asignaciones')->insert([
+            'establecimiento_id' => $ee->id, 'anio' => 2026, 'docente_rut' => '99000000-K',
+            'docente_rut_normalizado' => '99000000K', 'docente_nombre' => 'Docente sintético 0',
+            'tipo_asignacion' => 'plan_normativo', 'necesidad_key' => 'normativa-sintetica', 'horas_contrato' => 8,
+        ]);
+        $user = $this->testUser(1, 3);
+        $request = Request::create('/admin/dotacion-establecimiento/'.$ee->id, 'GET', ['anio' => 2027, 'tab' => 'docentes']);
+        $request->setUserResolver(fn () => $user);
+        $request->setLaravelSession(app('session')->driver());
+        $this->app->instance('request', $request);
+        $this->actingAs($user);
+
+        $datos = app(DotacionEstablecimientoController::class)->show($request, $ee)->getData();
+        $comparacion = $datos['comparacionDocentes2027']['99000000K'];
+        $this->assertSame('De funciones a aula', $comparacion['estado']);
+        $this->assertSame(8.0, $comparacion['cambios']['normativa']['antes']);
+        $this->assertSame(12.0, $comparacion['cambios']['aula']['ahora']);
+        $html = view('admin.dotacion-establecimiento.partials._docentes', $datos)->render();
+        $this->assertStringContainsString('Horas asignadas entre 2026 y 2027', $html);
+        $this->assertStringContainsString('Incorpora o aumenta aula', $html);
+    }
+
     public function test_omitir_consolidado_conserva_indicadores_docentes_asistentes_y_cupos(): void
     {
         $ee = $this->dataset(8, 2);

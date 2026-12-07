@@ -12,12 +12,15 @@ use App\Services\Dotacion\DotacionRevisionService;
 use App\Support\DotacionDisposicionDatos;
 use App\Support\DotacionDisposicionCupos;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\Str;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\IsolatedSecurityTestCase;
 
@@ -38,7 +41,8 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
             '2026_09_29_190000_create_dotacion_sobredotacion_justificaciones_table.php',
             '2026_10_13_200000_add_dotacion_no_renovaciones.php',
             '2026_11_06_170000_create_dotacion_docente_distribuciones_table.php',
-            '2026_11_06_170100_create_dotacion_establecimiento_revisiones_table.php'] as $file) {
+            '2026_11_06_170100_create_dotacion_establecimiento_revisiones_table.php',
+            '2026_12_07_130000_create_dotacion_matricula_revision_2027_table.php'] as $file) {
             (require database_path('migrations/'.$file))->up();
         }
         Schema::create('modules', fn (Blueprint $t) => [$t->id(), $t->string('key')]);
@@ -220,6 +224,8 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         DB::table('model_has_roles')->insert(['role_id' => 21, 'model_type' => User::class, 'model_id' => auth()->id()]);
         auth()->user()->unsetRelation('roles'); $this->withSession(['active_role' => 'funcionario_directivo_estab']);
         $this->get($this->url('index'))->assertForbidden();
+        $this->get($this->url('revision-2027'))->assertForbidden();
+        $this->post($this->url('matricula.importar'))->assertForbidden();
         $this->get($this->url('gestionar', $this->payload()))->assertForbidden();
         $this->post($this->url(), $this->payload())->assertForbidden();
         $this->put($this->url('update', [1]), $this->payload())->assertForbidden();
@@ -240,6 +246,59 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         $this->get($this->url('index', ['anio' => 2028, 'q' => 'KINDER SIN COINCIDENCIAS']))->assertOk()->assertDontSee('Titular antigua');
         $this->get($this->url('index', ['anio' => 2028, 'q' => '99.000.003-K']))->assertOk()->assertSee('Titular antigua')->assertDontSee('Titular reciente');
         $this->get($this->url('index', ['anio' => 2027]))->assertOk()->assertDontSee('Titular antigua');
+    }
+
+    public function test_importa_equipos_y_filtra_ajuste_y_destinacion_por_rbd_en_2027(): void
+    {
+        foreach ([$this->origen, $this->destino] as $ee) {
+            app(DotacionRevisionService::class)->finalizar($ee->id, 2027, auth()->id());
+        }
+        $this->fuentes = [
+            $this->fila(['anio' => 2027, 'nombre' => 'Docente para ajuste']),
+            $this->fila(['anio' => 2027, 'nombre' => 'Docente para destinación', 'origen_id' => $this->destino->id,
+                'rbd' => $this->destino->rbd, 'establecimiento' => $this->destino->nombre_establecimiento]),
+        ];
+
+        $libro = new Spreadsheet;
+        $libro->getActiveSheet()->setTitle('EQUIPOS')->fromArray([
+            ['N°', 'COMUNA', 'RBD', 'ESTABLECIMIENTO', 'EQUIPO', null, 'MATRÍCULA', null, 'EQUIPO'],
+            [1, 'Comuna sintética A', $this->origen->rbd, 'Origen sintético', 'GDP', null, '=IF(1=1,"Baja","Sube")', null, 'Otro dato'],
+            [2, 'Comuna sintética B', $this->destino->rbd, 'Destino sintético', 'UATP', null, 'Se mantiene'],
+        ]);
+        $ruta = tempnam(sys_get_temp_dir(), 'dotacion_equipos_');
+        try {
+            (new Xlsx($libro))->save($ruta);
+            foreach (range(1, 2) as $intento) {
+                $this->post($this->url('matricula.importar'), ['archivo' => new UploadedFile($ruta, 'equipos.xlsx', null, null, true)])
+                    ->assertSessionHasNoErrors()->assertRedirect($this->url('index', ['anio' => 2027]));
+            }
+        } finally {
+            $libro->disconnectWorksheets();
+            unlink($ruta);
+        }
+
+        $this->assertDatabaseCount('dotacion_matricula_revision_2027', 2);
+        $this->assertDatabaseHas('dotacion_matricula_revision_2027', ['rbd' => $this->origen->rbd, 'matricula' => 'baja', 'equipo' => 'GDP']);
+        $this->get($this->url('index', ['anio' => 2027, 'matricula' => 'baja', 'comuna' => 'Comuna sintética A']))
+            ->assertOk()->assertSee('Docente para ajuste')->assertSee('Para revisión de ajuste')->assertDontSee('Docente para destinación');
+        $this->get($this->url('index', ['anio' => 2027, 'matricula' => 'destinacion']))
+            ->assertOk()->assertSee('Docente para destinación')->assertSee('Para revisión de destinación')->assertDontSee('Docente para ajuste');
+    }
+
+    public function test_nomina_de_vacantes_usa_cupos_de_2027_y_separa_los_tres_bloques(): void
+    {
+        $this->get($this->url('revision-2027'))->assertOk()->assertSee('Horas a contrata que se mantienen');
+        foreach (['plan_estudio' => 'Cargo plan sintético', 'pie' => 'Cargo PIE sintético', 'parvularia' => 'Cargo parvularia sintético'] as $bloque => $funcion) {
+            DB::table('dotacion_contrata_habilitaciones')->insert(['establecimiento_id' => $this->origen->id,
+                'anio' => 2027, 'bloque' => $bloque, 'horas' => 25, 'funcion' => $funcion]);
+        }
+        DB::table('dotacion_contrata_habilitaciones')->insert(['establecimiento_id' => $this->origen->id,
+            'anio' => 2026, 'bloque' => 'pie', 'horas' => 20, 'funcion' => 'Cupo anterior']);
+
+        foreach (['plan_estudio' => 'Cargo plan sintético', 'pie' => 'Cargo PIE sintético', 'parvularia' => 'Cargo parvularia sintético'] as $bloque => $funcion) {
+            $respuesta = $this->get($this->url('revision-2027', ['vista' => 'vacantes', 'bloque' => $bloque]));
+            $respuesta->assertOk()->assertSee('1 cupo(s)')->assertSee($funcion)->assertDontSee('Cupo anterior');
+        }
     }
 
     public function test_selector_muestra_referencia_separada_y_permanece_disponible_con_cero(): void

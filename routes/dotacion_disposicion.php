@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\DotacionDisposicionController;
+use App\Http\Controllers\Admin\DotacionRevision2027Controller;
 use App\Http\Controllers\Admin\DotacionRevisionController;
 use App\Services\Dotacion\DocentesDisposicionService;
 use Illuminate\Support\Facades\Route;
@@ -10,6 +11,8 @@ Route::prefix('admin/dotacion-establecimiento/disposicion')->name('admin.dotacio
         'ensure.active-role:'.implode('|', DocentesDisposicionService::ROLES), 'ensure.module'])
     ->controller(DotacionDisposicionController::class)->group(function (): void {
         Route::get('/', 'index')->name('index');
+        Route::get('/revision-2027', [DotacionRevision2027Controller::class, 'index'])->name('revision-2027');
+        Route::post('/revision-2027/matricula', [DotacionRevision2027Controller::class, 'importarMatricula'])->name('matricula.importar');
         Route::get('/gestionar', 'gestionar')->name('gestionar');
         Route::post('/', 'store')->name('store');
         Route::put('/{distribucion}', 'update')->whereNumber('distribucion')->name('update');

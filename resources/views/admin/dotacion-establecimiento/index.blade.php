@@ -46,6 +46,11 @@
                     <a class="btn btn-outline-primary rounded-pill px-4" href="{{ route('admin.dotacion-establecimiento.disposicion.index', ['anio' => $anio]) }}">
                         <i class="bi bi-person-workspace" aria-hidden="true"></i> Docentes a disposición
                     </a>
+                    @if ((int) $anio === 2027)
+                        <a class="btn btn-outline-primary rounded-pill px-4" href="{{ route('admin.dotacion-establecimiento.disposicion.revision-2027') }}">
+                            <i class="bi bi-briefcase" aria-hidden="true"></i> Contratas y vacantes 2027
+                        </a>
+                    @endif
                 @endif
                 @if ((int) $anio === 2027 && \App\Support\DotacionPal2027::canView($activeRole))
                     <a class="btn btn-outline-primary rounded-pill px-4" href="{{ route('admin.dotacion-establecimiento.pal-2027.todos') }}">

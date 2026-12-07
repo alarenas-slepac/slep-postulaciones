@@ -23,6 +23,10 @@
                 @if ($revisionId === 'revision-docentes')
                     <option value="reserva">Con horas reservadas</option>
                     <option value="cuadra">Contrato cuadrado</option>
+                    @if (!empty($comparacionDocentes2027))
+                        <option value="incorpora-aula">Incorpora o aumenta aula</option>
+                        <option value="deja-aula">Disminuye o deja aula</option>
+                    @endif
                 @else
                     <option value="justificacion">Justificación pendiente o desactualizada</option>
                     <option value="ajuste">Funciones revisables</option>

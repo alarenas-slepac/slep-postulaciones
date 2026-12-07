@@ -391,6 +391,8 @@ class DotacionEstablecimientoController extends Controller
             'bloques' => $data['bloques'],
             'bloquesContratoDotacion' => $data['bloques_contrato_dotacion'] ?? $data['bloques'],
             'docentes' => $data['docentes'],
+            'comparacionDocentes2027' => $anio === 2027 && $tab === 'docentes'
+                ? \App\Support\DotacionComparacionDocentes2027::paraEstablecimiento($establecimiento, $data['docentes']) : [],
             'sobredotacion' => $sobredotacion,
             'canViewSobredotacion' => $canViewSobredotacion,
             'justificacionesSobredotacion' => $justificacionesSobredotacion,

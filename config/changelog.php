@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.07.742',
+    'current_version' => '2026.12.07.743',
     'entries' => [
+        [
+            'version' => '2026.12.07.743',
+            'title' => 'Revisión de contratas, vacantes y asignaciones docentes 2027',
+            'summary' => 'Consulta horas a contrata y cupos por contratar por bloque, compara asignaciones con 2026 e incorpora la clasificación de matrícula de EQUIPOS en Docentes a disposición.',
+            'roles' => ['admin', 'funcionario_directivo_estab', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
+            'published_at' => '2026-12-07',
+        ],
         [
             'version' => '2026.12.07.742',
             'title' => 'Guardado accesible en modales de Descuentos CGR',
