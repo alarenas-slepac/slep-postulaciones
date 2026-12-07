@@ -150,7 +150,7 @@ class DocentesDisposicionService
             if (! $destino || $destino->id === $ee->id || ! DotacionRevisionService::finalizado((int) $destino->id, $clave['anio'])) {
                 throw ValidationException::withMessages(['destino_id' => 'Seleccione un establecimiento de destino distinto del origen y participante de dotación.']);
             }
-            $cupo = $this->cupoAlGuardar($destino, $clave['anio'], $datos, $anterior, $vacanteCobertura);
+            $cupo = $this->cupoAlGuardar($destino, $fuente, $datos, $anterior, $vacanteCobertura);
             if ($cupo) { $fuente['destino_cupo'] = $cupo; }
             // Se permite superar la necesidad del cupo; el límite sigue siendo el origen.
             if ($anterior) {
@@ -165,8 +165,9 @@ class DocentesDisposicionService
         }, 3);
     }
 
-    private function cupoAlGuardar(Establecimiento $destino, int $anio, array $datos, ?DotacionDocenteDistribucion $anterior, ?int $vacanteCobertura): ?array
+    private function cupoAlGuardar(Establecimiento $destino, array $fuente, array $datos, ?DotacionDocenteDistribucion $anterior, ?int $vacanteCobertura): ?array
     {
+        $anio = (int) $fuente['anio'];
         $clave = $datos['destino_cupo'] ?? null;
         $previo = $anterior?->antecedente['destino_cupo'] ?? null;
         $mismoDestino = $anterior && (int) $anterior->destino_id === (int) $destino->id;
@@ -181,8 +182,11 @@ class DocentesDisposicionService
 
         if ($vacanteCobertura) {
             $vacante = DotacionVacanteCobertura2027::consulta()->where('id', $vacanteCobertura)
-                ->where('anio', $anio)->where('establecimiento_id', $destino->id)->where('bloque', $datos['bloque'])->first();
+                ->where('anio', $anio)->where('establecimiento_id', $destino->id)->first();
             abort_unless($vacante, 404);
+            if (! DotacionVacanteCobertura2027::bloqueCompatibleParaDestinacion($vacante, $fuente, (bool) $destino->especial)) {
+                throw ValidationException::withMessages(['opcion' => 'El bloque de origen no es compatible con el cupo de destino.']);
+            }
             $referencias = [$vacante->bloque => ['detalles' => [[
                 'persona' => DotacionDisposicionCupos::identidadVacante($vacante), 'tipo' => 'cupos',
                 'nombre' => 'Docente por contratar #'.$vacante->id, 'titulo' => $vacante->titulo ?? 'Sin título informado',
