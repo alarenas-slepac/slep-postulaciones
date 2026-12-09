@@ -1,12 +1,16 @@
 @php
     $tiposHoras = ['titular' => 'titulares (planta)', 'contrata' => 'a contrata', 'sin_tipo' => 'sin tipo informado'];
-    $columnasHoras = ['contrato' => 'Contrato total por tipo', 'mantenidas' => 'Horas que se mantienen', 'horas' => 'Horas a suprimir o destinar'];
+    $columnasHoras = [
+        'contrato' => 'Contrato total por tipo (anual)',
+        'mantenidas' => 'Horas que se mantienen (total anual)',
+        'horas' => 'Horas a suprimir o destinar en el bloque',
+    ];
 @endphp
 <section class="slep-listing__panel" aria-labelledby="justificados-2027">
     <div class="slep-listing__panel-header">
         <div>
             <h2 id="justificados-2027">{{ $nombresVistas['justificados'] }}</h2>
-            <p class="slep-listing__muted mb-0">Justificaciones vigentes y destinaciones activas de los establecimientos de esta página.</p>
+            <p class="slep-listing__muted mb-0">Justificaciones vigentes y destinaciones activas de {{ $bloques[$bloque] }}. La variación de funciones compara la asignación del docente en el establecimiento entre 2026 y 2027.</p>
         </div>
     </div>
     <div class="slep-listing__table-wrap"><table class="slep-listing__table" role="table">
@@ -15,6 +19,7 @@
             @foreach ($columnasHoras as $etiqueta)
                 <th scope="col" class="w-auto">{{ $etiqueta }}</th>
             @endforeach
+            <th scope="col" class="w-auto">Variación de funciones 2026–2027</th>
             <th scope="col" class="w-25">Destinaciones registradas</th>
         </tr></thead>
         <tbody>
@@ -28,7 +33,6 @@
                     @foreach ($docente['tipos'] as $tipo)
                         <span class="slep-status-pill slep-status-pill--{{ $tipo === 'Destinación' ? 'info' : 'warning' }}">{{ $tipo }}</span>
                     @endforeach
-                    <div class="small slep-listing__muted mt-1">{{ $docente['bloques']->map(fn ($bloque) => $bloques[$bloque])->implode(' · ') }}</div>
                 </td>
                 @foreach ($columnasHoras as $campo => $etiqueta)
                     <td data-label="{{ $etiqueta }}">
@@ -43,6 +47,30 @@
                         @endif
                     </td>
                 @endforeach
+                <td data-label="Variación de funciones 2026–2027">
+                    @if ($variacion = $docente['variacion'])
+                        @php
+                            $aula = $variacion['cambios']['aula'];
+                            $cambios = collect($variacion['cambios'])->except('aula')
+                                ->filter(fn ($cambio) => $cambio['diferencia'] !== null && $cambio['diferencia'] != 0);
+                        @endphp
+                        <span class="slep-status-pill slep-status-pill--{{ $variacion['filtro'] === 'deja-aula' ? 'warning' : 'neutral' }}">{{ $variacion['estado'] }}</span>
+                        <div class="small mt-1">{{ $aula['concepto'] }}</div>
+                        <div class="small slep-listing__muted">2026 {{ $fmt($aula['antes']) }} · 2027 {{ $fmt($aula['ahora']) }}</div>
+                        @if ($cambios->isNotEmpty())
+                            <details class="small mt-2">
+                                <summary>Ver cambios en las horas</summary>
+                                <ul class="list-unstyled mt-2 mb-0">
+                                    @foreach ($cambios as $cambio)
+                                        <li class="mb-1"><strong>{{ $cambio['concepto'] }}</strong><br>2026 {{ $fmt($cambio['antes']) }} h · 2027 {{ $fmt($cambio['ahora']) }} h</li>
+                                    @endforeach
+                                </ul>
+                            </details>
+                        @endif
+                    @else
+                        <span class="slep-listing__muted">Sin comparación disponible</span>
+                    @endif
+                </td>
                 <td class="w-25" data-label="Destinaciones registradas">
                     @forelse ($docente['destinaciones'] as $registro)
                         @php
@@ -70,7 +98,7 @@
                 </td>
             </tr>
         @empty
-            <tr><td colspan="6" class="p-3">No hay docentes con justificación vigente para esta selección.</td></tr>
+            <tr><td colspan="7" class="p-3">No hay docentes con justificación vigente en este bloque para la selección.</td></tr>
         @endforelse
         </tbody>
     </table></div>

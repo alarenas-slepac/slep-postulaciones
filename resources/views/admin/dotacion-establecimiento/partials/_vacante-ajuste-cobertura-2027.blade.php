@@ -3,7 +3,7 @@
     $contrataAjustar = $ajuste['contrata'] ?? null;
     $referencia = $contrataAjustar ? 'contrata de '.$contrataAjustar['nombre'] : 'cupo #'.$ajuste['cupo'];
     $parametros = $contrataAjustar
-        ? ['establecimiento' => $contrataAjustar['establecimiento_id'], 'clave' => $contrataAjustar['clave']]
+        ? ['establecimiento' => $contrataAjustar['establecimiento_id'], 'clave' => $contrataAjustar['clave'], 'bloque' => $contrataAjustar['bloque']]
         : ['cupo' => $ajuste['cupo']];
     $accion = $contrataAjustar ? 'contratas' : 'vacantes';
     $volver = route($ruta, $filtrosVista).'#'.($contrataAjustar ? 'contrata-'.$contrataAjustar['id_modal'] : 'vacante-'.$ajuste['cupo']);

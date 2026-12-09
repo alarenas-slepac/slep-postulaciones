@@ -27,16 +27,17 @@ class DotacionContrataCobertura2027
         return Schema::hasTable('dotacion_docente_distribuciones') && DotacionRevisionService::disponible();
     }
 
-    public function paraEstablecimientos(Collection $grupos): Collection
+    public function paraEstablecimientos(Collection $grupos, string $bloque): Collection
     {
         $ids = $grupos->pluck('establecimiento.id');
         $finalizados = DotacionRevisionService::vigentes(2027)->whereIn('establecimiento_id', $ids)->pluck('establecimiento_id');
         $destinaciones = DotacionDocenteDistribucion::query()->where('anio', 2027)->whereIn('destino_id', $ids)
             ->whereNull('anulada_at')->orderBy('id')->get()->groupBy('destino_id');
 
-        return $grupos->map(function ($grupo) use ($finalizados, $destinaciones) {
+        return $grupos->map(function ($grupo) use ($finalizados, $destinaciones, $bloque) {
             $ee = $grupo['establecimiento'];
-            $cupos = $this->cupos($ee, $grupo['docentes'], $destinaciones->get($ee->id, collect()))->groupBy('persona');
+            $cupos = $this->cupos($ee, $grupo['docentes'], $destinaciones->get($ee->id, collect()))
+                ->where('bloque', $bloque)->groupBy('persona');
             $grupo['finalizado'] = $finalizados->contains($ee->id);
             $grupo['docentes'] = $grupo['docentes']->map(fn ($docente) => $docente + [
                 'reemplazos' => $cupos->get($docente['rut_normalizado'], collect()),
@@ -81,7 +82,7 @@ class DotacionContrataCobertura2027
             : collect();
     }
 
-    public function guardar(int $establecimiento, string $clave, array $datos, int $usuario): void
+    public function guardar(int $establecimiento, string $clave, array $datos, int $usuario): string
     {
         $cupo = $this->cargar($establecimiento, $clave);
         if ($cupo['saldo'] <= 0 || $cupo['saldo'] !== (int) $datos['horas_pendientes']) {
@@ -95,9 +96,11 @@ class DotacionContrataCobertura2027
             'destino_id' => $establecimiento, 'destino_cupo' => $clave, 'horas' => $datos['horas'],
             'horas_pendientes' => $datos['horas_pendientes'], 'solicitud_uuid' => (string) Str::uuid(),
         ]), $usuario, reemplazoContrata: true);
+
+        return $cupo['bloque'];
     }
 
-    public function ajustar(int $establecimiento, string $clave, int $id, array $datos, int $usuario): void
+    public function ajustar(int $establecimiento, string $clave, int $id, array $datos, int $usuario): string
     {
         $registro = $this->registros($establecimiento, $clave)->where('tipo_horas', 'titular')->findOrFail($id);
         $this->disposicion->guardar(array_replace($datos, [
@@ -105,12 +108,16 @@ class DotacionContrataCobertura2027
             'rut' => $registro->docente_rut_normalizado, 'bloque' => $registro->bloque, 'tipo_horas' => $registro->tipo_horas,
             'destino_cupo' => $clave, 'observacion' => $registro->observacion,
         ]), $usuario, corregirId: $registro->id, reemplazoContrata: true);
+
+        return $registro->antecedente['destino_cupo']['bloque'] ?? $registro->bloque;
     }
 
-    public function liberar(int $establecimiento, string $clave, string $uuid, int $usuario): void
+    public function liberar(int $establecimiento, string $clave, string $uuid, int $usuario): string
     {
         $registro = $this->registros($establecimiento, $clave)->where('solicitud_uuid', $uuid)->firstOrFail();
         $this->disposicion->anular($registro->id, 2027, 'Liberación desde Horas a contrata que se mantienen.', $usuario);
+
+        return $registro->antecedente['destino_cupo']['bloque'] ?? $registro->bloque;
     }
 
     private function registros(int $establecimiento, string $clave)
