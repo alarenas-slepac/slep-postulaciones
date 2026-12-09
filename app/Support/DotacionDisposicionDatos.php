@@ -209,6 +209,7 @@ class DotacionDisposicionDatos
                         'prelacion' => $fila['prelacion'] ?? '', 'tramo' => $fila['tramo'] ?? '', 'fecha_antiguedad' => $fila['fecha_antiguedad'] ?? null,
                         'prioridad' => preg_match('/^([1-5])\./', $fila['prelacion'] ?? '', $grupo) ? (int) $grupo[1] : 6,
                         'contrato' => $contrato, 'contrato_total' => $fila['contrato_original'] ?? $contrato, 'horas' => $horas,
+                        'contrato_por_tipo' => $fila['contrato_por_tipo'] ?? [],
                         'tipo' => $tipo === 'contrata' ? 'No renovación' : ($contrato === null ? 'Supresión sin clasificar' : ($total ? 'Supresión total' : 'Supresión parcial')),
                         'situacion' => 'Propuesta en revisión', 'fuente' => 'sobredotacion', 'fuente_id' => $registro?->id,
                         'justificacion' => $registro?->fundamentoCompleto() ?: 'Sin justificación',
@@ -241,6 +242,10 @@ class DotacionDisposicionDatos
                     'prelacion' => $prelacion['prioridad_2027_label'], 'prioridad' => $prelacion['prioridad_2027'],
                     'tramo' => $persona['tramo'] ?? '', 'fecha_antiguedad' => $persona['fecha_antiguedad'] ?? null, 'contrato' => (float) $r->horas_contrata,
                     'contrato_total' => $persona['horas_contrato_base'] ?? (float) $r->horas_contrata,
+                    'contrato_por_tipo' => [
+                        'titular' => $persona['horas_planta'] ?? null,
+                        'contrata' => $persona['horas_contrata'] ?? (float) $r->horas_contrata,
+                    ],
                     'horas' => $centavos / 100, 'tipo' => 'No renovación', 'situacion' => 'No renovación registrada',
                     'fuente' => 'no_renovacion', 'fuente_id' => $r->id, 'justificacion' => $r->justificacion, 'estado_justificacion' => 'Vigente',
                     'nivel_ensenanza' => $registro?->getAttribute('nivel_ensenanza'),

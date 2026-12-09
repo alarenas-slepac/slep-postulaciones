@@ -7,6 +7,11 @@
 @section('content')
 @php
     $ruta = 'admin.dotacion-establecimiento.disposicion.revision-2027';
+    $nombresVistas = [
+        'contratas' => 'Horas a contrata que se mantienen',
+        'vacantes' => 'Vacantes y docentes por contratar',
+        'justificados' => 'Docentes a suprimir o no renovar',
+    ];
     $fmt = fn ($horas) => \App\Support\DotacionEstablecimientoCalculator::formatHoras($horas);
     $escuelasPorId = $establecimientos->keyBy('id');
     $filtrosVista = array_replace($filtros, ['vista' => $vista, 'page' => ($vacantes ?? $escuelas)?->currentPage()]);
@@ -35,7 +40,7 @@
     @endif
 
     <nav class="slep-listing__actions mb-3" aria-label="Nóminas 2027">
-        @foreach (['contratas' => 'Horas a contrata que se mantienen', 'vacantes' => 'Vacantes y docentes por contratar', 'justificados' => 'Docentes justificados'] as $clave => $nombre)
+        @foreach ($nombresVistas as $clave => $nombre)
             <a class="slep-listing__button slep-listing__button--{{ $vista === $clave ? 'primary' : 'secondary' }}" href="{{ route($ruta, array_replace($filtros, ['vista' => $clave])) }}" @if ($vista === $clave) aria-current="page" @endif>{{ $nombre }}</a>
         @endforeach
     </nav>

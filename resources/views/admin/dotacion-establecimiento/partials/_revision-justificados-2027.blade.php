@@ -1,15 +1,21 @@
+@php
+    $tiposHoras = ['titular' => 'titulares (planta)', 'contrata' => 'a contrata', 'sin_tipo' => 'sin tipo informado'];
+    $columnasHoras = ['contrato' => 'Contrato total por tipo', 'mantenidas' => 'Horas que se mantienen', 'horas' => 'Horas a suprimir o destinar'];
+@endphp
 <section class="slep-listing__panel" aria-labelledby="justificados-2027">
     <div class="slep-listing__panel-header">
         <div>
-            <h2 id="justificados-2027">Docentes justificados</h2>
+            <h2 id="justificados-2027">{{ $nombresVistas['justificados'] }}</h2>
             <p class="slep-listing__muted mb-0">Justificaciones vigentes y destinaciones activas de los establecimientos de esta página.</p>
         </div>
     </div>
     <div class="slep-listing__table-wrap"><table class="slep-listing__table" role="table">
         <thead><tr>
             <th scope="col" class="w-auto">Docente y origen</th><th scope="col" class="w-auto">Tipo de justificación</th>
-            <th scope="col" class="w-auto">Contrato total</th><th scope="col" class="w-auto">Horas que se mantienen</th>
-            <th scope="col">Horas a suprimir o destinar</th><th scope="col" class="w-25">Destinaciones registradas</th>
+            @foreach ($columnasHoras as $etiqueta)
+                <th scope="col" class="w-auto">{{ $etiqueta }}</th>
+            @endforeach
+            <th scope="col" class="w-25">Destinaciones registradas</th>
         </tr></thead>
         <tbody>
         @forelse ($justificados as $docente)
@@ -24,14 +30,19 @@
                     @endforeach
                     <div class="small slep-listing__muted mt-1">{{ $docente['bloques']->map(fn ($bloque) => $bloques[$bloque])->implode(' · ') }}</div>
                 </td>
-                <td data-label="Contrato total">
-                    {{ $docente['contrato'] === null ? 'Sin informar' : $fmt($docente['contrato']).' h' }}
-                    @if ($docente['consideradas'] !== null && (float) $docente['consideradas'] !== (float) $docente['contrato'])
-                        <div class="small slep-listing__muted">{{ $fmt($docente['consideradas']) }} h consideradas</div>
-                    @endif
-                </td>
-                <td data-label="Horas que se mantienen">{{ $docente['mantenidas'] === null ? 'Sin informar' : $fmt($docente['mantenidas']).' h' }}</td>
-                <td data-label="Horas a suprimir o destinar"><strong>{{ $fmt($docente['horas']) }} h</strong></td>
+                @foreach ($columnasHoras as $campo => $etiqueta)
+                    <td data-label="{{ $etiqueta }}">
+                        <span @class(['fw-bold' => $campo === 'horas'])>{{ $docente[$campo] === null ? 'Sin informar' : $fmt($docente[$campo]).' h' }}</span>
+                        @foreach ($docente['horas_por_tipo'][$campo] as $tipo => $horas)
+                            @if ($horas > 0)
+                                <div class="small slep-listing__muted">{{ $fmt($horas) }} h {{ $tiposHoras[$tipo] }}</div>
+                            @endif
+                        @endforeach
+                        @if ($campo === 'contrato' && $docente['consideradas'] !== null && (float) $docente['consideradas'] !== (float) $docente['contrato'])
+                            <div class="small slep-listing__muted">{{ $fmt($docente['consideradas']) }} h consideradas</div>
+                        @endif
+                    </td>
+                @endforeach
                 <td class="w-25" data-label="Destinaciones registradas">
                     @forelse ($docente['destinaciones'] as $registro)
                         @php
@@ -45,7 +56,9 @@
                             $origen = array_intersect_key($registro->antecedente, array_flip(['anio', 'origen_id', 'rut', 'bloque', 'tipo_horas']));
                         @endphp
                         <div class="mb-2">
-                            <a href="{{ route('admin.dotacion-establecimiento.disposicion.gestionar', $origen) }}">{{ $destino?->nombre_establecimiento ?? 'Establecimiento no disponible' }} · {{ $fmt($registro->horas) }} h</a>
+                            <a href="{{ route('admin.dotacion-establecimiento.disposicion.gestionar', $origen) }}">
+                                {{ $destino?->nombre_establecimiento ?? 'Establecimiento no disponible' }} · {{ $fmt($registro->horas) }} h {{ $tiposHoras[$registro->tipo_horas] ?? $tiposHoras['sin_tipo'] }}
+                            </a>
                             <div class="small slep-listing__muted">
                                 {{ $motivo }}@if (! empty($vinculo['nombre'])) · {{ $vinculo['nombre'] }}@endif
                                 @if (isset($bloques[$vinculo['bloque'] ?? ''])) · {{ $bloques[$vinculo['bloque']] }}@endif
