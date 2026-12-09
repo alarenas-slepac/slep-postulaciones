@@ -12,6 +12,8 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\Str;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use Tests\Support\IsolatedSecurityTestCase;
 
 class DotacionInformeAula2027Test extends IsolatedSecurityTestCase
@@ -105,6 +107,50 @@ class DotacionInformeAula2027Test extends IsolatedSecurityTestCase
 
         $this->actingAs($this->testUser(2, 1))->withSession(['active_role' => 'postulante']);
         $this->get($this->url())->assertForbidden();
+        $this->get($this->url(['descargar' => 1]))->assertForbidden();
+    }
+
+    public function test_descarga_excel_con_ambos_grupos_filtrados_y_sin_limite_de_pagina(): void
+    {
+        $this->asignacion(0, 2026, 'plan_normativo', ['horas_contrato' => 7]);
+        $this->asignacion(0, 2027, 'plan_estudio', ['establecimiento_id' => $this->destino->id,
+            'docente_nombre' => '=1+1', 'horas_plan_pedagogicas' => 12.5]);
+        foreach (range(1, 26) as $docente) {
+            $this->asignacion($docente, 2026, 'plan_estudio', ['horas_plan_pedagogicas' => $docente === 26 ? null : 5]);
+        }
+        $this->asignacion(27, 2026, 'plan_estudio', ['establecimiento_id' => $this->destino->id, 'horas_plan_pedagogicas' => 9]);
+
+        $filtros = ['comuna' => $this->origen->comuna, 'establecimiento_id' => $this->origen->id];
+        $urlDescarga = $this->url(['descargar' => 1] + $filtros);
+        $this->get($this->url($filtros))->assertOk()->assertSee('Descargar nómina Excel')
+            ->assertSee('href="'.e($urlDescarga).'"', false);
+        $respuesta = $this->get($this->url(['descargar' => 1, 'pagina_sin-asignacion' => 2] + $filtros))->assertOk()
+            ->assertDownload('nomina_variacion_aula_2026_2027.xlsx')->assertHeader('X-Content-Type-Options', 'nosniff');
+        $this->assertStringContainsString('no-store', $respuesta->headers->get('Cache-Control'));
+        Storage::disk('local')->put('nomina-variacion-aula.xlsx', $respuesta->streamedContent());
+
+        $libro = IOFactory::load(Storage::disk('local')->path('nomina-variacion-aula.xlsx'));
+        try {
+            $this->assertSame(['De funciones a aula', 'Sin asignación en 2027'], $libro->getSheetNames());
+            $aAula = $libro->getSheet(0);
+            $this->assertSame('=1+1', $aAula->getCell('A4')->getValue());
+            $this->assertSame(DataType::TYPE_STRING, $aAula->getCell('A4')->getDataType());
+            $this->assertSame('99000000-K', $aAula->getCell('B4')->getValue());
+            $this->assertSame('Centro sintético de origen · RBD 99993', $aAula->getCell('C4')->getValue());
+            $this->assertSame('Centro sintético de destino · RBD 99994', $aAula->getCell('D4')->getValue());
+            $this->assertSame(12.5, $aAula->getCell('F4')->getValue());
+            $this->assertEquals(7, $aAula->getCell('G4')->getValue());
+
+            $sinAsignacion = $libro->getSheet(1);
+            $this->assertSame(29, $sinAsignacion->getHighestDataRow());
+            $this->assertSame('Perfil sintético 01', $sinAsignacion->getCell('A4')->getValue());
+            $this->assertSame('Perfil sintético 26', $sinAsignacion->getCell('A29')->getValue());
+            $this->assertSame('Sin asignación registrada', $sinAsignacion->getCell('D29')->getValue());
+            $this->assertNull($sinAsignacion->getCell('E29')->getValue());
+            $this->assertEquals(0, $sinAsignacion->getCell('F29')->getValue());
+        } finally {
+            $libro->disconnectWorksheets();
+        }
     }
 
     private function asignacion(int $docente, int $anio, string $tipo, array $datos = []): void
