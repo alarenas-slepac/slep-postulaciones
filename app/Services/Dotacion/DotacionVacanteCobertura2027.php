@@ -132,7 +132,7 @@ class DotacionVacanteCobertura2027
         });
     }
 
-    private function destinaciones(object $vacante, string $grupo, bool $usarCache, array $filtros): Collection
+    public function destinaciones(object $vacante, string $grupo, bool $usarCache, array $filtros, bool $soloTitulares = false): Collection
     {
         if (! DotacionRevisionService::finalizado((int) $vacante->establecimiento_id, 2027)) {
             return collect();
@@ -158,6 +158,7 @@ class DotacionVacanteCobertura2027
             ->where('estado_justificacion', 'Vigente')
             ->whereIn('rbd', $matriculas->keys())
             ->filter(fn ($fila) => self::bloqueCompatibleParaDestinacion($vacante, $fila, $especial)
+                && (! $soloTitulares || $fila['tipo_horas'] === 'titular')
                 && self::centavos($fila['saldo']) > 0
                 && (! isset($filtros['nivel']) || ($fila['nivel_ensenanza'] ?? null) === $filtros['nivel'])
                 && (! isset($filtros['area']) || collect($fila['areas_ensenanza'] ?? [])->pluck('id')->contains($filtros['area'])))

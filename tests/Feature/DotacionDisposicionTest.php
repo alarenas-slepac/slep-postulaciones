@@ -232,6 +232,10 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         $this->post($this->url('vacantes.cobertura.store', [1]))->assertForbidden();
         $this->patch($this->url('vacantes.cobertura.update', [1, 1]))->assertForbidden();
         $this->delete($this->url('vacantes.cobertura.destroy', [1]))->assertForbidden();
+        $this->getJson($this->url('contratas.cobertura.opciones', [1, str_repeat('a', 64), 'grupo' => 'destinacion']))->assertForbidden();
+        $this->post($this->url('contratas.cobertura.store', [1, str_repeat('a', 64)]))->assertForbidden();
+        $this->patch($this->url('contratas.cobertura.update', [1, str_repeat('a', 64), 1]))->assertForbidden();
+        $this->delete($this->url('contratas.cobertura.destroy', [1, str_repeat('a', 64)]))->assertForbidden();
         $this->post($this->url('matricula.importar'))->assertForbidden();
         $this->get($this->url('gestionar', $this->payload()))->assertForbidden();
         $this->post($this->url(), $this->payload())->assertForbidden();
@@ -642,6 +646,93 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         $this->getJson($opciones)->assertOk()->assertJsonPath('horas_pendientes', 0);
         $this->delete($liberar, ['cobertura' => $plan['id']])->assertRedirect();
         $this->getJson($opciones)->assertOk()->assertJsonPath('horas_pendientes', 450);
+    }
+
+    public function test_reemplaza_contrata_mantenida_y_muestra_destinos_vigentes_de_justificados(): void
+    {
+        $this->habilitarCoberturaVacantes();
+        $rut = '99000010-K';
+        DB::table('reemplazos_personal')->insert([
+            'establecimiento_id' => $this->destino->id, 'rbd' => $this->destino->rbd, 'rut' => $rut,
+            'nombre' => 'Contrata sintética vigente', 'anio' => 2026, 'mes' => 11, 'jornada' => 20,
+            'tipocontrato' => 'CONTRATA', 'estatuto' => 'DOCENTE', 'escalafon' => 'DOCENTE', 'row_hash' => 'synthetic-reemplazo',
+        ]);
+        DotacionDocenteAsignacion::create(['establecimiento_id' => $this->destino->id, 'anio' => 2027, 'estado' => 'activa',
+            'docente_rut' => $rut, 'docente_rut_normalizado' => '99000010K', 'docente_nombre' => 'Contrata sintética vigente',
+            'tipo_asignacion' => 'otra_funcion', 'asignatura_nombre' => 'Apoyo sintético', 'horas_contrato' => 12]);
+        $this->origen->update(['comuna' => 'Comuna A']);
+        $this->destino->update(['comuna' => 'Comuna B']);
+        $otro = Establecimiento::create(['rbd' => 99992, 'cod_estab' => 'SYNTHETIC-3', 'nombre_establecimiento' => 'Origen a la baja sintético', 'comuna' => 'Comuna A']);
+        DB::table('dotacion_matricula_revision_2027')->insert([
+            ['rbd' => $this->origen->rbd, 'comuna' => 'Comuna A', 'equipo' => 'UATP', 'matricula' => 'sube'],
+            ['rbd' => $this->destino->rbd, 'comuna' => 'Comuna B', 'equipo' => 'UATP', 'matricula' => 'mantiene'],
+            ['rbd' => $otro->rbd, 'comuna' => 'Comuna A', 'equipo' => 'UATP', 'matricula' => 'baja'],
+        ]);
+        foreach ([$this->origen, $this->destino] as $ee) {
+            app(DotacionRevisionService::class)->finalizar($ee->id, 2027, auth()->id());
+        }
+        $this->fuentes = [
+            $this->fila(['anio' => 2027, 'nombre' => 'Titular con destinación sintética', 'contrato_total' => 40, 'contrato' => 38, 'horas' => 20]),
+            $this->fila(['anio' => 2027, 'rut' => '99000002K', 'nombre' => 'Contrata de origen sintética', 'tipo_horas' => 'contrata']),
+            $this->fila(['anio' => 2027, 'rut' => '99000003K', 'nombre' => 'Titular sin justificación vigente', 'estado_justificacion' => 'Desactualizada']),
+            $this->fila(['anio' => 2027, 'rut' => '99000004K', 'nombre' => 'Supresión total sintética', 'origen_id' => $otro->id,
+                'rbd' => $otro->rbd, 'establecimiento' => $otro->nombre_establecimiento, 'contrato' => 16, 'horas' => 16]),
+            $this->fila(['anio' => 2027, 'rut' => '99000005K', 'nombre' => 'Supresión parcial sintética', 'origen_id' => $otro->id,
+                'rbd' => $otro->rbd, 'establecimiento' => $otro->nombre_establecimiento, 'contrato' => 16, 'horas' => 4]),
+        ];
+        $clave = DotacionDisposicionCupos::clave('plan_estudio', 'contrata', '99000010K');
+        $params = ['establecimiento' => $this->destino->id, 'clave' => $clave];
+        $guardar = $this->url('contratas.cobertura.store', $params);
+        $opciones = $this->url('contratas.cobertura.opciones', $params + ['grupo' => 'destinacion']);
+        $revision = $this->url('revision-2027');
+        $this->get($revision)->assertOk()->assertSeeInOrder([
+            'label="Matrícula al alza"', 'label="Matrícula a la baja"', 'label="Matrícula estable"',
+        ], false)->assertSee('Asignar reemplazo');
+        $vistaComuna = $this->get($this->url('revision-2027', ['comuna' => 'Comuna A']))->assertOk()->getContent();
+        $selectorConComuna = Str::between($vistaComuna, '<select id="revision-ee"', '</select>');
+        $this->assertStringContainsString('Origen a la baja sintético', $selectorConComuna);
+        $this->assertStringNotContainsString('Destino sintético', $selectorConComuna);
+
+        $datos = ['grupo' => 'destinacion', 'horas' => '4.25', 'horas_pendientes' => 1200,
+            'opcion' => hash('sha256', 'destino|'.DocentesDisposicionService::clave($this->fuentes[0]))];
+        $this->getJson($opciones)->assertOk()->assertJsonCount(1, 'opciones')->assertJsonPath('opciones.0.horas_maximas', 2000);
+        $this->postJson($guardar, ['opcion' => hash('sha256', 'destino|'.DocentesDisposicionService::clave($this->fuentes[1]))] + $datos)
+            ->assertUnprocessable()->assertJsonValidationErrors('opcion');
+        $padron = DB::table('reemplazos_personal')->get()->toJson();
+        $asignaciones = DB::table('dotacion_docente_asignaciones')->get()->toJson();
+        $this->post($guardar, $datos)->assertRedirect()->assertSessionHasNoErrors();
+        $this->getJson($opciones)->assertOk()->assertJsonPath('horas_pendientes', 775);
+        $this->postJson($guardar, $datos)->assertUnprocessable()->assertJsonValidationErrors('opcion');
+        $registro = DotacionDocenteDistribucion::sole();
+        $this->assertTrue($registro->antecedente['destino_cupo']['reemplazo_contrata']);
+        $this->get($revision)->assertOk()->assertSeeInOrder(['4,25 h destinadas', 'data-label="Acción"', 'Modificar horas', 'slep-listing__button--danger', 'Liberar'], false);
+
+        $vacante = $this->vacanteParaCobertura(5);
+        $this->post($this->url('vacantes.cobertura.store', [$vacante]), ['horas' => '5.00', 'horas_pendientes' => 500] + $datos)
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $justificados = $this->url('revision-2027', ['vista' => 'justificados']);
+        $reporte = $this->get($justificados)->assertOk()->assertSee('Reemplazo de contrata')->assertSee('Cobertura de vacante o cupo por contratar')
+            ->assertDontSee('Titular sin justificación vigente')->viewData('justificados')->keyBy('nombre');
+        $titular = $reporte['Titular con destinación sintética'];
+        $this->assertSame(['Destinación'], $titular['tipos']);
+        $this->assertSame(40, $titular['contrato']);
+        $this->assertSame(18.0, $titular['mantenidas']);
+        $this->assertSame(20.0, $titular['horas']);
+        $this->assertCount(2, $titular['destinaciones']);
+        $this->assertSame(['Supresión total'], $reporte['Supresión total sintética']['tipos']);
+        $this->assertSame(['Supresión parcial'], $reporte['Supresión parcial sintética']['tipos']);
+        $this->assertSame(['No renovación'], $reporte['Contrata de origen sintética']['tipos']);
+
+        $cambio = ['horas' => '14.00', 'solicitud_uuid' => (string) Str::uuid(), 'motivo_correccion' => 'Ajuste sintético del reemplazo.'];
+        $this->patch($this->url('contratas.cobertura.update', $params + ['distribucion' => $registro->id]), $cambio)
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->get($revision)->assertOk()->assertSee('2 h sobre lo requerido');
+        $nuevo = DotacionDocenteDistribucion::where('reemplaza_id', $registro->id)->sole();
+        $this->delete($this->url('contratas.cobertura.destroy', $params), ['cobertura' => $nuevo->solicitud_uuid])->assertRedirect();
+        $this->getJson($opciones)->assertOk()->assertJsonPath('horas_pendientes', 1200)->assertJsonPath('opciones.0.horas_maximas', 1500);
+        $this->get($justificados)->assertOk()->assertDontSee('Reemplazo de contrata')->assertSee('Cobertura de vacante o cupo por contratar');
+        $this->assertSame($padron, DB::table('reemplazos_personal')->get()->toJson());
+        $this->assertSame($asignaciones, DB::table('dotacion_docente_asignaciones')->get()->toJson());
     }
 
     public function test_vacante_muestra_cursos_y_asignaturas_vigentes_y_guarda_el_perfil_docente(): void

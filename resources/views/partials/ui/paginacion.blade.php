@@ -1,7 +1,7 @@
 <footer class="slep-listing__footer">
     <p class="mb-0 slep-listing__muted">
         @if ($paginador->total())
-            Mostrando <strong>{{ $paginador->firstItem() }}–{{ $paginador->lastItem() }}</strong> de <strong>{{ $paginador->total() }}</strong> resultados.
+            Mostrando <strong>{{ $paginador->firstItem() }}–{{ $paginador->lastItem() }}</strong> de <strong>{{ $paginador->total() }}</strong> {{ $unidad ?? 'resultados' }}.
         @else
             No hay resultados para mostrar.
         @endif

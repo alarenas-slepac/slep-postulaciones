@@ -103,16 +103,24 @@ class DotacionInformeFunciones
         }
 
         $saldosCupos = [];
+        $asignacionesContrata = [];
         foreach ($movimientos->where('destino_id', $id) as $movimiento) {
             $vinculo = $movimiento->antecedente['destino_cupo'] ?? [];
             $bloque = $vinculo['bloque'] ?? $movimiento->bloque;
             $horas = (float) $movimiento->horas;
             $porFuncion = [];
             $rutCupo = DotacionEstablecimientoCalculator::normalizeRut($vinculo['persona'] ?? null);
-            $cupo = ($vinculo['tipo'] ?? '') === 'cupos' ? $nomina->get($rutCupo) : null;
-            if ($cupo && ! empty($cupo['cupo_contrata_id'])) {
-                $saldosCupos[$rutCupo][$bloque] ??= $this->saldoCupo($cupo, $vinculo, $bloque, $id, $anio);
-                [$cupo, $porFuncion] = $this->cubrirCupo($cupo, $saldosCupos[$rutCupo][$bloque], $horas);
+            $esReemplazo = ($vinculo['tipo'] ?? '') === 'contrata' && ! empty($vinculo['reemplazo_contrata']);
+            $cupo = ($vinculo['tipo'] ?? '') === 'cupos' || $esReemplazo ? $nomina->get($rutCupo) : null;
+            if ($cupo && ($esReemplazo || ! empty($cupo['cupo_contrata_id']))) {
+                if ($esReemplazo) {
+                    $asignacionesContrata[$rutCupo] ??= DotacionDisposicionDatos::asignacionesContrataMantenida(
+                        $cupo, DotacionDisposicionDatos::asignacionesDestinoPorBloque($cupo, $id, $anio)
+                    );
+                }
+                $saldosCupos[$rutCupo][$bloque] ??= $this->saldoCupo($cupo, $vinculo, $bloque, $id, $anio,
+                    $esReemplazo ? $asignacionesContrata[$rutCupo]->get($bloque, collect()) : null);
+                [$cupo, $porFuncion] = $this->cubrirCupo($cupo, $saldosCupos[$rutCupo][$bloque], $horas, $esReemplazo);
                 if ($cupo['horas_contrato'] > 0) {
                     $nomina->put($rutCupo, $cupo);
                 } else {
@@ -150,19 +158,22 @@ class DotacionInformeFunciones
         return $docente;
     }
 
-    private function saldoCupo(array $cupo, array $vinculo, string $bloque, int $id, int $anio): array
+    private function saldoCupo(array $cupo, array $vinculo, string $bloque, int $id, int $anio, ?Collection $contrata = null): array
     {
-        $asignaciones = DotacionDisposicionDatos::asignacionesDestinoPorBloque($cupo, $id, $anio)->get($bloque, collect());
+        $asignaciones = $contrata ?? DotacionDisposicionDatos::asignacionesDestinoPorBloque($cupo, $id, $anio)->get($bloque, collect());
         $grupos = $asignaciones->groupBy(fn ($a) => $this->grupo($a))->map(fn (Collection $filas) => (float) $filas->sum('horas_contrato'))->all();
 
-        return ['horas' => $grupos ? array_sum($grupos) : (float) ($vinculo['horas'] ?? $cupo['horas_contrato']), 'grupos' => $grupos];
+        return ['horas' => $grupos || $contrata !== null ? array_sum($grupos) : (float) ($vinculo['horas'] ?? $cupo['horas_contrato']),
+            'grupos' => $grupos];
     }
 
-    private function cubrirCupo(array $cupo, array &$saldo, float $horas): array
+    private function cubrirCupo(array $cupo, array &$saldo, float $horas, bool $esReemplazo = false): array
     {
         $cubiertas = max(0.0, min($horas, $cupo['horas_contrato'], $saldo['horas']));
         $cupo['horas_contrato'] = round($cupo['horas_contrato'] - $cubiertas, 2);
-        $cupo['horas_contrato_base'] = $cupo['horas_contrato'];
+        $cupo['horas_contrato_base'] = $esReemplazo
+            ? round($cupo['horas_contrato_base'] - $cubiertas, 2)
+            : $cupo['horas_contrato'];
         $saldo['horas'] = round($saldo['horas'] - $cubiertas, 2);
         $porFuncion = [];
         foreach ($saldo['grupos'] as $funcion => $disponibles) {

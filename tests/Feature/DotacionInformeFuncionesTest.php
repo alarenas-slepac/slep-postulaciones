@@ -215,6 +215,30 @@ class DotacionInformeFuncionesTest extends IsolatedSecurityTestCase
         $this->assertSame(21.0, $informe->fila($this->ee, 2027)['contrato_total']);
     }
 
+    public function test_reemplazo_de_contrata_cubre_solo_las_horas_mantenidas_en_la_proyeccion(): void
+    {
+        $destino = $this->establecimiento(99998);
+        $this->personal('99000010-K', 20, ['establecimiento_id' => $destino->id, 'rbd' => $destino->rbd, 'tipocontrato' => 'CONTRATA']);
+        $this->asignacion(2027, '99000010-K', 'plan_estudio', 'Aula sintética', 12, ['establecimiento_id' => $destino->id]);
+        $vinculo = ['destino_cupo' => ['bloque' => 'plan_estudio', 'tipo' => 'contrata', 'persona' => '99000010K',
+            'horas' => 12, 'reemplazo_contrata' => true]];
+        $this->destinar($destino, '99000001K', 'plan_estudio', 6)->update(['antecedente' => $vinculo]);
+        $extra = $this->destinar($destino, '99000002K', 'plan_estudio', 8);
+        $extra->update(['antecedente' => $vinculo]);
+
+        $informe = app(DotacionInformeFunciones::class);
+        $cubierta = $informe->fila($destino, 2027);
+        $this->assertSame(22.0, $cubierta['contrato_total']);
+        $this->assertSame(['docentes' => 2, 'horas' => 14.0], $cubierta['grupos']['aula']);
+        $this->assertSame(8.0, $cubierta['sin_asignar']);
+        $this->assertSame(12.0, (float) DotacionDocenteAsignacion::sum('horas_contrato'));
+
+        $extra->update(['anulada_at' => now()]);
+        $parcial = $informe->fila($destino, 2027);
+        $this->assertSame(20.0, $parcial['contrato_total']);
+        $this->assertSame(['docentes' => 2, 'horas' => 12.0], $parcial['grupos']['aula']);
+    }
+
     public function test_respeta_padron_del_anio_y_ultimo_mes_incluso_con_sep_mixto(): void
     {
         $this->personal('99000001-K', 40, ['mes' => 7, 'financiamiento' => 'SEP']);

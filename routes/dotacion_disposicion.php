@@ -23,6 +23,14 @@ Route::prefix('admin/dotacion-establecimiento/disposicion')->name('admin.dotacio
             ->whereNumber(['cupo', 'distribucion'])->name('vacantes.cobertura.update');
         Route::delete('/revision-2027/vacantes/{cupo}/cobertura', [DotacionRevision2027Controller::class, 'liberarCobertura'])
             ->whereNumber('cupo')->name('vacantes.cobertura.destroy');
+        Route::prefix('/revision-2027/contratas/{establecimiento}/{clave}')->name('contratas.cobertura.')
+            ->where(['establecimiento' => '[0-9]+', 'clave' => '[a-f0-9]{64}'])->group(function (): void {
+                Route::get('/opciones', [DotacionRevision2027Controller::class, 'opcionesReemplazo'])->name('opciones');
+                Route::post('/', [DotacionRevision2027Controller::class, 'asignarReemplazo'])->name('store');
+                Route::patch('/{distribucion}', [DotacionRevision2027Controller::class, 'ajustarReemplazo'])
+                    ->whereNumber('distribucion')->name('update');
+                Route::delete('/', [DotacionRevision2027Controller::class, 'liberarReemplazo'])->name('destroy');
+            });
         Route::get('/gestionar', 'gestionar')->name('gestionar');
         Route::post('/', 'store')->name('store');
         Route::put('/{distribucion}', 'update')->whereNumber('distribucion')->name('update');

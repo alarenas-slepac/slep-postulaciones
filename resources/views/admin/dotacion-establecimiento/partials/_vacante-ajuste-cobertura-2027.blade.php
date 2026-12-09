@@ -1,18 +1,24 @@
 @php
     $registro = $ajuste['registro'];
-    $volver = route($ruta, $filtrosVacantes).'#vacante-'.$ajuste['cupo'];
+    $contrataAjustar = $ajuste['contrata'] ?? null;
+    $referencia = $contrataAjustar ? 'contrata de '.$contrataAjustar['nombre'] : 'cupo #'.$ajuste['cupo'];
+    $parametros = $contrataAjustar
+        ? ['establecimiento' => $contrataAjustar['establecimiento_id'], 'clave' => $contrataAjustar['clave']]
+        : ['cupo' => $ajuste['cupo']];
+    $accion = $contrataAjustar ? 'contratas' : 'vacantes';
+    $volver = route($ruta, $filtrosVista).'#'.($contrataAjustar ? 'contrata-'.$contrataAjustar['id_modal'] : 'vacante-'.$ajuste['cupo']);
     $valorAnterior = fn ($campo, $normal = '') => is_scalar(old($campo)) ? old($campo) : $normal;
 @endphp
 <section class="slep-listing__panel" id="ajuste-vacante" aria-labelledby="ajuste-vacante-titulo">
     <div class="slep-listing__panel-header">
         <div>
-            <h2 id="ajuste-vacante-titulo">Modificar horas destinadas al cupo #{{ $ajuste['cupo'] }}</h2>
+            <h2 id="ajuste-vacante-titulo">{{ $contrataAjustar ? 'Modificar horas del reemplazo de '.$referencia : 'Modificar horas destinadas al '.$referencia }}</h2>
             <p class="mb-0 slep-listing__muted">{{ $registro->antecedente['nombre'] ?? 'Docente titular' }} · {{ $fmt($registro->horas) }} h destinadas</p>
         </div>
     </div>
     @if ($ajuste['maximo'] > 0)
         <form class="slep-listing__filters" method="POST" data-slep-saving="Guardando…"
-              action="{{ route('admin.dotacion-establecimiento.disposicion.vacantes.cobertura.update', ['cupo' => $ajuste['cupo'], 'distribucion' => $registro->id] + $filtrosCobertura) }}">
+              action="{{ route('admin.dotacion-establecimiento.disposicion.'.$accion.'.cobertura.update', $parametros + ['distribucion' => $registro->id] + $filtrosCobertura) }}">
             @csrf
             @method('PATCH')
             <input type="hidden" name="solicitud_uuid" value="{{ $valorAnterior('solicitud_uuid', $ajuste['uuid']) }}">
@@ -42,7 +48,7 @@
     @else
         <div class="slep-listing__filters">
             <p class="slep-listing__muted">Esta destinación no puede ajustarse con el saldo, la justificación y la revisión anual actuales.</p>
-            <a class="slep-listing__button slep-listing__button--secondary" href="{{ $volver }}">Volver al cupo</a>
+            <a class="slep-listing__button slep-listing__button--secondary" href="{{ $volver }}">Volver al listado</a>
         </div>
     @endif
 </section>

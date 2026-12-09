@@ -1,6 +1,32 @@
 import { selectQuery } from './slep-listados.js';
 
+function filtrarEstablecimientos() {
+    const comuna = document.getElementById('revision-comuna');
+    const establecimiento = document.getElementById('revision-ee');
+    const opciones = document.getElementById('revision-ee-opciones');
+    if (!comuna || !establecimiento || !opciones) return;
+
+    const actualizar = () => {
+        const actual = establecimiento.value;
+        const fragmento = opciones.content.cloneNode(true);
+        fragmento.querySelectorAll('optgroup').forEach(grupo => {
+            if (comuna.value) {
+                grupo.querySelectorAll('option').forEach(opcion => {
+                    if (opcion.dataset.comuna !== comuna.value) opcion.remove();
+                });
+            }
+            if (!grupo.children.length) grupo.remove();
+        });
+        establecimiento.replaceChildren(fragmento);
+        establecimiento.value = Array.from(establecimiento.options).some(opcion => opcion.value === actual) ? actual : '';
+        selectQuery(establecimiento).trigger('change.select2');
+    };
+    comuna.addEventListener('change', actualizar);
+    window.addEventListener('pageshow', actualizar);
+}
+
 document.addEventListener('DOMContentLoaded', () => {
+    filtrarEstablecimientos();
     const modal = document.getElementById('vacante-cobertura');
     if (!modal || !window.bootstrap?.Modal) return;
 
@@ -97,7 +123,7 @@ document.addEventListener('DOMContentLoaded', () => {
             mostrarSaldo(datos.saldo_formateado);
             pendientes.value = datos.horas_pendientes;
             if (datos.horas_pendientes <= 0) {
-                mensaje.textContent = 'La vacante ya está cubierta. Actualiza el listado para ver su estado.';
+                mensaje.textContent = 'Las horas ya están cubiertas. Actualiza el listado para ver su estado.';
             } else if (!datos.opciones.length) {
                 mensaje.textContent = nueva
                     ? 'Hay docentes elegibles para cubrir las horas pendientes. Revisa las otras formas de cobertura.'
@@ -132,7 +158,7 @@ document.addEventListener('DOMContentLoaded', () => {
         origen = enlace;
         const datos = enlace.dataset;
         form.action = datos.coberturaGuardar;
-        titulo.textContent = `Asignar docente al cupo #${datos.coberturaCupo}`;
+        titulo.textContent = datos.coberturaTitulo || `Asignar docente al cupo #${datos.coberturaCupo}`;
         mostrarSaldo(datos.coberturaSaldo);
         grupo.value = restaurar ? modal.dataset.grupoAnterior : '';
         nivel.value = area.value = pendientes.value = '';
