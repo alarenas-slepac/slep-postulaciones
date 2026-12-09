@@ -98,6 +98,7 @@ class DotacionProceso2027Calculator
             'ajuste_cobertura_plan' => 0.0,
             'titulares_asignadas' => 0.0,
             'contrata_asignadas' => 0.0,
+            'sin_calidad_asignadas' => 0.0,
             'sin_padron_asignadas' => 0.0,
             'por_asumir_asignadas' => 0.0,
             'redondeo_parvularia' => 0.0,
@@ -235,14 +236,9 @@ class DotacionProceso2027Calculator
         $docentesPorRut = $docentes->keyBy('rut_normalizado');
         $asignaciones = DotacionContratoPlanCalculator::consolidar(collect(data_get($data, 'asignacion.asignaciones', [])))
             ->filter(fn ($row) => DotacionAsignacionCalculator::esAsignacionDocenteReal($row))
-            ->sortBy(fn ($row) => match (true) {
-                DotacionReservaNoNormativa::esVinculacionTitularParvularia($row),
-                (string) data_get($row, 'tipo_asignacion') === 'reserva_no_normativa'
-                    && (string) data_get($row, 'subtipo_asignacion') === 'titular' => 0,
-                (string) data_get($row, 'tipo_asignacion') === 'reserva_no_normativa' => 1,
-                default => 2,
-            });
-        $horasClasificadasPorRut = [];
+            ->sortBy(fn ($row) => DotacionHorasPorCalidad::origen($row) !== null ? 0
+                : (data_get($row, 'tipo_asignacion') === 'reserva_no_normativa' ? 1 : 2));
+        $saldosPorRut = $docentesPorRut->map(fn ($docente) => $docente['jornada_por_calidad']['consideradas'])->all();
         $horasParvulariaPorRut = [];
         $asignacionesParaMaximo = DotacionContratoParvulariaCalculator::consolidarParaMaximo($asignaciones);
         foreach ($asignaciones as $indice => $asignacion) {
@@ -299,13 +295,9 @@ class DotacionProceso2027Calculator
                 }
             }
             if ($docente) {
-                // horas_asignadas_total ya contiene estas mismas filas. Para
-                // clasificar su origen se recorre el contrato desde cero.
-                $horasPrevias = $horasClasificadasPorRut[$rut] ?? 0.0;
-                $titularDisponible = max(0.0,
-                    min((float) $docente['horas_planta'], (float) $docente['horas_contrato']) - $horasPrevias
-                );
-                $titular = min($horas, $titularDisponible);
+                $imputadas = DotacionHorasPorCalidad::imputar($saldosPorRut[$rut], $horas, DotacionHorasPorCalidad::origen($asignacion));
+                $saldosPorRut[$rut] = DotacionHorasPorCalidad::restar($saldosPorRut[$rut], $imputadas);
+                $titular = $imputadas['titular'];
                 if ($bloque === 'bloque_2'
                     && ((string) data_get($asignacion, 'tipo_asignacion') !== 'reserva_no_normativa'
                         || (string) data_get($asignacion, 'subtipo_asignacion') === 'titular')
@@ -319,8 +311,8 @@ class DotacionProceso2027Calculator
                     }
                 }
                 $bloques[$bloque]['titulares_asignadas'] += $titular;
-                $bloques[$bloque]['contrata_asignadas'] += max(0.0, $horas - $titular);
-                $horasClasificadasPorRut[$rut] = $horasPrevias + $horas;
+                $bloques[$bloque]['contrata_asignadas'] += $imputadas['contrata'];
+                $bloques[$bloque]['sin_calidad_asignadas'] += max(0.0, $horas - $titular - $imputadas['contrata']);
             } else {
                 // Un registro sin contrato vigente no acredita calidad de
                 // contrata; se informa aparte para revisar su origen.
@@ -357,9 +349,11 @@ class DotacionProceso2027Calculator
                 continue;
             }
             $titular = min($redondeo, (float) ($docente['horas_titulares_disponibles'] ?? 0));
+            $contrata = min($redondeo - $titular, (float) ($docente['horas_contrata_disponibles'] ?? 0));
             $bloques['bloque_2']['redondeo_parvularia'] += $redondeo;
             $bloques['bloque_2']['redondeo_parvularia_titular'] += $titular;
-            $bloques['bloque_2']['redondeo_parvularia_contrata'] += $redondeo - $titular;
+            $bloques['bloque_2']['redondeo_parvularia_contrata'] += $contrata;
+            $bloques['bloque_2']['sin_calidad_asignadas'] += $redondeo - $titular - $contrata;
         }
 
         if ($usarResumenContractualPorComponente) {
@@ -403,6 +397,7 @@ class DotacionProceso2027Calculator
             $bloque['ajuste_cobertura_plan'] = round((float) $bloque['ajuste_cobertura_plan'], 2);
             $bloque['titulares_asignadas'] = round((float) $bloque['titulares_asignadas'], 2);
             $bloque['contrata_asignadas'] = round((float) $bloque['contrata_asignadas'], 2);
+            $bloque['sin_calidad_asignadas'] = round((float) $bloque['sin_calidad_asignadas'], 2);
             $bloque['sin_padron_asignadas'] = round((float) $bloque['sin_padron_asignadas'], 2);
             $bloque['redondeo_parvularia'] = round((float) $bloque['redondeo_parvularia'], 2);
             $bloque['titulares_con_redondeo'] = round($bloque['titulares_asignadas'] + $bloque['redondeo_parvularia_titular'], 2);
@@ -509,8 +504,9 @@ class DotacionProceso2027Calculator
             $motivo = (string) data_get($docente, 'exclusion_docente.motivo', '');
             $tramo = self::normalizar((string) ($docente['tramo'] ?? ''));
             $planta = max(0.0, (float) ($docente['horas_planta'] ?? 0));
-            $contrata = max(0.0, (float) ($docente['horas_contrata'] ?? 0));
             $asignadas = max(0.0, (float) ($docente['horas_asignadas_total'] ?? 0));
+            $jornada = DotacionHorasPorCalidad::jornada($docente);
+            $saldos = DotacionHorasPorCalidad::saldos($jornada, $asignadas);
             $tramoPreferente = preg_match('/\b(?:AVANZADO|EXPERTO (?:II|I|2|1))\b/', $tramo) === 1;
             $prioridad = match (true) {
                 DotacionDocenteExclusion::tieneFueroMaternal($docente['exclusion_docente'] ?? null)
@@ -532,9 +528,10 @@ class DotacionProceso2027Calculator
             $docente['prioridad_2027_label'] = $label;
             $docente['tramo'] = $docente['tramo'] ?? null;
             $docente['fecha_antiguedad'] = $docente['fecha_antiguedad'] ?? null;
+            $docente['jornada_por_calidad'] = $jornada;
             $docente['horas_disponibles'] = max(0.0, round((float) ($docente['horas_contrato'] ?? 0) - $asignadas, 2));
-            $docente['horas_titulares_disponibles'] = max(0.0, round($planta - min($planta, $asignadas), 2));
-            $docente['horas_contrata_disponibles'] = max(0.0, round($contrata - max(0.0, $asignadas - $planta), 2));
+            $docente['horas_titulares_disponibles'] = $saldos['titular'];
+            $docente['horas_contrata_disponibles'] = $saldos['contrata'];
             if ($docente['no_renovacion_activa'] ?? false) {
                 $docente['horas_disponibles'] = 0.0;
                 $docente['horas_titulares_disponibles'] = 0.0;

@@ -41,11 +41,11 @@ class DotacionDisposicionDatos
 
     public static function horasContrataMantenida(array $docente): array
     {
-        $planta = max(0.0, (float) ($docente['horas_planta'] ?? 0));
-        $contrata = min((float) ($docente['horas_contrata'] ?? 0), max(0.0, (float) ($docente['horas_contrato'] ?? 0) - $planta));
-        $comprometidas = max(0.0, (float) ($docente['horas_asignadas_total'] ?? 0) - $planta);
+        $jornada = DotacionHorasPorCalidad::jornada($docente);
+        $contrata = $jornada['consideradas']['contrata'];
+        $saldo = DotacionHorasPorCalidad::saldos($jornada, (float) ($docente['horas_asignadas_total'] ?? 0));
 
-        return ['contrata_considerada' => round($contrata, 2), 'contrata_mantenida' => round(min($contrata, $comprometidas), 2)];
+        return ['contrata_considerada' => $contrata, 'contrata_mantenida' => round($contrata - $saldo['contrata'], 2)];
     }
 
     public static function referenciasContratas(Establecimiento $establecimiento, Collection $docentes, int $anio): array
@@ -97,8 +97,11 @@ class DotacionDisposicionDatos
 
     public static function asignacionesContrataMantenida(array $docente, Collection $porBloque): Collection
     {
-        $planta = max(0, (int) round((float) ($docente['horas_planta'] ?? 0) * 100));
-        $contrata = (int) round(self::horasContrataMantenida($docente)['contrata_mantenida'] * 100);
+        $jornada = DotacionHorasPorCalidad::jornada($docente);
+        $libres = DotacionHorasPorCalidad::restar($jornada['consideradas'], $jornada['imputaciones_fijas']);
+        $saldo = DotacionHorasPorCalidad::saldos($jornada, (float) ($docente['horas_asignadas_total'] ?? 0));
+        $planta = (int) round($libres['titular'] * 100);
+        $contrata = (int) round(($libres['contrata'] - $saldo['contrata']) * 100);
         $ordenadas = collect(array_keys(self::BLOQUES))->mapWithKeys(fn ($bloque) => [
             $bloque => $porBloque->get($bloque, collect())->sortBy('id'),
         ]);
@@ -106,6 +109,9 @@ class DotacionDisposicionDatos
         // La jornada de planta se imputa antes de ofrecer las asignaciones a contrata.
         return $ordenadas->map(function (Collection $asignaciones) use (&$planta, &$contrata): Collection {
             return $asignaciones->map(function ($asignacion) use (&$planta, &$contrata) {
+                if (DotacionHorasPorCalidad::origen($asignacion) !== null) {
+                    return null;
+                }
                 $horas = max(0, (int) round((float) data_get($asignacion, 'horas_contrato', 0) * 100));
                 $horasPlanta = min($planta, $horas);
                 $planta -= $horasPlanta;
@@ -136,12 +142,16 @@ class DotacionDisposicionDatos
             return $mantenidas;
         }
 
-        // Las reservas y funciones protegidas también pueden mantener una contrata, aunque no sean reemplazables.
-        $otrasPorBloque = self::agruparAsignacionesPorBloque($docente, $otras);
-        foreach (array_keys(self::BLOQUES) as $bloque) {
-            $horas = min($restante, max(0, round((float) $otrasPorBloque->get($bloque, collect())->sum('horas_contrato'), 2)));
-            $mantenidas[$bloque] = round($mantenidas[$bloque] + $horas, 2);
-            $restante = round($restante - $horas, 2);
+        // Conserva la contrata comprometida por una reserva en su propio bloque.
+        [$reservasContrata, $funciones] = $otras->reject(fn ($a) => DotacionHorasPorCalidad::origen($a) === 'titular')
+            ->partition(fn ($a) => DotacionHorasPorCalidad::origen($a) === 'contrata');
+        foreach ([$reservasContrata, $funciones] as $grupo) {
+            $otrasPorBloque = self::agruparAsignacionesPorBloque($docente, $grupo);
+            foreach (array_keys(self::BLOQUES) as $bloque) {
+                $horas = min($restante, max(0, round((float) $otrasPorBloque->get($bloque, collect())->sum('horas_contrato'), 2)));
+                $mantenidas[$bloque] = round($mantenidas[$bloque] + $horas, 2);
+                $restante = round($restante - $horas, 2);
+            }
         }
 
         return $mantenidas;
@@ -245,6 +255,7 @@ class DotacionDisposicionDatos
                         'prioridad' => preg_match('/^([1-5])\./', $fila['prelacion'] ?? '', $grupo) ? (int) $grupo[1] : 6,
                         'contrato' => $contrato, 'contrato_total' => $fila['contrato_original'] ?? $contrato, 'horas' => $horas,
                         'contrato_por_tipo' => $fila['contrato_por_tipo'] ?? [],
+                        'contrato_considerado_por_tipo' => $fila['contrato_considerado_por_tipo'] ?? [],
                         'tipo' => $tipo === 'contrata' ? 'No renovación' : ($contrato === null ? 'Supresión sin clasificar' : ($total ? 'Supresión total' : 'Supresión parcial')),
                         'situacion' => 'Propuesta en revisión', 'fuente' => 'sobredotacion', 'fuente_id' => $registro?->id,
                         'justificacion' => $registro?->fundamentoCompleto() ?: 'Sin justificación',

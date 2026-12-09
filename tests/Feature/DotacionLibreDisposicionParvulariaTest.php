@@ -975,9 +975,17 @@ class DotacionLibreDisposicionParvulariaTest extends IsolatedSecurityTestCase
         if (! Schema::hasTable('dotacion_sobredotacion_justificaciones')) {
             (require database_path('migrations/2026_09_29_190000_create_dotacion_sobredotacion_justificaciones_table.php'))->up();
         }
+        if (! DotacionSobredotacionJustificacion::ensenanzaDisponible()) {
+            (require database_path('migrations/2026_11_11_140000_add_ensenanza_to_dotacion_justificaciones.php'))->up();
+        }
+        if (! Schema::hasTable('areas_desempeno')) {
+            (require database_path('migrations/2026_01_30_173934_create_areas_desempeno_tables.php'))->up();
+        }
+        $area = DB::table('areas_desempeno')->insertGetId(['nombre' => 'Área sintética de '.$block, 'estamento' => 'docente']);
         $response = app(DotacionSobredotacionJustificacionController::class)->store($this->request([
             'anio' => 2027, 'docente_rut' => $rut, 'bloque' => $block, 'tipo_horas' => $quality,
             'justificacion' => 'Fundamento sintético de contrato sin asignación para esta prueba.',
+            'nivel_ensenanza' => $block === 'plan_estudio' ? 'basica' : $block, 'areas_desempeno_ids' => [$area],
         ]), $this->ee);
         $this->assertNotNull($response->getSession()->get('success'));
     }

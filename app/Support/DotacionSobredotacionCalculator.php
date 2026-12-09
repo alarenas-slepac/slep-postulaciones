@@ -382,11 +382,11 @@ class DotacionSobredotacionCalculator
         // Se reutiliza la prelación del módulo sólo para presentar la nómina:
         // el cálculo y la distribución de necesidades conservan su orden original.
         $ordenPrelacion = DotacionProceso2027Calculator::docentesPriorizados($docentes->map(function (array $docente): array {
-            [$planta, $contrata] = self::contratoPorCalidad($docente, max(0.0, (float) ($docente['horas_contrato'] ?? 0)));
-            $docente['horas_planta'] = $planta;
-            $docente['horas_contrata'] = $contrata;
+            $consideradas = max(0.0, (float) ($docente['horas_contrato'] ?? 0));
+            [$planta, $contrata] = self::contratoPorCalidad($docente, $consideradas);
 
-            return $docente;
+            // Proyecta sólo las calidades consideradas para ordenar esta nómina.
+            return array_replace($docente, ['horas_planta' => $planta, 'horas_contrata' => $contrata, 'horas_contrato_base' => $consideradas]);
         }))->mapWithKeys(fn (array $docente, int $posicion) => [
             DotacionEstablecimientoCalculator::normalizeRut((string) ($docente['rut'] ?? '')) => $posicion,
         ]);
@@ -775,11 +775,9 @@ class DotacionSobredotacionCalculator
     /** @return array{0: float, 1: float} */
     private static function contratoPorCalidad(array $docente, float $horasContrato): array
     {
-        $horasPlanta = min($horasContrato, max(0.0, (float) ($docente['horas_planta'] ?? 0)));
-        $horasContrata = min(
-            max(0.0, $horasContrato - $horasPlanta),
-            max(0.0, (float) ($docente['horas_contrata'] ?? 0))
-        );
+        $consideradas = DotacionHorasPorCalidad::jornada($docente)['consideradas'];
+        $horasPlanta = $consideradas['titular'];
+        $horasContrata = $consideradas['contrata'];
         $sinClasificar = max(0.0, round($horasContrato - $horasPlanta - $horasContrata, 2));
 
         if ($sinClasificar > 0.0) {

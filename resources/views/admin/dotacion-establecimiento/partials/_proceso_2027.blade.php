@@ -160,6 +160,9 @@
                                 <td class="text-end text-primary">{{ $fmtProceso($bloque['contrata_con_redondeo'] ?? $bloque['contrata_asignadas']) }}</td>
                                 <td class="text-end {{ $bloque['sin_padron_asignadas'] > 0.01 ? 'text-warning fw-semibold' : '' }}">{{ $fmtProceso($bloque['sin_padron_asignadas']) }}</td>
                                 <td class="text-end fw-semibold">{{ $fmtProceso($bloque['asignadas_con_redondeo'] ?? $bloque['asignadas']) }}
+                                    @if (($bloque['sin_calidad_asignadas'] ?? 0) > 0)
+                                        <div class="small text-muted fw-normal">{{ $fmtProceso($bloque['sin_calidad_asignadas']) }} h sin imputación a titular o contrata</div>
+                                    @endif
                                     @if (($bloque['por_asumir_asignadas'] ?? 0) > 0.01)
                                         <div class="small text-muted fw-normal">Incluye {{ $fmtProceso($bloque['por_asumir_asignadas']) }} h de plaza por asumir, cubierta provisionalmente hasta asignar a una persona</div>
                                     @endif

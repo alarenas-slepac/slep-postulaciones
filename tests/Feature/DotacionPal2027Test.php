@@ -382,6 +382,24 @@ class DotacionPal2027Test extends IsolatedSecurityTestCase
         $this->assertSame(44.0, $row['R']);
     }
 
+    public function test_situacion_en_contrato_mixto_toma_titulares_y_las_asignaciones_usan_el_saldo(): void
+    {
+        $docente = $this->docente(['horas_contrato_base' => 44, 'horas_contrato' => 20, 'horas_planta' => 32,
+            'horas_contrata' => 12, 'horas_excluidas' => 24, 'exclusion_docente' => ['motivo' => 'horas_gremiales', 'horas' => 24],
+            'asignaciones' => [$this->asignacion(['tipo_asignacion' => 'funcion_directiva', 'horas_contrato' => 20])]]);
+        $filas = $this->reporte(['docentes' => [$docente]])['docentes'];
+        $this->assertSame(['Titular', 'Plazo Fijo', 'Titular'], array_column($filas, 'H'));
+        $this->assertSame([8.0, 12.0, 24.0], array_column($filas, 'R'));
+        $this->assertStringContainsString('24 h por situación 2027', $filas[2]['S']);
+
+        $docente['horas_contrato'] = 8;
+        $docente['horas_excluidas'] = $docente['exclusion_docente']['horas'] = 36;
+        $docente['asignaciones'][0]->horas_contrato = 8;
+        $filas = $this->reporte(['docentes' => [$docente]])['docentes'];
+        $this->assertSame(['Plazo Fijo', 'Titular', 'Plazo Fijo'], array_column($filas, 'H'));
+        $this->assertSame([8.0, 32.0, 4.0], array_column($filas, 'R'));
+    }
+
     public function test_bir_2027_se_excluye_de_personas_y_excel_individual_y_consolidado(): void
     {
         $normal = $this->docente(['rut' => '99000002-8', 'horas_contrato_base' => 44, 'horas_contrato' => 20,

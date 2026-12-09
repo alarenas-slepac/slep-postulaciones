@@ -107,14 +107,14 @@ El consolidado escribe las cuatro hojas por tramos, con un máximo explícito de
 | Docentes R | Funciones de General, situaciones 2027 y reservas/saldos titulares elegibles o a plazo fijo, clasificados como Otros |
 | Docentes S | Contrato de referencia, tramo distribuido, situación 2027 con contrato completo y horas consideradas/no necesarias, pendientes, detalle e incompatibilidades |
 
-Se consumen primero las horas titulares del docente y después las de plazo fijo.
-Los grupos se recorren en orden estable de sus primeras asignaciones por ID.
-Las reservas con origen contractual explícito apartan previamente su capacidad
-titular o a plazo fijo; las demás asignaciones consumen el contrato restante. El
-reparto es sólo una representación para el informe y no actualiza asignaciones ni
-la calidad jurídica del padrón. El conteo de personas se obtiene de la nómina, no
-de la cantidad de filas. Las personas que trabajan en dos establecimientos se
-mantienen en cada RBD, conforme al formato original.
+Las reservas con origen contractual explícito comprometen su capacidad titular
+o a plazo fijo. Las horas no necesarias de la situación se imputan primero al saldo
+titular disponible y después al saldo a plazo fijo. Las asignaciones ordinarias
+usan el contrato considerado que queda, también primero de titular y después de
+plazo fijo. Los grupos se recorren en orden estable de sus primeras asignaciones
+por ID. El cálculo conserva las asignaciones y las calidades jurídicas registradas
+en el padrón. El conteo de personas se obtiene de la nómina. Las personas que
+trabajan en dos establecimientos se mantienen en cada RBD.
 
 ### Docentes por contratar y directivos por asumir
 
@@ -255,11 +255,10 @@ fijo se presentan separadas. Observaciones identifica el motivo, las horas por
 situación, el contrato completo y la calidad correspondiente. También se cubren
 las situaciones que excluyen todo el contrato; no se crea una asignación en el SGA.
 
-Ejemplo: contrato completo 44 h, consideradas 20 h y situación 24 h; con 20 h
-asignadas a función directiva, el PAL informa esa fila y las 24 h en función Otros.
-La suma de J por docente es 44. Si el contrato es 32 h titular y 12 h a contrata,
-las 20 h consideradas consumen primero titular y las 24 h de situación se
-representan como 12 h Otros/Titular y 12 h Otros/Plazo Fijo.
+Con un contrato de 32 h titulares y 12 h a plazo fijo, una situación de 24 h
+se representa como 24 h Otros/Titular. Si las 20 h consideradas están asignadas
+a una función directiva, el PAL registra 8 h Directiva/Titular y 12 h
+Directiva/Plazo Fijo. La columna J suma 44 h por docente.
 
 ### Horas sin asignar y Sobredotación
 

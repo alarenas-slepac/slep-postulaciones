@@ -124,8 +124,8 @@ class DotacionPal2027ReservasTest extends IsolatedSecurityTestCase
             'horas_contrato' => 30, 'horas_excluidas' => 14, 'exclusion_docente' => ['motivo' => 'horas_gremiales', 'horas' => 14]]);
         $rows = $this->reporte($doc)['docentes'];
         $otros = array_values(array_filter($rows, fn ($r) => $r['G'] === 'Otros (Talleristas / Apoyo / etc.)'));
-        $this->assertSame(['Titular', 'Plazo Fijo'], array_column($otros, 'H'));
-        $this->assertSame([2.0, 12.0], array_column($otros, 'R'));
+        $this->assertSame(['Titular'], array_column($otros, 'H'));
+        $this->assertSame([14.0], array_column($otros, 'R'));
         $this->assertEquals(34, array_sum(array_column($rows, 'R')));
     }
 
