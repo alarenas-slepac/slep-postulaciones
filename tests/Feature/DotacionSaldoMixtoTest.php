@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Http\Controllers\Admin\DotacionAsignacionController;
 use App\Models\Curso;
 use App\Models\DotacionDocenteAsignacion;
+use App\Models\DotacionDocenteExclusion;
 use App\Models\DotacionProceso2027Configuracion;
 use App\Models\Establecimiento;
 use App\Models\EstablecimientoCurso;
@@ -123,6 +124,27 @@ class DotacionSaldoMixtoTest extends IsolatedSecurityTestCase
         $this->assertEquals(0, $this->docente()['horas_titulares_disponibles']);
         $this->assertEquals(1, $this->docente()['horas_contrata_disponibles']);
         $this->assertSame($contratos, DB::table('reemplazos_personal')->orderBy('id')->get()->toJson());
+    }
+
+    public function test_asigna_a_contrata_cuando_la_situacion_y_las_horas_previas_agotan_la_jornada_titular(): void
+    {
+        (require database_path('migrations/2026_08_24_090000_create_dotacion_docente_exclusiones_table.php'))->up();
+        $this->resetCalculators();
+        DotacionDocenteExclusion::create([
+            'establecimiento_id' => $this->ee->id, 'anio' => 2027, 'docente_rut' => '99000001-K',
+            'docente_rut_normalizado' => '99000001K', 'docente_nombre' => 'Persona sintética',
+            'motivo' => 'traslado', 'horas' => 1,
+        ]);
+
+        $this->assertEquals(0, $this->docente()['horas_titulares_disponibles']);
+        $this->assertEquals(2, $this->docente()['horas_contrata_disponibles']);
+        $this->store();
+
+        $bloque = DotacionProceso2027Calculator::resumen($this->ee, 2027)['bloques']['bloque_1'];
+        $this->assertSame(32.0, $bloque['titulares_asignadas']);
+        $this->assertSame(2.0, $bloque['contrata_asignadas']);
+        $this->assertSame(0.0, $bloque['sin_calidad_asignadas']);
+        $this->assertEquals(0, $this->docente()['horas_contrata_disponibles']);
     }
 
     public function test_editar_restituye_la_asignacion_y_permite_consumir_el_total_mixto(): void

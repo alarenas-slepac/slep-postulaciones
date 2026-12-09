@@ -52,6 +52,7 @@ class DotacionDocentesJustificados2027
             $totalJustificado = round(array_sum($porSuprimirAnual), 2);
             $mantenidas = $consideradas === null ? null : max(0, round((float) $consideradas - $totalJustificado, 2));
             $jornadas = $docente['contrato_por_tipo'] ?? [];
+            $jornadasConsideradas = ($docente['contrato_considerado_por_tipo'] ?? []) ?: $jornadas;
             $tipos = [];
             if ($porSuprimir['titular'] > 0) {
                 $tipos[] = match (true) {
@@ -72,7 +73,7 @@ class DotacionDocentesJustificados2027
                 'horas' => $horas, 'tipos' => $tipos,
                 'horas_por_tipo' => [
                     'contrato' => $this->desglosarContrato($total, $jornadas),
-                    'mantenidas' => $this->desglosarMantenidas($mantenidas, $consideradas, $jornadas, $porSuprimirAnual),
+                    'mantenidas' => $this->desglosarMantenidas($mantenidas, $consideradas, $jornadasConsideradas, $porSuprimirAnual),
                     'horas' => $porSuprimir,
                 ],
                 'destinaciones' => $filas->where('bloque', $bloque)->flatMap(fn ($fila) => $fila['historial'])

@@ -154,7 +154,8 @@ class DotacionPal2027
     {
         $docente['pal_nivel'] = $this->nivelDocente($ee, $docente);
         $base = max(0.0, (float) ($docente['horas_contrato'] ?? 0));
-        $capacidades = $this->capacidadesContrato($base, $docente);
+        $jornada = DotacionHorasPorCalidad::jornada($docente);
+        $capacidades = $this->capacidadesContrato($jornada['consideradas']);
         $grupos = $this->grupos($docente, $clasificarAsignacion);
         // Una reserva con origen explícito conserva su calidad aun si fue
         // creada antes o después de las asignaciones de aula.
@@ -195,7 +196,7 @@ class DotacionPal2027
             max(0.0, round(($titular['horas'] ?? 0) - ($titular['usadas'] ?? 0), 2)));
         [$filas, $reservasExcluidas] = $this->incorporarReservas($filas,
             (float) $docente['pal_titulares_justificadas'] - $docente['pal_sobredotacion_excluida']);
-        array_push($filas, ...$this->filasOtrasHoras($ee, $docente, $capacidades, $pendientes, $tablas, $clasificarAsignacion !== null));
+        array_push($filas, ...$this->filasOtrasHoras($ee, $docente, $jornada, $capacidades, $pendientes, $tablas, $clasificarAsignacion !== null));
         if ($filas === []) { $filas[] = $this->fila($ee, $docente, null, 0, $capacidades[0], $pendientes, $tablas); }
         foreach ($capacidades as $capacidad) {
             $saldo = max(0.0, round($capacidad['horas'] - $capacidad['usadas'], 2));
@@ -249,19 +250,19 @@ class DotacionPal2027
         return [$filas, $excluidas];
     }
 
-    private function capacidadesContrato(float $base, array $docente): array
+    private function capacidadesContrato(array $horasPorCalidad): array
     {
-        $titular = min($base, max(0.0, (float) ($docente['horas_planta'] ?? 0)));
-        $contrata = min(max(0, $base - $titular), max(0.0, (float) ($docente['horas_contrata'] ?? 0)));
         $capacidades = [];
-        foreach (['Titular' => $titular, 'Plazo Fijo' => $contrata, 'Otros' => max(0, $base - $titular - $contrata)] as $calidad => $horas) {
-            if ($horas > 0) { $capacidades[] = ['calidad' => $calidad, 'horas' => round($horas, 2), 'usadas' => 0.0]; }
+        foreach (['titular' => 'Titular', 'contrata' => 'Plazo Fijo', 'otras' => 'Otros'] as $clave => $calidad) {
+            if ($horasPorCalidad[$clave] > 0) {
+                $capacidades[] = ['calidad' => $calidad, 'horas' => $horasPorCalidad[$clave], 'usadas' => 0.0];
+            }
         }
         return $capacidades ?: [['calidad' => 'Otros', 'horas' => 0.0, 'usadas' => 0.0]];
     }
 
     /** Completa sólo el informe: conserva por separado situación y saldo sin asignar. */
-    private function filasOtrasHoras(Establecimiento $ee, array $docente, array $capacidades, float $pendientes, array $tablas, bool $detalleDotacion): array
+    private function filasOtrasHoras(Establecimiento $ee, array $docente, array $jornada, array $capacidades, float $pendientes, array $tablas, bool $detalleDotacion): array
     {
         $base = max(0.0, (float) ($docente['horas_contrato'] ?? 0));
         $situacion = $docente['exclusion_docente'] ?? null;
@@ -273,23 +274,24 @@ class DotacionPal2027
         }
         $motivo = $situacion['motivo_label'] ?? (\App\Models\DotacionDocenteExclusion::MOTIVOS[$situacion['motivo'] ?? ''] ?? 'Situación 2027');
         $consideradas = array_column($capacidades, null, 'calidad');
+        $porSituacion = array_column($this->capacidadesContrato($jornada['situacion']), 'horas', 'calidad');
         $filas = [];
-        foreach ($this->capacidadesContrato($completo, $docente) as $capacidad) {
+        foreach ($this->capacidadesContrato($jornada['original']) as $capacidad) {
             $actual = $consideradas[$capacidad['calidad']] ?? ['horas' => 0.0, 'usadas' => 0.0];
-            $porSituacion = max(0.0, round($capacidad['horas'] - $actual['horas'], 2));
+            $horasSituacion = $porSituacion[$capacidad['calidad']] ?? 0.0;
             $sinAsignar = in_array($capacidad['calidad'], ['Titular', 'Plazo Fijo'], true)
                 ? max(0.0, round($actual['horas'] - $actual['usadas']
                     - ($capacidad['calidad'] === 'Titular' ? $docente['pal_sobredotacion_excluida'] : 0), 2)) : 0.0;
-            $total = round($porSituacion + $sinAsignar, 2);
+            $total = round($horasSituacion + $sinAsignar, 2);
             if ($total <= 0) { continue; }
             $fila = $this->fila($ee, $docente, null, 0, $capacidad, $pendientes, $tablas);
             $fila['G'] = self::FUNCION_OTROS;
             $fila['R'] = $total;
             if ($detalleDotacion) {
-                $fila['_pal_dotacion']['R'] = ['tecnico_pedagogica' => $porSituacion, 'pendiente' => $sinAsignar];
+                $fila['_pal_dotacion']['R'] = ['tecnico_pedagogica' => $horasSituacion, 'pendiente' => $sinAsignar];
             }
             $detalle = [];
-            if ($porSituacion > 0) { $detalle[] = $porSituacion.' h por situación 2027: '.$motivo; }
+            if ($horasSituacion > 0) { $detalle[] = $horasSituacion.' h por situación 2027: '.$motivo; }
             if ($sinAsignar > 0) { $detalle[] = $sinAsignar.($capacidad['calidad'] === 'Titular'
                 ? ' h titulares sin asignación, sin justificación en Sobredotación' : ' h a plazo fijo sin asignación'); }
             $fila['S'] .= ' Clasificación para el informe PAL: '.$total.' h cronológicas no lectivas en FUNCIÓN '.self::FUNCION_OTROS
@@ -309,9 +311,9 @@ class DotacionPal2027
             $fondos = trim((string) data_get($a, 'subvencion', ''));
             $plan = in_array($tipo, ['plan_estudio', 'acompanamiento_parvularia'], true);
             $reserva = $tipo === 'reserva_no_normativa';
-            $reservaOrigen = $reserva ? match (data_get($a, 'subtipo_asignacion')) {
+            $reservaOrigen = match (DotacionHorasPorCalidad::origen($a)) {
                 'titular' => 'Titular', 'contrata' => 'Plazo Fijo', default => null,
-            } : null;
+            };
             $proporcion = (string) data_get($a, 'proporcion_aplicada', '');
             $columna = match (true) {
                 $reserva && strcasecmp($fondos, 'General') === 0 => 'reserva',

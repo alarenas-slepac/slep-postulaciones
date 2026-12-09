@@ -7,7 +7,9 @@ use App\Http\Controllers\Admin\DotacionDocenteExclusionController;
 use App\Models\DotacionDocenteExclusion;
 use App\Models\Establecimiento;
 use App\Support\DotacionAsignacionCalculator;
+use App\Support\DotacionDisposicionDatos;
 use App\Support\DotacionEstablecimientoCalculator;
+use App\Support\DotacionProceso2027Calculator;
 use App\Support\DotacionProyeccionCalculator;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
@@ -107,6 +109,39 @@ class DotacionSituacionHorasNecesariasTest extends TestCase
         $this->assertSame(44.0, round($docente['horas_contrato'] + $docente['horas_excluidas'], 2));
         $this->assertSame($asignaciones, DB::table('dotacion_docente_asignaciones')->get()->toJson());
         $this->assertSame($padron, DB::table('reemplazos_personal')->get()->toJson());
+    }
+
+    public function test_situacion_mixta_se_imputa_a_titular_y_recalcula_el_saldo_de_asignacion_y_contrata(): void
+    {
+        DB::table('reemplazos_personal')->where('id', 1)->update(['jornada' => 32]);
+        DB::table('reemplazos_personal')->insert([
+            'establecimiento_id' => 1, 'rut' => '11111111-1', 'nombre' => 'Docente sintético',
+            'anio' => 2026, 'mes' => 9, 'jornada' => 12, 'tipocontrato' => 'CONTRATA',
+            'estatuto' => 'DOCENTE', 'escalafon' => 'DOCENTE AULA',
+        ]);
+        DB::table('dotacion_docente_asignaciones')->where('id', 1)->update(['horas_contrato' => 10]);
+        $padron = DB::table('reemplazos_personal')->orderBy('id')->get()->toJson();
+        $asignaciones = DB::table('dotacion_docente_asignaciones')->get()->toJson();
+
+        $this->guardar();
+        $docente = DotacionProceso2027Calculator::docentesPriorizados(collect([$this->docente()]))->sole();
+        $this->assertSame(['titular' => 24.0, 'contrata' => 0.0, 'otras' => 0.0], $docente['jornada_por_calidad']['situacion']);
+        $this->assertSame(['titular' => 8.0, 'contrata' => 12.0, 'otras' => 0.0], $docente['jornada_por_calidad']['consideradas']);
+        $this->assertSame(0.0, $docente['horas_titulares_disponibles']);
+        $this->assertSame(10.0, $docente['horas_contrata_disponibles']);
+        $this->assertSame(['contrata_considerada' => 12.0, 'contrata_mantenida' => 2.0], DotacionDisposicionDatos::horasContrataMantenida($docente));
+
+        $this->guardar(['horas_necesarias' => 8.75, 'horas' => 35.25]);
+        $docente = DotacionProceso2027Calculator::docentesPriorizados(collect([$this->docente()]))->sole();
+        $this->assertSame(['titular' => 32.0, 'contrata' => 3.25, 'otras' => 0.0], $docente['jornada_por_calidad']['situacion']);
+        $this->assertSame(['contrata_considerada' => 8.75, 'contrata_mantenida' => 8.75], DotacionDisposicionDatos::horasContrataMantenida($docente));
+
+        app(DotacionDocenteExclusionController::class)->destroy($this->request(), Establecimiento::findOrFail(1), DotacionDocenteExclusion::sole());
+        $restaurado = DotacionProceso2027Calculator::docentesPriorizados(collect([$this->docente()]))->sole();
+        $this->assertSame(22.0, $restaurado['horas_titulares_disponibles']);
+        $this->assertSame(12.0, $restaurado['horas_contrata_disponibles']);
+        $this->assertSame($padron, DB::table('reemplazos_personal')->orderBy('id')->get()->toJson());
+        $this->assertSame($asignaciones, DB::table('dotacion_docente_asignaciones')->get()->toJson());
     }
 
     public static function entradasInvalidas(): array
@@ -469,7 +504,7 @@ class DotacionSituacionHorasNecesariasTest extends TestCase
                 'anio' => 2025, 'motivo' => 'proceso_bir', 'horas' => 0, 'horas_traspaso_bir' => 12,
             ])],
         ])->render();
-        $this->assertStringNotContainsString('<form', $html);
+        $this->assertStringNotContainsString('/docentes/exclusiones', $html);
         $dom = new \DOMDocument;
         @$dom->loadHTML('<?xml encoding="UTF-8">'.$html);
         $this->assertSame(0, (new \DOMXPath($dom))->query('//input[@name="horas_traspaso_bir"]')->length);

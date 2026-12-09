@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.09.755',
+    'current_version' => '2026.12.09.756',
     'entries' => [
+        [
+            'version' => '2026.12.09.756',
+            'title' => 'Imputación contable de horas titulares y a contrata',
+            'summary' => 'Imputa las situaciones docentes y las asignaciones primero al saldo titular disponible y después a contrata. Aplica el mismo desglose al cálculo de dotación y al PAL 2027.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani', 'funcionario_directivo_estab'],
+            'published_at' => '2026-12-09',
+        ],
         [
             'version' => '2026.12.09.755',
             'title' => 'Descarga Excel del informe de variación de aula',

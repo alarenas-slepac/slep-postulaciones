@@ -1422,9 +1422,7 @@ class DotacionAsignacionController extends Controller
                 === DotacionEstablecimientoCalculator::normalizeRut((string) ($persona['rut_normalizado'] ?? ''))
             ? $titularesGlobalesLiberadas : 0.0;
         $titularesGlobalesNuevas = $bloque === 'bloque_2' && $esNoNormativa
-            ? min($horas, $titularesRestituidas + max(0.0,
-                min((float) ($persona['horas_planta'] ?? 0), (float) ($persona['horas_contrato'] ?? 0))
-                    - (float) ($persona['horas_asignadas_total'] ?? 0)))
+            ? min($horas, $titularesRestituidas + (float) ($docenteProceso['horas_titulares_disponibles'] ?? 0))
             : 0.0;
         $noNormativasLiberadas = $current && ($current->estamento_cobertura ?? 'docente') === 'docente'
             && ((int) ($current->dotacion_funcion_id ?? 0) > 0

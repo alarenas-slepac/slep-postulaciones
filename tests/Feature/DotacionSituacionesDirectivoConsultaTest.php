@@ -163,7 +163,7 @@ class DotacionSituacionesDirectivoConsultaTest extends IsolatedSecurityTestCase
     {
         $anterior = new DotacionDocenteExclusion($this->situacion());
         $html = view('admin.dotacion-establecimiento.partials._docentes', [
-            'anio' => 2027, 'activeRole' => 'funcionario_directivo_estab',
+            'anio' => 2027, 'establecimiento' => Establecimiento::findOrFail(1), 'activeRole' => 'funcionario_directivo_estab',
             // Defensa visual aun si otro consumidor pasa la bandera equivocada.
             'canManageDocenteExclusiones' => true, 'docenteExclusionesTableReady' => true,
             'situacionesDocentesAnteriores' => ['99000001K' => $anterior],
@@ -184,7 +184,7 @@ class DotacionSituacionesDirectivoConsultaTest extends IsolatedSecurityTestCase
         DB::table('dotacion_docente_exclusiones')->insert($datos);
         $this->assertSame('fuero_maternal', DotacionDocenteExclusion::situacionesPorRut(1, 2026)['99000001K']->motivo);
         $html = view('admin.dotacion-establecimiento.partials._docentes', [
-            'anio' => 2027, 'activeRole' => 'funcionario_directivo_estab',
+            'anio' => 2027, 'establecimiento' => Establecimiento::findOrFail(1), 'activeRole' => 'funcionario_directivo_estab',
             'situacionesDocentesAnteriores' => DotacionDocenteExclusion::situacionesPorRut(1, 2026),
             'docentes' => collect([$this->docenteVista()]),
         ])->render();

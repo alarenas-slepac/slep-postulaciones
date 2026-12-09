@@ -209,7 +209,7 @@
                         $collapseId = 'docente-detalle-'.$loop->iteration;
                         $redondeoParvularia = (float) ($docente['redondeo_parvularia'] ?? 0);
                         $redondeoTitular = min($redondeoParvularia, (float) ($docente['horas_titulares_disponibles'] ?? 0));
-                        $redondeoContrata = $redondeoParvularia - $redondeoTitular;
+                        $redondeoContrata = min($redondeoParvularia - $redondeoTitular, (float) ($docente['horas_contrata_disponibles'] ?? 0));
                         $diferencia = $docente['diferencia'] === null ? null : round((float) $docente['diferencia'] - $redondeoParvularia, 2);
                         $horasAsignadasVisibles = round((float) $docente['horas_asignadas_total'] + $redondeoParvularia, 2);
                         $estado = $docente['estado_cuadratura'] ?? ['label' => 'Sin estado', 'class' => 'text-bg-secondary', 'detalle' => ''];
@@ -221,6 +221,8 @@
                         $horasContrata = (float) ($docente['horas_contrata'] ?? 0);
                         $horasContratoBaseDocente = (float) ($docente['horas_contrato_base'] ?? $docente['horas_contrato'] ?? 0);
                         $exclusionDocente = $docente['exclusion_docente'] ?? null;
+                        $jornadaPorCalidad = $docente['jornada_por_calidad'] ?? \App\Support\DotacionHorasPorCalidad::jornada($docente);
+                        $consideradasPorCalidad = $jornadaPorCalidad['consideradas'];
                         $formConErrores = $errors->any() && (int) old('anio') === (int) ($anio ?? $docente['anio'])
                             && old('docente_rut') === ($docente['rut'] ?? null) && old('motivo') !== null;
                         $errorAsignacionesDocente = $errors->any() && (string) old('detalle_asignaciones') === '1'
@@ -271,13 +273,13 @@
                             @if (($docente['registros_contrato'] ?? 1) > 1)
                                 <div class="small text-muted text-nowrap">{{ $docente['registros_contrato'] ?? 1 }} registros</div>
                             @endif
-                            @if ($horasPlanta > 0.01 || $horasContrata > 0.01)
+                            @if ($consideradasPorCalidad['titular'] > 0 || $consideradasPorCalidad['contrata'] > 0)
                                 <div class="d-flex flex-wrap justify-content-end gap-1 mt-1">
-                                    @if ($horasPlanta > 0.01)
-                                        <span class="badge text-bg-primary">Planta {{ $fmt($horasPlanta) }} h</span>
+                                    @if ($consideradasPorCalidad['titular'] > 0)
+                                        <span class="badge text-bg-primary">Planta {{ $fmt($consideradasPorCalidad['titular']) }} h</span>
                                     @endif
-                                    @if ($horasContrata > 0.01)
-                                        <span class="badge text-bg-info">{{ $esCupo ? 'Por contratar' : 'Contrata' }} {{ $fmt($horasContrata) }} h</span>
+                                    @if ($consideradasPorCalidad['contrata'] > 0)
+                                        <span class="badge text-bg-info">{{ $esCupo ? 'Por contratar' : 'Contrata' }} {{ $fmt($consideradasPorCalidad['contrata']) }} h</span>
                                     @endif
                                 </div>
                             @endif
@@ -340,7 +342,7 @@
                                                     <div class="mb-2"></div>
                                                 @endif
                                                 @if ($horasPlanta > 0.01 || $horasContrata > 0.01)
-                                                    <div class="small text-muted">Horas por calidad jurídica</div>
+                                                    <div class="small text-muted">Horas originales por calidad jurídica</div>
                                                     <div class="d-flex flex-wrap gap-1 mb-2">
                                                         @if ($horasPlanta > 0.01)
                                                             <span class="badge text-bg-primary">Planta: {{ $fmt($horasPlanta) }} h</span>
@@ -433,7 +435,7 @@
                                                     <div class="fw-semibold"><i class="bi bi-person-dash text-warning"></i> Situación docente</div>
                                                     <div class="small text-muted">Distribuya el contrato original entre horas necesarias y no necesarias. Las necesarias suman a Horas contrato aula, Educación Parvularia o Docente PIE según corresponda; las no necesarias quedan fuera de esos totales.</div>
                                                     <div class="small text-primary">Proceso BIR conserva el contrato completo en {{ $anio }}. Puede definir por separado cuántas horas de contrato se mantienen en {{ $anio + 1 }}.</div>
-                                                    <div class="small text-muted">Las horas asignadas no limitan ni se agregan a este aporte contractual. Las asignaciones registradas se conservan.</div>
+                                                    <div class="small text-muted">Las horas de la situación se imputan primero al saldo titular disponible y después a contrata. Las asignaciones registradas se conservan.</div>
                                                 </div>
                                                 @if ($exclusionDocente)
                                                     <span class="badge text-bg-warning">Situación vigente</span>

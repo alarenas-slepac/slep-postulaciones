@@ -52,11 +52,10 @@ class DotacionPlanTitularPrimero
             if ($rutActual !== null && $rut === $rutActual) {
                 $liberadas = DotacionContratoPlanCalculator::horasLiberadas(collect($docente['asignaciones'] ?? []), $current);
                 $asignadas = max(0.0, (float) ($docente['horas_asignadas_total'] ?? 0) - $liberadas);
-                $planta = max(0.0, (float) ($docente['horas_planta'] ?? 0));
-                $contrata = max(0.0, (float) ($docente['horas_contrata'] ?? 0));
+                $saldos = DotacionHorasPorCalidad::saldos($docente['jornada_por_calidad'] ?? DotacionHorasPorCalidad::jornada($docente), $asignadas);
                 $docente['horas_disponibles'] = max(0.0, round((float) ($docente['horas_contrato'] ?? 0) - $asignadas, 2));
-                $docente['horas_titulares_disponibles'] = max(0.0, round($planta - min($planta, $asignadas), 2));
-                $docente['horas_contrata_disponibles'] = max(0.0, round($contrata - max(0.0, $asignadas - $planta), 2));
+                $docente['horas_titulares_disponibles'] = $saldos['titular'];
+                $docente['horas_contrata_disponibles'] = $saldos['contrata'];
             }
 
             return $docente;

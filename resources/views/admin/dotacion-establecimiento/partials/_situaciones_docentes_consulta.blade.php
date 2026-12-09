@@ -40,6 +40,13 @@
                         @endif
                         <div class="small mt-2">Horas necesarias: <strong>{{ $fmt($docente['horas_contrato']) }} h</strong></div>
                         <div class="small mt-1">Horas no necesarias: <strong>{{ $fmt($exclusionDocente['horas']) }} h</strong></div>
+                        @if ($exclusionDocente['horas'] > 0)
+                            @php
+                                $horasSituacion = ($jornadaPorCalidad ?? \App\Support\DotacionHorasPorCalidad::jornada($docente))['situacion'];
+                                $calidadesSituacion = ['titular' => 'titulares', 'contrata' => 'a contrata', 'otras' => 'de otras calidades'];
+                            @endphp
+                            <div class="small text-muted mt-1">{{ collect($horasSituacion)->filter()->map(fn ($horas, $calidad) => $fmt($horas).' h '.$calidadesSituacion[$calidad])->implode(' · ') }}</div>
+                        @endif
                         @if (($exclusionDocente['motivo'] ?? '') === 'proceso_bir')
                             <div class="small mt-1">Horas definidas para dotación {{ $anioSituacion + 1 }}: <strong>{{ $fmt(min((float) $docente['horas_contrato'], (float) ($exclusionDocente['horas_traspaso_bir'] ?? $docente['horas_contrato']))) }} h</strong></div>
                         @endif
