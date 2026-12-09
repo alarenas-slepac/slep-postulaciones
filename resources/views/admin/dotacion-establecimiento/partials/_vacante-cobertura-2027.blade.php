@@ -2,9 +2,11 @@
     $gruposCobertura = \App\Services\Dotacion\DotacionVacanteCobertura2027::GRUPOS;
     $comunasCobertura = $establecimientos->pluck('comuna')->filter()->unique()->values();
     $areasCobertura = \App\Models\DotacionSobredotacionJustificacion::areasDocentesActivas();
+    $valorAnterior = fn ($campo) => $vacanteAsignar && is_scalar(old($campo)) ? old($campo) : '';
 @endphp
 <div class="modal fade" id="vacante-cobertura" tabindex="-1" aria-labelledby="vacante-cobertura-titulo" aria-hidden="true"
-     data-cupo-inicial="{{ $vacanteAsignar?->id }}">
+     data-cupo-inicial="{{ $vacanteAsignar?->id }}" data-grupo-anterior="{{ $valorAnterior('grupo') }}"
+     data-opcion-anterior="{{ $valorAnterior('opcion') }}" data-horas-anteriores="{{ $valorAnterior('horas') }}">
     <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
         <form class="modal-content" method="POST" data-slep-saving="Guardando…">
             @csrf
@@ -17,9 +19,9 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
             </div>
             <div class="modal-body">
-                @if ($vacanteAsignar && ($errors->has('opcion') || $errors->has('horas_pendientes') || $errors->has('grupo')))
+                @if ($vacanteAsignar && $errors->any())
                     <div class="slep-listing__notice slep-listing__notice--danger mb-3" id="vacante-cobertura-error" role="alert">
-                        {{ $errors->first('opcion') ?: ($errors->first('horas_pendientes') ?: $errors->first('grupo')) }}
+                        {{ $errors->first() }}
                     </div>
                 @endif
                 <label class="form-label" for="vacante-cobertura-grupo">Forma de cobertura <span class="text-danger" aria-hidden="true">*</span></label>
@@ -76,6 +78,16 @@
                         <option value="">Seleccione un docente</option>
                     </select>
                 </div>
+                <div class="mt-3" id="vacante-cobertura-cantidad" hidden>
+                    <label class="form-label" for="vacante-cobertura-horas">Horas a asignar <span class="text-danger" aria-hidden="true">*</span></label>
+                    <div class="slep-listing__input-unit">
+                        <input class="form-control" id="vacante-cobertura-horas" name="horas" type="number" min="0.01" step="0.01"
+                               aria-describedby="vacante-cobertura-horas-ayuda vacante-cobertura-exceso" required disabled>
+                        <span aria-hidden="true">h</span>
+                    </div>
+                    <div class="form-text" id="vacante-cobertura-horas-ayuda"></div>
+                    <p class="small text-warning-emphasis mb-0 mt-2" id="vacante-cobertura-exceso" role="status" hidden></p>
+                </div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="slep-listing__button slep-listing__button--secondary" data-bs-dismiss="modal">Cancelar</button>
@@ -84,3 +96,6 @@
         </form>
     </div>
 </div>
+@if ($vacanteAsignar)
+    <noscript><p class="slep-listing__notice slep-listing__notice--danger">Activa JavaScript para buscar docentes y registrar cobertura.</p></noscript>
+@endif

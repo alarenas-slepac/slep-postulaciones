@@ -65,8 +65,9 @@ function initialize(root) {
             article.dataset.cupoClave = cupo.clave;
             const title = document.createElement('strong');
             title.textContent = `${blocks[cupo.bloque] || cupo.bloque} · ${cupo.nombre}`;
+            const planificadas = cupo.planificadas ? ` · Otras coberturas: ${number.format(cupo.planificadas)} h` : '';
             article.append(title, paragraph(cupo.titulo, 'mb-1'), paragraph(cupo.areas.join(' / ') || 'Sin área informada', 'small mb-2'),
-                paragraph(`Requeridas: ${number.format(cupo.horas)} h · Ya destinadas: ${number.format(cupo.destinadas)} h · Disponibles: ${number.format(cupo.disponibles)} h`, 'my-2'));
+                paragraph(`Requeridas: ${number.format(cupo.horas)} h · Ya destinadas: ${number.format(cupo.destinadas)} h${planificadas} · Disponibles: ${number.format(cupo.disponibles)} h`, 'my-2'));
             const state = document.createElement('span');
             state.className = `slep-status-pill slep-status-pill--${cupo.disponibles > 0 ? 'info' : 'neutral'}`;
             state.textContent = cupo.estado;

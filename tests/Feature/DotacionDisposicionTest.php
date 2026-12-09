@@ -230,6 +230,7 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         $this->patch($this->url('vacantes.ensenanza.update', [1]))->assertForbidden();
         $this->getJson($this->url('vacantes.cobertura.opciones', ['cupo' => 1, 'grupo' => 'extension']))->assertForbidden();
         $this->post($this->url('vacantes.cobertura.store', [1]))->assertForbidden();
+        $this->patch($this->url('vacantes.cobertura.update', [1, 1]))->assertForbidden();
         $this->delete($this->url('vacantes.cobertura.destroy', [1]))->assertForbidden();
         $this->post($this->url('matricula.importar'))->assertForbidden();
         $this->get($this->url('gestionar', $this->payload()))->assertForbidden();
@@ -394,8 +395,8 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
             ->assertSee('data-cobertura-comuna="Comuna de destino"', false)->assertDontSee('Titular disponible')->assertDontSee('Contrata disponible');
         $this->app->make(DotacionDisposicionDatos::class)->shouldNotHaveReceived('datos');
         $extension = $this->getJson($this->url('vacantes.cobertura.opciones', ['cupo' => $id, 'grupo' => 'extension', 'comunas' => ['Comuna de destino']]))
-            ->assertOk()->assertJsonPath('horas_pendientes', 1200)->assertJsonCount(2, 'opciones');
-        $this->assertEqualsCanonicalizing(['Titular disponible', 'Contrata disponible'], array_column($extension->json('opciones'), 'nombre'));
+            ->assertOk()->assertJsonPath('horas_pendientes', 1200)->assertJsonCount(3, 'opciones');
+        $this->assertEqualsCanonicalizing(['Titular disponible', 'Contrata disponible', 'Supera el máximo'], array_column($extension->json('opciones'), 'nombre'));
         $this->assertStringContainsString('44 h con extensión', implode(' ', array_column($extension->json('opciones'), 'detalle')));
         $this->getJson($this->url('vacantes.cobertura.opciones', ['cupo' => $id, 'grupo' => 'extension', 'area' => $area]))
             ->assertOk()->assertJsonCount(1, 'opciones')->assertJsonPath('opciones.0.nombre', 'Titular disponible');
@@ -415,6 +416,22 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         $this->postJson($this->url('vacantes.cobertura.store', [$otro]), ['opcion' => $opcion, 'horas_pendientes' => 300])
             ->assertUnprocessable()->assertJsonValidationErrors('opcion');
         $this->get($this->url('revision-2027', ['vista' => 'vacantes']))->assertOk()->assertSee('12 h de extensión');
+        $vacantes = DB::table('dotacion_contrata_habilitaciones');
+        $planAnterior = json_decode((clone $vacantes)->where('id', $id)->value('cobertura_2027'), true);
+        $liberar = $this->url('vacantes.cobertura.destroy', [$id]);
+        $guardar = $this->url('vacantes.cobertura.store', [$id]);
+        $this->delete($liberar, ['cobertura' => $planAnterior['id']])->assertRedirect();
+        $this->post($guardar, ['grupo' => 'extension', 'opcion' => $opcion, 'horas_pendientes' => 1200, 'horas' => '4.25'])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $opcionParcial = hash('sha256', 'extension|99000003K');
+        $segundaExtension = ['grupo' => 'extension', 'opcion' => $opcionParcial, 'horas_pendientes' => 775];
+        $this->postJson($guardar, ['horas' => '7.76'] + $segundaExtension)->assertUnprocessable()->assertJsonValidationErrors('horas');
+        $this->post($guardar, ['horas' => '7.75'] + $segundaExtension)->assertRedirect()->assertSessionHasNoErrors();
+        $planes = json_decode((clone $vacantes)->where('id', $id)->value('cobertura_2027'), true);
+        $this->assertSame([4.25, 7.75], array_column($planes, 'horas'));
+        $this->delete($liberar, ['cobertura' => $planes[0]['id']])->assertRedirect();
+        $this->getJson($this->url('vacantes.cobertura.opciones', ['cupo' => $id, 'grupo' => 'extension']))
+            ->assertOk()->assertJsonPath('horas_pendientes', 425);
         $this->assertDatabaseHas('reemplazos_personal', ['rut' => '99000001-K', 'jornada' => 18]);
         $this->assertDatabaseCount('dotacion_docente_distribuciones', 0);
     }
@@ -442,7 +459,7 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
             $this->fila(['anio' => 2027, 'rut' => '99000002K', 'nombre' => 'Titular reciente', 'prioridad' => 3, 'fecha_antiguedad' => '2012-01-01']),
             $this->fila(['anio' => 2027, 'rut' => '99000003K', 'nombre' => 'Contrata con prelación posterior', 'prioridad' => 5, 'fecha_antiguedad' => '1998-01-01']),
             $this->fila(['anio' => 2027, 'rut' => '99000004K', 'nombre' => 'Docente de matrícula a la baja', 'origen_id' => $baja->id, 'rbd' => $baja->rbd, 'prioridad' => 2]),
-            $this->fila(['anio' => 2027, 'rut' => '99000005K', 'nombre' => 'Saldo insuficiente', 'horas' => 8]),
+            $this->fila(['anio' => 2027, 'rut' => '99000005K', 'nombre' => 'Docente con saldo parcial', 'horas' => 8]),
             $this->fila(['anio' => 2027, 'rut' => '99000006K', 'nombre' => 'Bloque diferente', 'bloque' => 'pie']),
             $this->fila(['anio' => 2027, 'rut' => '99000007K', 'nombre' => 'Justificación desactualizada', 'estado_justificacion' => 'Desactualizada']),
             $this->fila(['anio' => 2027, 'rut' => '99000008K', 'nombre' => 'Docente de matrícula que sube', 'origen_id' => $sube->id, 'rbd' => $sube->rbd,
@@ -451,9 +468,10 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         $id = $this->vacanteParaCobertura(12);
         $otro = $this->vacanteParaCobertura(12);
         $url = fn ($grupo, $filtros = []) => $this->url('vacantes.cobertura.opciones', ['cupo' => $id, 'grupo' => $grupo] + $filtros);
-        $destinacion = $this->getJson($url('destinacion', ['comunas' => ['Comuna A']]))->assertOk()->assertJsonCount(3, 'opciones');
-        $this->assertSame(['Titular antigua', 'Titular reciente', 'Contrata con prelación posterior'], array_column($destinacion->json('opciones'), 'nombre'));
-        $this->assertEqualsCanonicalizing(['opcion', 'nombre', 'detalle'], array_keys($destinacion->json('opciones.0')));
+        $destinacion = $this->getJson($url('destinacion', ['comunas' => ['Comuna A']]))->assertOk()->assertJsonCount(4, 'opciones');
+        $this->assertSame(['Titular antigua', 'Titular reciente', 'Docente con saldo parcial', 'Contrata con prelación posterior'], array_column($destinacion->json('opciones'), 'nombre'));
+        $this->assertEqualsCanonicalizing(['opcion', 'nombre', 'detalle', 'horas_maximas'], array_keys($destinacion->json('opciones.0')));
+        $destinacion->assertJsonPath('opciones.2.horas_maximas', 800);
         $filtrado = $this->getJson($url('destinacion', ['comunas' => ['Comuna A', 'Comuna B'], 'nivel' => 'basica', 'area' => $area]))
             ->assertOk()->assertJsonCount(2, 'opciones');
         $this->assertSame(['Titular antigua', 'Docente de matrícula que sube'], array_column($filtrado->json('opciones'), 'nombre'));
@@ -507,9 +525,11 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
 
         $this->get($this->url('index', ['anio' => 2027, 'bloque' => 'pie', 'comuna' => 'Comuna Á', 'area' => $area]))
             ->assertOk()->assertSee('Docente diferencial disponible');
-        $respuesta = $this->getJson($url)->assertOk()->assertJsonCount(1, 'opciones')
-            ->assertJsonPath('opciones.0.nombre', 'Docente diferencial disponible')->assertJsonPath('opciones.0.opcion', $opcion);
-        $this->assertStringContainsString('Horas de origen: PIE', $respuesta->json('opciones.0.detalle'));
+        $respuesta = $this->getJson($url)->assertOk()->assertJsonCount(2, 'opciones');
+        $elegibles = collect($respuesta->json('opciones'))->keyBy('nombre');
+        $this->assertSame($opcion, $elegibles['Docente diferencial disponible']['opcion']);
+        $this->assertSame(3500, $elegibles['Docente con 35 horas']['horas_maximas']);
+        $this->assertStringContainsString('Horas de origen: PIE', $elegibles['Docente diferencial disponible']['detalle']);
         $this->getJson($this->url('vacantes.cobertura.opciones', ['cupo' => $id, 'grupo' => 'nueva']))
             ->assertOk()->assertJsonCount(0, 'opciones');
 
@@ -525,7 +545,9 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         $this->assertSame('plan_estudio', $distribucion->antecedente['destino_cupo']['bloque']);
         $this->assertSame($this->claveCupo('plan_estudio', 'VACANTE_'.$id), $distribucion->antecedente['destino_cupo']['clave']);
         $this->getJson($url)->assertOk()->assertJsonPath('horas_pendientes', 0);
-        $this->getJson($this->url('vacantes.cobertura.opciones', ['cupo' => $otra] + $filtros))->assertOk()->assertJsonCount(0, 'opciones');
+        $restantes = $this->getJson($this->url('vacantes.cobertura.opciones', ['cupo' => $otra] + $filtros))
+            ->assertOk()->assertJsonCount(2, 'opciones')->json('opciones');
+        $this->assertSame(200, collect($restantes)->firstWhere('opcion', $opcion)['horas_maximas']);
         $restante = app(DocentesDisposicionService::class)->detalle($this->fuentes[0]);
         $this->assertEquals(2, $restante['saldo']);
     }
@@ -546,6 +568,80 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         $this->getJson($opciones)->assertOk()->assertJsonPath('horas_pendientes', 0)->assertJsonCount(0, 'opciones');
         $this->delete($this->url('vacantes.cobertura.destroy', [$id]), ['cobertura' => $plan['id']])->assertRedirect();
         $this->assertDatabaseHas('dotacion_contrata_habilitaciones', ['id' => $id, 'cobertura_2027' => null]);
+    }
+
+    public static function bloquesVacantes(): array
+    {
+        return array_map(fn ($bloque) => [$bloque], array_keys(DotacionDisposicionDatos::BLOQUES));
+    }
+
+    #[DataProvider('bloquesVacantes')]
+    public function test_cobertura_por_horas_ajuste_y_liberacion_de_destinaciones(string $bloque): void
+    {
+        $this->habilitarCoberturaVacantes();
+        foreach ([$this->origen, $this->destino] as $ee) {
+            app(DotacionRevisionService::class)->finalizar($ee->id, 2027, auth()->id());
+        }
+        DB::table('dotacion_matricula_revision_2027')->insert([
+            'rbd' => $this->origen->rbd, 'comuna' => 'Comuna sintética', 'equipo' => 'UATP', 'matricula' => 'mantiene',
+        ]);
+        $this->fuentes = [
+            $this->fila(['anio' => 2027, 'bloque' => $bloque, 'horas' => 7.5]),
+            $this->fila(['anio' => 2027, 'bloque' => $bloque, 'rut' => '99000002K', 'nombre' => 'Segundo docente sintético']),
+        ];
+        $cupo = $this->vacanteParaCobertura(12, $bloque);
+        $otro = $this->vacanteParaCobertura(12, $bloque);
+        $lista = ['vista' => 'vacantes', 'bloque' => $bloque, 'establecimiento_id' => $this->destino->id];
+        $opciones = $this->url('vacantes.cobertura.opciones', ['cupo' => $cupo, 'grupo' => 'destinacion']);
+        $guardar = $this->url('vacantes.cobertura.store', [$cupo]);
+        $liberar = $this->url('vacantes.cobertura.destroy', [$cupo]);
+        $primera = ['grupo' => 'destinacion', 'horas_pendientes' => 1200, 'horas' => '4.25',
+            'opcion' => hash('sha256', 'destino|'.DocentesDisposicionService::clave($this->fuentes[0]))];
+        $this->getJson($opciones)->assertOk()->assertJsonCount(2, 'opciones')
+            ->assertJsonPath('opciones.0.horas_maximas', 750);
+        $this->post($guardar, $primera)->assertRedirect()->assertSessionHasNoErrors();
+        $this->postJson($guardar, $primera)->assertUnprocessable()->assertJsonValidationErrors('opcion');
+        $this->getJson($opciones)->assertOk()->assertJsonPath('horas_pendientes', 775);
+        $this->get($this->url('revision-2027', $lista))->assertOk()->assertSee('7,75 h pendientes')->assertSee('Asignar docente');
+
+        $segunda = ['grupo' => 'destinacion', 'horas_pendientes' => 775, 'horas' => '14.00',
+            'opcion' => hash('sha256', 'destino|'.DocentesDisposicionService::clave($this->fuentes[1]))];
+        $this->postJson($guardar, ['horas' => '20.01'] + $segunda)->assertUnprocessable()->assertJsonValidationErrors('horas');
+        $this->post($guardar, $segunda)->assertRedirect()->assertSessionHasNoErrors();
+        $this->getJson($opciones)->assertOk()->assertJsonPath('horas_pendientes', 0);
+        [$primera, $segunda] = DotacionDocenteDistribucion::orderBy('id')->get()->all();
+
+        $this->get($this->url('revision-2027', $lista + ['ajustar' => $primera->id]))
+            ->assertOk()->assertSee('Modificar horas destinadas al cupo')->assertSee('7,50 h, incluidas las ya registradas')
+            ->assertSee('6,25 h sobre lo requerido')->assertSee('Liberar');
+        $cambio = ['horas' => '7.50', 'solicitud_uuid' => (string) Str::uuid(), 'motivo_correccion' => 'Aumento de horas justificadas.'];
+        $ajustar = $this->url('vacantes.cobertura.update', [$cupo, $primera->id]);
+        $this->patchJson($this->url('vacantes.cobertura.update', [$otro, $primera->id]), $cambio)->assertNotFound();
+        $this->patchJson($ajustar, ['horas' => '7.51'] + $cambio)->assertUnprocessable()->assertJsonValidationErrors('horas');
+        $this->patch($ajustar, $cambio)->assertRedirect()->assertSessionHasNoErrors();
+        $this->patch($ajustar, $cambio)->assertRedirect()->assertSessionHasNoErrors();
+        $actual = DotacionDocenteDistribucion::where('reemplaza_id', $primera->id)->sole();
+        $this->assertSame('7.50', $actual->horas);
+        $this->assertNotNull($primera->fresh()->anulada_at);
+
+        $this->delete($this->url('vacantes.cobertura.destroy', [$otro]), ['cobertura' => $segunda->solicitud_uuid])->assertStatus(409);
+        $this->delete($liberar, ['cobertura' => $segunda->solicitud_uuid])->assertRedirect();
+        $this->getJson($opciones)->assertOk()->assertJsonPath('horas_pendientes', 450)
+            ->assertJsonPath('opciones.0.horas_maximas', 2000);
+        $this->assertSame(auth()->id(), $segunda->fresh()->anulada_by);
+        $this->assertNull($actual->fresh()->anulada_at);
+        $this->assertDatabaseCount('dotacion_docente_distribuciones', 3);
+
+        $plan = ['id' => (string) Str::uuid(), 'tipo' => 'extension', 'horas' => 4.5, 'rut' => '99000003K', 'nombre' => 'Extensión sintética'];
+        DB::table('dotacion_contrata_habilitaciones')->where('id', $cupo)->update(['cobertura_2027' => json_encode($plan)]);
+        $this->necesidades[$this->destino->id] = $this->referenciasCupo(12, $bloque, 'VACANTE_'.$cupo);
+        $destinos = app(DocentesDisposicionService::class)->destinos(2027, $bloque, $this->origen->id);
+        $referencia = $destinos->sole()['cupos_destino'][0];
+        $this->assertEquals(4.5, $referencia['planificadas']);
+        $this->assertEquals(0, $referencia['disponibles']);
+        $this->getJson($opciones)->assertOk()->assertJsonPath('horas_pendientes', 0);
+        $this->delete($liberar, ['cobertura' => $plan['id']])->assertRedirect();
+        $this->getJson($opciones)->assertOk()->assertJsonPath('horas_pendientes', 450);
     }
 
     public function test_vacante_muestra_cursos_y_asignaturas_vigentes_y_guarda_el_perfil_docente(): void

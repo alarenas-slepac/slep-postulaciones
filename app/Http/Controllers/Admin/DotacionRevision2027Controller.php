@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\DotacionSobredotacionJustificacion;
 use App\Services\Dotacion\DocentesDisposicionService;
 use App\Services\Dotacion\DotacionMatriculaRevision2027;
+use App\Services\Dotacion\DotacionRevisionService;
 use App\Services\Dotacion\DotacionVacanteCobertura2027;
 use App\Services\Dotacion\DotacionVacanteEnsenanza2027;
 use App\Support\DotacionDisposicionDatos;
@@ -15,12 +16,13 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class DotacionRevision2027Controller extends Controller
 {
-    public function index(Request $request, DotacionVacanteEnsenanza2027 $ensenanza)
+    public function index(Request $request, DotacionVacanteEnsenanza2027 $ensenanza, DocentesDisposicionService $disposicion)
     {
         $filtros = $request->validate([
             'vista' => ['nullable', Rule::in(['contratas', 'vacantes'])],
@@ -56,11 +58,27 @@ class DotacionRevision2027Controller extends Controller
         $coberturaDisponible = $vacantes !== null && DotacionVacanteCobertura2027::disponible();
         $coberturas = $coberturaDisponible ? DotacionVacanteCobertura2027::resumen($vacantes->getCollection()) : collect();
         $vacanteAsignar = $coberturaDisponible ? $vacantes->getCollection()->firstWhere('id', $request->integer('asignar')) : null;
+        $ajuste = null;
+        if ($coberturaDisponible && ($idAjuste = $request->integer('ajustar')) > 0) {
+            foreach ($coberturas as $idCupo => $resumen) {
+                $registro = $resumen['destinaciones']->where('tipo_horas', 'titular')->firstWhere('id', $idAjuste);
+                if (! $registro) {
+                    continue;
+                }
+                $origen = $disposicion->detalle($registro->antecedente);
+                $maximo = $origen && $origen['finalizado'] && ($origen['estado_justificacion'] ?? null) === 'Vigente'
+                    && DotacionRevisionService::finalizado((int) $registro->destino_id, 2027)
+                    ? max(0, round($origen['horas'] - $origen['distribuidas'] + (float) $registro->horas, 2))
+                    : 0;
+                $ajuste = ['cupo' => $idCupo, 'registro' => $registro, 'maximo' => $maximo, 'uuid' => (string) Str::uuid()];
+                break;
+            }
+        }
 
         return view('admin.dotacion-establecimiento.revision-2027', compact(
             'vista', 'bloque', 'filtros', 'establecimientos', 'escuelas', 'contratas', 'vacantes', 'perfiles',
             'ensenanzaDisponible', 'cupoEditar', 'nivelesEnsenanza', 'opcionesAreas',
-            'coberturaDisponible', 'coberturas', 'vacanteAsignar'
+            'coberturaDisponible', 'coberturas', 'vacanteAsignar', 'ajuste'
         ) + ['bloques' => DotacionDisposicionDatos::BLOQUES, 'matriculaDisponible' => DotacionMatriculaRevision2027::disponible()]);
     }
 
@@ -86,7 +104,7 @@ class DotacionRevision2027Controller extends Controller
         return response()->json([
             'horas_pendientes' => $saldo,
             'saldo_formateado' => DotacionEstablecimientoCalculator::formatHoras($saldo / 100),
-            'opciones' => $opciones->map(fn ($opcion) => array_intersect_key($opcion, array_flip(['opcion', 'nombre', 'detalle']))),
+            'opciones' => $opciones->map(fn ($opcion) => array_intersect_key($opcion, array_flip(['opcion', 'nombre', 'detalle', 'horas_maximas']))),
         ])->header('Cache-Control', 'no-store, private');
     }
 
@@ -96,12 +114,14 @@ class DotacionRevision2027Controller extends Controller
             $datos = $request->validate([
                 'opcion' => ['required', 'string', 'regex:/^(?:nueva|[a-f0-9]{64})$/D'],
                 'horas_pendientes' => ['required', 'integer', 'between:1,4400'],
+                'horas' => ['sometimes', 'required', 'numeric', 'decimal:0,2', 'gt:0', 'max:999999.99'],
                 'grupo' => ['nullable', 'string', Rule::in(array_keys(DotacionVacanteCobertura2027::GRUPOS))],
             ], [], ['opcion' => 'forma de cobertura', 'grupo' => 'tipo de cobertura']);
-            $cobertura->guardar($cupo, $datos['opcion'], (int) $datos['horas_pendientes'], (int) $request->user()->id, $datos['grupo'] ?? null);
+            $cobertura->guardar($cupo, $datos['opcion'], (int) $datos['horas_pendientes'], (int) $request->user()->id,
+                $datos['grupo'] ?? null, isset($datos['horas']) ? (int) round((float) $datos['horas'] * 100) : null);
         } catch (ValidationException $error) {
             if (! $request->expectsJson()) {
-                $error->redirectTo($this->volverVacante($request, $cupo, true)->getTargetUrl());
+                $error->redirectTo($this->volverVacante($request, $cupo, ['asignar' => $cupo])->getTargetUrl());
             }
 
             throw $error;
@@ -110,15 +130,34 @@ class DotacionRevision2027Controller extends Controller
         return $this->volverVacante($request, $cupo)->with('cobertura_guardada', 'Se registró la cobertura de la vacante.');
     }
 
+    public function ajustarCobertura(Request $request, int $cupo, int $distribucion, DotacionVacanteCobertura2027 $cobertura)
+    {
+        try {
+            $datos = $request->validate([
+                'horas' => ['required', 'numeric', 'decimal:0,2', 'gt:0', 'max:999999.99'],
+                'solicitud_uuid' => ['required', 'uuid'],
+                'motivo_correccion' => ['required', 'string', 'min:10', 'max:1000'],
+            ], [], ['motivo_correccion' => 'motivo del ajuste']);
+            $cobertura->ajustarHoras($cupo, $distribucion, $datos, (int) $request->user()->id);
+        } catch (ValidationException $error) {
+            if (! $request->expectsJson()) {
+                $error->redirectTo($this->volverVacante($request, $cupo, ['ajustar' => $distribucion])->getTargetUrl());
+            }
+            throw $error;
+        }
+
+        return $this->volverVacante($request, $cupo)->with('cobertura_guardada', 'Se actualizaron las horas de la destinación.');
+    }
+
     public function liberarCobertura(Request $request, int $cupo, DotacionVacanteCobertura2027 $cobertura)
     {
         $id = $request->validate(['cobertura' => ['required', 'uuid']])['cobertura'];
-        $cobertura->liberar($cupo, $id);
+        $cobertura->liberar($cupo, $id, (int) $request->user()->id);
 
-        return $this->volverVacante($request, $cupo)->with('cobertura_guardada', 'La vacante vuelve a estar disponible por las horas liberadas.');
+        return $this->volverVacante($request, $cupo)->with('cobertura_guardada', 'Se liberaron las horas de esta cobertura.');
     }
 
-    private function volverVacante(Request $request, int $cupo, bool $asignar = false)
+    private function volverVacante(Request $request, int $cupo, array $accion = [])
     {
         $vacante = DotacionVacanteCobertura2027::consulta()->where('id', $cupo)->first();
         // Los filtros proceden de la vista de origen y no alteran el cupo seleccionado.
@@ -126,12 +165,10 @@ class DotacionRevision2027Controller extends Controller
 
         $parametros = [
             'vista' => 'vacantes', 'bloque' => $vacante?->bloque,
-        ] + $filtros;
-        if ($asignar) {
-            $parametros['asignar'] = $cupo;
-        }
+        ] + $filtros + $accion;
 
-        return redirect()->route('admin.dotacion-establecimiento.disposicion.revision-2027', $parametros)->withFragment('vacante-'.$cupo);
+        return redirect()->route('admin.dotacion-establecimiento.disposicion.revision-2027', $parametros)
+            ->withFragment(isset($accion['ajustar']) ? 'ajuste-vacante' : 'vacante-'.$cupo);
     }
 
     public function actualizarEnsenanza(Request $request, int $cupo)

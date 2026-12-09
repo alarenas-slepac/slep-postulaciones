@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.07.749',
+    'current_version' => '2026.12.09.750',
     'entries' => [
+        [
+            'version' => '2026.12.09.750',
+            'title' => 'Cobertura por horas de vacantes docentes 2027',
+            'summary' => 'Permite cubrir cupos de Planes de Estudio, PIE y Educación Parvularia con varios docentes, elegir las horas y liberar cada cobertura. Las destinaciones pueden superar la necesidad del cupo hasta el saldo de origen. Los titulares pueden ajustar sus horas destinadas en el mismo cupo con historial.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
+            'published_at' => '2026-12-09',
+        ],
         [
             'version' => '2026.12.07.749',
             'title' => 'Cobertura de vacantes en Educación Especial',
