@@ -171,7 +171,7 @@ class DotacionRevision2027Controller extends Controller
     {
         try {
             $datos = $request->validate([
-                'opcion' => ['required', 'string', 'regex:/^(?:nueva|[a-f0-9]{64})$/D'],
+                'opcion' => ['required', 'string', 'regex:/^(?:nueva|'.DotacionVacanteCobertura2027::CONFIANZA_ADP.'|[a-f0-9]{64})$/D'],
                 'horas_pendientes' => ['required', 'integer', 'between:1,4400'],
                 'horas' => ['sometimes', 'required', 'numeric', 'decimal:0,2', 'gt:0', 'max:999999.99'],
                 'grupo' => ['nullable', 'string', Rule::in(array_keys(DotacionVacanteCobertura2027::GRUPOS))],

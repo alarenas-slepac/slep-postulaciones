@@ -402,6 +402,8 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
             ->assertOk()->assertJsonPath('horas_pendientes', 1200)->assertJsonCount(3, 'opciones');
         $this->assertEqualsCanonicalizing(['Titular disponible', 'Contrata disponible', 'Supera el máximo'], array_column($extension->json('opciones'), 'nombre'));
         $this->assertStringContainsString('44 h con extensión', implode(' ', array_column($extension->json('opciones'), 'detalle')));
+        $this->getJson($this->url('vacantes.cobertura.opciones', ['cupo' => $id, 'grupo' => 'confianza_adp']))
+            ->assertOk()->assertJsonCount(1, 'opciones')->assertJsonPath('opciones.0.opcion', 'confianza_adp');
         $this->getJson($this->url('vacantes.cobertura.opciones', ['cupo' => $id, 'grupo' => 'extension', 'area' => $area]))
             ->assertOk()->assertJsonCount(1, 'opciones')->assertJsonPath('opciones.0.nombre', 'Titular disponible');
         $this->getJson($this->url('vacantes.cobertura.opciones', ['cupo' => $id, 'grupo' => 'extension', 'area' => $area + 1]))
@@ -572,6 +574,42 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         $this->getJson($opciones)->assertOk()->assertJsonPath('horas_pendientes', 0)->assertJsonCount(0, 'opciones');
         $this->delete($this->url('vacantes.cobertura.destroy', [$id]), ['cobertura' => $plan['id']])->assertRedirect();
         $this->assertDatabaseHas('dotacion_contrata_habilitaciones', ['id' => $id, 'cobertura_2027' => null]);
+    }
+
+    public function test_cargo_de_confianza_adp_cubre_solo_el_saldo_y_puede_liberarse(): void
+    {
+        $this->habilitarCoberturaVacantes();
+        $cupo = $this->vacanteParaCobertura(44);
+        $lista = ['vista' => 'vacantes', 'bloque' => 'plan_estudio'];
+        $forma = 'confianza_adp';
+        $nombre = 'Cargo de confianza del director ADP';
+        $opciones = $this->url('vacantes.cobertura.opciones', ['cupo' => $cupo, 'grupo' => $forma]);
+        $guardar = $this->url('vacantes.cobertura.store', [$cupo]);
+        $datos = ['grupo' => $forma, 'opcion' => $forma, 'horas_pendientes' => 4400];
+
+        $this->get($this->url('revision-2027', $lista + ['asignar' => $cupo]))->assertOk()->assertSee($nombre);
+        $this->getJson($opciones)->assertOk()->assertJsonPath('opciones.0.nombre', $nombre)
+            ->assertJsonPath('opciones.0.horas_maximas', 4400);
+        $this->postJson($guardar, ['horas' => '44.01'] + $datos)->assertUnprocessable()->assertJsonValidationErrors('horas');
+        $this->postJson($guardar, ['grupo' => 'nueva'] + $datos)->assertUnprocessable()->assertJsonValidationErrors('opcion');
+        $this->post($guardar, ['horas' => '18.25'] + $datos)->assertRedirect()->assertSessionHasNoErrors();
+        $this->postJson($guardar, $datos)->assertUnprocessable()->assertJsonValidationErrors('opcion');
+
+        $this->getJson($opciones)->assertOk()->assertJsonPath('horas_pendientes', 2575)->assertJsonPath('opciones.0.horas_maximas', 2575);
+        $this->get($this->url('revision-2027', $lista))->assertOk()->assertSee($nombre.' · 18,25 h')->assertSee('25,75 h pendientes');
+        $this->post($guardar, ['grupo' => 'nueva', 'opcion' => 'nueva', 'horas_pendientes' => 2575])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->getJson($opciones)->assertOk()->assertJsonPath('horas_pendientes', 0)->assertJsonCount(0, 'opciones');
+
+        $vacante = DB::table('dotacion_contrata_habilitaciones')->where('id', $cupo);
+        $planes = json_decode($vacante->value('cobertura_2027'), true);
+        $this->assertSame([$forma, 'nueva'], array_column($planes, 'tipo'));
+        $this->assertNull($planes[0]['rut']);
+        $this->delete($this->url('vacantes.cobertura.destroy', [$cupo]), ['cobertura' => $planes[0]['id']])->assertRedirect();
+        $this->assertSame($planes[1], json_decode($vacante->value('cobertura_2027'), true));
+        $this->getJson($opciones)->assertOk()->assertJsonPath('horas_pendientes', 1825);
+        $this->assertDatabaseCount('dotacion_docente_distribuciones', 0);
+        $this->assertDatabaseCount('dotacion_docente_asignaciones', 0);
     }
 
     public static function bloquesVacantes(): array
