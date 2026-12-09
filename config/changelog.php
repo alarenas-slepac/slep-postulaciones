@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.09.752',
+    'current_version' => '2026.12.09.753',
     'entries' => [
+        [
+            'version' => '2026.12.09.753',
+            'title' => 'Revisión de contratas y supresión por bloque',
+            'summary' => 'Separa las contratas mantenidas y los docentes a suprimir o no renovar en Planes de Estudio, PIE y Educación Parvularia. La nómina de supresión compara la asignación de aula y funciones de 2026 y 2027.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
+            'published_at' => '2026-12-09',
+        ],
         [
             'version' => '2026.12.09.752',
             'title' => 'Docentes a suprimir o no renovar',

@@ -121,14 +121,49 @@ class DotacionDisposicionDatos
 
     public static function asignacionesDestinoPorBloque(array $docente, int $establecimientoId, int $anio): Collection
     {
-        $asignaciones = collect($docente['asignaciones'] ?? [])->filter(fn ($a) =>
+        $asignaciones = self::asignacionesActivas($docente, $establecimientoId, $anio)->filter(self::asignacionReemplazable(...));
+
+        return self::agruparAsignacionesPorBloque($docente, $asignaciones);
+    }
+
+    public static function contrataMantenidaPorBloque(array $docente, int $establecimientoId, int $anio): array
+    {
+        [$reemplazables, $otras] = self::asignacionesActivas($docente, $establecimientoId, $anio)->partition(self::asignacionReemplazable(...));
+        $mantenidas = self::asignacionesContrataMantenida($docente, self::agruparAsignacionesPorBloque($docente, $reemplazables))
+            ->map(fn (Collection $asignaciones) => round((float) $asignaciones->sum('horas_contrato'), 2))->all();
+        $restante = round(self::horasContrataMantenida($docente)['contrata_mantenida'] - array_sum($mantenidas), 2);
+        if ($restante <= 0 || $otras->isEmpty()) {
+            return $mantenidas;
+        }
+
+        // Las reservas y funciones protegidas también pueden mantener una contrata, aunque no sean reemplazables.
+        $otrasPorBloque = self::agruparAsignacionesPorBloque($docente, $otras);
+        foreach (array_keys(self::BLOQUES) as $bloque) {
+            $horas = min($restante, max(0, round((float) $otrasPorBloque->get($bloque, collect())->sum('horas_contrato'), 2)));
+            $mantenidas[$bloque] = round($mantenidas[$bloque] + $horas, 2);
+            $restante = round($restante - $horas, 2);
+        }
+
+        return $mantenidas;
+    }
+
+    private static function asignacionesActivas(array $docente, int $establecimientoId, int $anio): Collection
+    {
+        return collect($docente['asignaciones'] ?? [])->filter(fn ($a) =>
             (int) data_get($a, 'establecimiento_id') === $establecimientoId && (int) data_get($a, 'anio') === $anio
             && data_get($a, 'estado', 'activa') === 'activa'
-            && DotacionAsignacionCalculator::coverageEstamento($a) === 'docente'
-            && ! in_array(data_get($a, 'tipo_asignacion'), ['funcion_directiva', 'reserva_no_normativa'], true)
-            && ! DotacionAsignacionCalculator::esAsignacionCoordinacionPie($a)
-            && ! self::funcionExcluida(implode(' ', [data_get($a, 'subtipo_asignacion', ''), data_get($a, 'asignatura_nombre', '')])));
+            && DotacionAsignacionCalculator::coverageEstamento($a) === 'docente');
+    }
 
+    private static function asignacionReemplazable(object|array $asignacion): bool
+    {
+        return ! in_array(data_get($asignacion, 'tipo_asignacion'), ['funcion_directiva', 'reserva_no_normativa'], true)
+            && ! DotacionAsignacionCalculator::esAsignacionCoordinacionPie($asignacion)
+            && ! self::funcionExcluida(implode(' ', [data_get($asignacion, 'subtipo_asignacion', ''), data_get($asignacion, 'asignatura_nombre', '')]));
+    }
+
+    private static function agruparAsignacionesPorBloque(array $docente, Collection $asignaciones): Collection
+    {
         return DotacionContratoPlanCalculator::consolidar($asignaciones)->groupBy(function ($a) use ($docente): string {
             $bloque = DotacionProceso2027Calculator::bloqueFuncionPorDocente($a, $docente)
                 ?? DotacionProceso2027Calculator::bloqueLibreDisposicionNtOtroDocente($a, null, $docente)

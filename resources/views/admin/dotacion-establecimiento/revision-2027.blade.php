@@ -14,10 +14,7 @@
     ];
     $fmt = fn ($horas) => \App\Support\DotacionEstablecimientoCalculator::formatHoras($horas);
     $escuelasPorId = $establecimientos->keyBy('id');
-    $filtrosVista = array_replace($filtros, ['vista' => $vista, 'page' => ($vacantes ?? $escuelas)?->currentPage()]);
-    if ($vista === 'vacantes') {
-        $filtrosVista['bloque'] = $bloque;
-    }
+    $filtrosVista = array_replace($filtros, ['vista' => $vista, 'bloque' => $bloque, 'page' => ($vacantes ?? $escuelas)?->currentPage()]);
     $filtrosCobertura = array_intersect_key($filtrosVista, array_flip(['comuna', 'establecimiento_id', 'page']));
 @endphp
 <div class="slep-listing" data-slep-listing>
@@ -64,13 +61,21 @@
                     </template>
                 </div>
             </div>
-            @if ($vista === 'vacantes')<input type="hidden" name="bloque" value="{{ $bloque }}">@endif
+            <input type="hidden" name="bloque" value="{{ $bloque }}">
             <div class="slep-listing__filter-actions justify-content-end">
                 <a class="slep-listing__button slep-listing__button--secondary" href="{{ route($ruta, ['vista' => $vista, 'bloque' => $bloque]) }}">Limpiar</a>
                 <button class="slep-listing__button slep-listing__button--primary" type="submit" data-slep-submit><span data-slep-submit-label>Filtrar</span></button>
             </div>
         </form>
     </section>
+
+    <nav class="slep-listing__actions mb-3" aria-label="Bloques de {{ $nombresVistas[$vista] }}">
+        @foreach ($bloques as $clave => $nombre)
+            <a class="slep-listing__button slep-listing__button--{{ $bloque === $clave ? 'primary' : 'secondary' }}"
+               href="{{ route($ruta, array_replace($filtros, ['vista' => $vista, 'bloque' => $clave])) }}"
+               @if ($bloque === $clave) aria-current="page" @endif>{{ $nombre }}</a>
+        @endforeach
+    </nav>
 
     @if ($ajuste)
         @include('admin.dotacion-establecimiento.partials._vacante-ajuste-cobertura-2027')
@@ -80,11 +85,6 @@
     @elseif ($vista === 'justificados')
         @include('admin.dotacion-establecimiento.partials._revision-justificados-2027')
     @else
-        <nav class="slep-listing__actions mb-3" aria-label="Bloques para contratar">
-            @foreach ($bloques as $clave => $nombre)
-                <a class="slep-listing__button slep-listing__button--{{ $bloque === $clave ? 'primary' : 'secondary' }}" href="{{ route($ruta, array_replace($filtros, ['vista' => 'vacantes', 'bloque' => $clave])) }}" @if ($bloque === $clave) aria-current="page" @endif>{{ $nombre }}</a>
-            @endforeach
-        </nav>
         @php
             $filtrosVacantes = $filtrosVista;
             $nombresNiveles = fn (array $claves) => implode(', ', array_intersect_key($nivelesEnsenanza, array_flip($claves)));

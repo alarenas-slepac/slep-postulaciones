@@ -5,8 +5,8 @@
         <div class="slep-listing__panel-header">
             <div>
                 <h2 id="contrata-ee-{{ $ee->id }}">{{ $ee->nombre_establecimiento }}</h2>
-                <p class="mb-0 slep-listing__muted">RBD {{ $ee->rbd }} · {{ $ee->comuna }} · {{ $fmt($grupo['docentes']->sum('contrata_mantenida')) }} h a contrata mantenidas</p>
-                @if ($contrataDisponible && ! $grupo['finalizado'] && $grupo['docentes']->sum('contrata_mantenida') > 0)
+                <p class="mb-0 slep-listing__muted">RBD {{ $ee->rbd }} · {{ $ee->comuna }} · {{ $fmt($grupo['docentes']->sum('contrata_mantenida_bloque')) }} h a contrata mantenidas en {{ $bloques[$bloque] }}</p>
+                @if ($contrataDisponible && ! $grupo['finalizado'] && $grupo['docentes']->sum('contrata_mantenida_bloque') > 0)
                     <p class="small text-warning-emphasis mb-0">Finaliza la revisión anual del establecimiento para asignar reemplazos.</p>
                 @endif
             </div>
@@ -14,8 +14,8 @@
         <div class="slep-listing__table-wrap"><table class="slep-listing__table" role="table">
             <thead><tr>
                 <th scope="col">Docente</th><th scope="col">Función</th>
-                <th scope="col">Contrata considerada</th><th scope="col">Contrata mantenida</th>
-                <th scope="col">Saldo de contrata</th>
+                <th scope="col">Contrata considerada (anual)</th><th scope="col">Contrata mantenida en el bloque</th>
+                <th scope="col">Saldo de contrata (anual)</th>
                 @if ($contrataDisponible)<th scope="col" class="text-md-end">Acción</th>@endif
             </tr></thead>
             <tbody>
@@ -23,9 +23,9 @@
                 <tr>
                     <td data-label="Docente"><strong>{{ $docente['nombre'] }}</strong><div class="small">{{ $docente['rut'] }}</div></td>
                     <td data-label="Función">{{ $docente['funcion'] }}</td>
-                    <td data-label="Contrata considerada">{{ $fmt($docente['contrata_considerada']) }} h</td>
-                    <td data-label="Contrata mantenida">
-                        <strong>{{ $fmt($docente['contrata_mantenida']) }} h</strong>
+                    <td data-label="Contrata considerada (anual)">{{ $fmt($docente['contrata_considerada']) }} h</td>
+                    <td data-label="Contrata mantenida en el bloque">
+                        <strong>{{ $fmt($docente['contrata_mantenida_bloque']) }} h</strong>
                         @foreach ($docente['reemplazos'] ?? [] as $cupoContrata)
                             @if ($cupoContrata['destinaciones']->isNotEmpty())
                                 <div class="mt-2">
@@ -46,7 +46,7 @@
                             @endif
                         @endforeach
                     </td>
-                    <td data-label="Saldo de contrata">{{ $fmt($docente['contrata_considerada'] - $docente['contrata_mantenida']) }} h</td>
+                    <td data-label="Saldo de contrata (anual)">{{ $fmt($docente['contrata_considerada'] - $docente['contrata_mantenida']) }} h</td>
                     @if ($contrataDisponible)
                         <td class="text-md-end" data-label="Acción">
                             @forelse ($docente['reemplazos'] as $cupoContrata)
@@ -63,13 +63,13 @@
                                            data-cobertura-comuna="{{ $ee->comuna }}"
                                            data-cobertura-referencia="{{ $ee->nombre_establecimiento }} · {{ $bloques[$cupoContrata['bloque']] }}"
                                            data-cobertura-opciones="{{ route('admin.dotacion-establecimiento.disposicion.contratas.cobertura.opciones', $parametros) }}"
-                                           data-cobertura-guardar="{{ route('admin.dotacion-establecimiento.disposicion.contratas.cobertura.store', $parametros + $filtrosCobertura) }}">Asignar reemplazo</a>
+                                           data-cobertura-guardar="{{ route('admin.dotacion-establecimiento.disposicion.contratas.cobertura.store', $parametros + ['bloque' => $bloque] + $filtrosCobertura) }}">Asignar reemplazo</a>
                                     @endif
                                     @foreach ($cupoContrata['destinaciones'] as $destinacion)
                                         @include('admin.dotacion-establecimiento.partials._vacante-destinacion-acciones-2027', [
                                             'referenciaLiberar' => 'la contrata de '.$docente['nombre'].' · '.$bloques[$cupoContrata['bloque']],
                                             'urlAjustar' => route($ruta, $filtrosVista + ['ajustar' => $destinacion->id]).'#ajuste-vacante',
-                                            'urlLiberar' => route('admin.dotacion-establecimiento.disposicion.contratas.cobertura.destroy', $parametros + $filtrosCobertura),
+                                            'urlLiberar' => route('admin.dotacion-establecimiento.disposicion.contratas.cobertura.destroy', $parametros + ['bloque' => $bloque] + $filtrosCobertura),
                                         ])
                                     @endforeach
                                 </div>
@@ -80,7 +80,7 @@
                     @endif
                 </tr>
             @empty
-                <tr><td colspan="{{ $contrataDisponible ? 6 : 5 }}" class="p-3">Sin horas a contrata consideradas para 2027.</td></tr>
+                <tr><td colspan="{{ $contrataDisponible ? 6 : 5 }}" class="p-3">Sin horas a contrata consideradas en este bloque.</td></tr>
             @endforelse
             </tbody>
         </table></div>

@@ -58,6 +58,8 @@ class DotacionDisposicionCuposTest extends IsolatedSecurityTestCase
         $referencias = DotacionDisposicionDatos::cuposDestino([$docente], 1, 2028, soloContratasMantenidas: true);
         $this->assertSame(2.0, $referencias['plan_estudio']['contrata']);
         $this->assertSame(6.0, $referencias['pie']['contrata']);
+        $this->assertSame(['plan_estudio' => 5.0, 'parvularia' => 0.0, 'pie' => 6.0],
+            DotacionDisposicionDatos::contrataMantenidaPorBloque($docente, 1, 2028));
         $this->assertSame(10, $docente['asignaciones'][0]['horas_contrato']);
     }
 

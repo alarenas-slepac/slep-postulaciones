@@ -738,6 +738,7 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
 
     public function test_justificados_desglosa_contratos_mixtos_y_horas_sin_tipo_informado(): void
     {
+        $this->prepararTablasCalculo();
         $mixta = ['anio' => 2027, 'nombre' => 'Docente mixta sintética', 'contrato' => 38, 'contrato_total' => 40,
             'contrato_por_tipo' => ['titular' => 24, 'contrata' => 16]];
         $this->fuentes = [
@@ -749,17 +750,112 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         $respuesta = $this->get($this->url('revision-2027', ['vista' => 'justificados']))->assertOk()
             ->assertSeeInOrder(['aria-current="page"', 'Docentes a suprimir o no renovar', '<h2 id="justificados-2027">Docentes a suprimir o no renovar</h2>'], false)
             ->assertSeeInOrder(['Contrato total por tipo', '24 h titulares (planta)', '16 h a contrata', '38 h consideradas',
-                '4 h titulares (planta)', '8,75 h a contrata', '20 h titulares (planta)', '5,25 h a contrata'])
+                '4 h titulares (planta)', '8,75 h a contrata', '15,50 h titulares (planta)', '5,25 h a contrata'])
             ->assertSee('18 h sin tipo informado');
         $justificados = $respuesta->viewData('justificados')->keyBy('nombre');
         $this->assertSame([
             'contrato' => ['titular' => 24.0, 'contrata' => 16.0, 'sin_tipo' => 0],
             'mantenidas' => ['titular' => 4.0, 'contrata' => 8.75, 'sin_tipo' => 0.0],
-            'horas' => ['titular' => 20.0, 'contrata' => 5.25],
+            'horas' => ['titular' => 15.5, 'contrata' => 5.25],
         ], $justificados['Docente mixta sintética']['horas_por_tipo']);
         $sinDesglose = $justificados['Docente sin desglose sintético']['horas_por_tipo'];
         $this->assertEquals(12, $sinDesglose['mantenidas']['sin_tipo']);
         $this->assertSame(6.0, $sinDesglose['horas']['titular']);
+        $pie = $this->get($this->url('revision-2027', ['vista' => 'justificados', 'bloque' => 'pie']))->assertOk()
+            ->viewData('justificados')->sole();
+        $this->assertSame(['titular' => 4.5, 'contrata' => 0.0], $pie['horas_por_tipo']['horas']);
+        $this->assertSame(12.75, $pie['mantenidas']);
+        $this->assertSame(['Supresión parcial'], $pie['tipos']);
+    }
+
+    public function test_contratas_reparte_horas_entre_bloques_y_conserva_el_bloque_tras_reemplazar(): void
+    {
+        $this->prepararTablasCalculo();
+        foreach ([
+            ['99000010-K', 'Contrata mixta por bloque sintética', 'Pedagogía en Educación Básica'],
+            ['99000011-K', 'Contrata de párvulos sintética', 'Pedagogía en Educación de Párvulos'],
+        ] as [$rut, $nombre, $titulo]) {
+            DB::table('reemplazos_personal')->insert([
+                'establecimiento_id' => $this->destino->id, 'rbd' => $this->destino->rbd, 'rut' => $rut,
+                'nombre' => $nombre, 'anio' => 2026, 'mes' => 11, 'jornada' => 30, 'tipocontrato' => 'CONTRATA',
+                'estatuto' => 'DOCENTE', 'escalafon' => 'DOCENTE', 'row_hash' => 'synthetic-bloque-'.$rut,
+            ]);
+            DB::table('declaracion_sostenedores')->insert([
+                'rbd' => $this->destino->rbd, 'rut' => $rut, 'nombres' => $nombre,
+                'nombre_titulo' => $titulo, 'nombre_funcion' => 'DOCENTE', 'estamento' => 'DOCENTE',
+            ]);
+        }
+        foreach ([
+            ['99000010-K', 'otra_funcion', 8],
+            ['99000010-K', 'pie_educadora_diferencial', 12],
+            ['99000011-K', 'reserva_no_normativa', 7],
+        ] as [$rut, $tipo, $horas]) {
+            DotacionDocenteAsignacion::create([
+                'establecimiento_id' => $this->destino->id, 'anio' => 2027, 'estado' => 'activa', 'docente_rut' => $rut,
+                'docente_rut_normalizado' => str_replace('-', '', $rut), 'tipo_asignacion' => $tipo,
+                'horas_contrato' => $horas, 'asignatura_nombre' => 'Asignación sintética',
+            ]);
+        }
+        foreach ([$this->origen, $this->destino] as $ee) {
+            app(DotacionRevisionService::class)->finalizar($ee->id, 2027, auth()->id());
+        }
+        DB::table('dotacion_matricula_revision_2027')->insert([
+            'rbd' => $this->origen->rbd, 'comuna' => 'Comuna A', 'equipo' => 'UATP', 'matricula' => 'sube',
+        ]);
+        $this->fuentes = [$this->fila(['anio' => 2027, 'bloque' => 'pie'])];
+        $filtros = ['vista' => 'contratas', 'establecimiento_id' => $this->destino->id];
+        foreach (['plan_estudio' => ['99000010K', 8], 'pie' => ['99000010K', 12], 'parvularia' => ['99000011K', 7]] as $bloque => [$rut, $horas]) {
+            $respuesta = $this->get($this->url('revision-2027', $filtros + ['bloque' => $bloque]))->assertOk()
+                ->assertSee('name="bloque" value="'.$bloque.'"', false);
+            $docente = $respuesta->viewData('contratas')->sole()['docentes']->sole();
+            $this->assertSame($rut, $docente['rut_normalizado']);
+            $this->assertEquals($horas, $docente['contrata_mantenida_bloque']);
+            $this->assertSame($bloque === 'parvularia' ? [] : [$bloque], $docente['reemplazos']->pluck('bloque')->all());
+        }
+        $clave = DotacionDisposicionCupos::clave('pie', 'contrata', '99000010K');
+        $params = ['establecimiento' => $this->destino->id, 'clave' => $clave];
+        $datos = ['grupo' => 'destinacion', 'horas' => '4.00', 'horas_pendientes' => 1200,
+            'opcion' => hash('sha256', 'destino|'.DocentesDisposicionService::clave($this->fuentes[0]))];
+        $volver = $this->url('revision-2027', ['vista' => 'contratas', 'bloque' => 'pie']).'#contrata-'.$this->destino->id.'-'.$clave;
+        $this->post($this->url('contratas.cobertura.store', $params), $datos)->assertRedirect($volver)->assertSessionHasNoErrors();
+        $registro = DotacionDocenteDistribucion::sole();
+        $this->delete($this->url('contratas.cobertura.destroy', $params), ['cobertura' => $registro->solicitud_uuid])->assertRedirect($volver);
+    }
+
+    public function test_justificados_compara_aula_2026_y_2027_aunque_se_quiten_las_asignaciones(): void
+    {
+        $this->prepararTablasCalculo();
+        foreach (['99000001-K', '99000002-K'] as $rut) {
+            DB::table('reemplazos_personal')->insert([
+                'establecimiento_id' => $this->origen->id, 'rbd' => $this->origen->rbd, 'rut' => $rut,
+                'nombre' => 'Docente sintético', 'anio' => 2026, 'mes' => 11, 'jornada' => 44, 'tipocontrato' => 'PLANTA',
+                'estatuto' => 'DOCENTE', 'escalafon' => 'DOCENTE', 'row_hash' => 'synthetic-variacion-'.$rut,
+            ]);
+        }
+        foreach ([
+            [2026, '99000001-K', 'plan_estudio', 18, 12],
+            [2027, '99000001-K', 'otra_funcion', 8, null],
+            [2026, '99000002-K', 'plan_estudio', 15, 10],
+        ] as [$anio, $rut, $tipo, $contrato, $aula]) {
+            DotacionDocenteAsignacion::create([
+                'establecimiento_id' => $this->origen->id, 'anio' => $anio, 'estado' => 'activa',
+                'docente_rut' => $rut, 'docente_rut_normalizado' => str_replace('-', '', $rut),
+                'tipo_asignacion' => $tipo, 'horas_contrato' => $contrato, 'horas_plan_pedagogicas' => $aula,
+            ]);
+        }
+        $this->fuentes = [
+            $this->fila(['anio' => 2027, 'nombre' => 'De aula a funciones sintético']),
+            $this->fila(['anio' => 2027, 'rut' => '99000002K', 'nombre' => 'Sin aula sintético']),
+        ];
+        $respuesta = $this->get($this->url('revision-2027', ['vista' => 'justificados', 'bloque' => 'plan_estudio']))
+            ->assertOk()->assertSee('Variación de funciones 2026–2027')->assertSee('Sin aula asignada en 2027')->assertSee('2026 12 · 2027 0');
+        $filas = $respuesta->viewData('justificados')->keyBy('rut');
+        $this->assertSame('De aula a funciones', $filas['99000001K']['variacion']['estado']);
+        $this->assertSame(-12.0, $filas['99000001K']['variacion']['cambios']['aula']['diferencia']);
+        $this->assertSame(8.0, $filas['99000001K']['variacion']['cambios']['otras']['ahora']);
+        $this->assertSame(-10.0, $filas['99000002K']['variacion']['cambios']['aula']['diferencia']);
+        $this->get($this->url('revision-2027', ['vista' => 'justificados', 'bloque' => 'parvularia']))->assertOk()
+            ->assertSee('No hay docentes con justificación vigente en este bloque')->assertDontSee('Sin aula sintético');
     }
 
     public function test_vacante_muestra_cursos_y_asignaturas_vigentes_y_guarda_el_perfil_docente(): void

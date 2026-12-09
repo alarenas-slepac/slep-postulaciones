@@ -2,64 +2,105 @@
 
 namespace App\Services\Dotacion;
 
+use App\Models\Establecimiento;
+use App\Support\DotacionAsignacionCalculator;
+use App\Support\DotacionComparacionDocentes2027;
+use App\Support\DotacionEstablecimientoCalculator;
+use App\Support\DotacionLecturaCache;
 use Illuminate\Support\Collection;
 
 class DotacionDocentesJustificados2027
 {
     public function __construct(private DocentesDisposicionService $disposicion, private DotacionMatriculaRevision2027 $matricula) {}
 
-    public function listado(array $origenes): Collection
+    public function listado(Collection $establecimientos, string $bloque): Collection
     {
-        if ($origenes === []) {
+        if ($establecimientos->isEmpty()) {
             return collect();
         }
+
+        return DotacionLecturaCache::ejecutar(function () use ($establecimientos, $bloque) {
+            $filas = $this->filasEnBloque($establecimientos->pluck('id')->all(), $bloque);
+            $porOrigen = $filas->groupBy('origen_id');
+            $variaciones = $establecimientos->whereIn('id', $porOrigen->keys())->mapWithKeys(fn ($ee) => [
+                $ee->id => $this->variaciones($ee, $porOrigen->get($ee->id)),
+            ]);
+
+            return $filas->map(fn ($fila) => $fila + ['variacion' => $variaciones[$fila['origen_id']][$fila['rut']] ?? null]);
+        });
+    }
+
+    private function filasEnBloque(array $origenes, string $bloque): Collection
+    {
         $matriculas = $this->matricula->porRbd();
         $porDocente = $this->disposicion->listado(2027, true, $origenes, soloFinalizados: false)
             ->groupBy(fn ($fila) => $fila['origen_id'].'|'.$fila['rut']);
 
-        return $porDocente->map(function (Collection $filas) use ($matriculas) {
+        return $porDocente->map(function (Collection $filas) use ($matriculas, $bloque) {
             $vigentes = $filas->where('estado_justificacion', 'Vigente')->reject(fn ($fila) => ! empty($fila['sin_origen']));
-            $docente = $vigentes->first();
+            $enBloque = $vigentes->where('bloque', $bloque);
+            $docente = $enBloque->first();
             if (! $docente) {
                 return null;
             }
             $tendencia = $matriculas->get($docente['rbd'])?->matricula;
             $total = $docente['contrato_total'] ?? $docente['contrato'];
             $consideradas = $docente['contrato'] ?? $total;
-            $titulares = $vigentes->where('tipo_horas', 'titular');
-            $porSuprimir = [
-                'titular' => round((float) $titulares->sum('horas'), 2),
-                'contrata' => round((float) $vigentes->where('tipo_horas', 'contrata')->sum('horas'), 2),
-            ];
+            $porSuprimir = $this->horasJustificadas($enBloque);
+            $porSuprimirAnual = $this->horasJustificadas($vigentes);
             $horas = round(array_sum($porSuprimir), 2);
-            $mantenidas = $consideradas === null ? null : max(0, round((float) $consideradas - $horas, 2));
+            $totalJustificado = round(array_sum($porSuprimirAnual), 2);
+            $mantenidas = $consideradas === null ? null : max(0, round((float) $consideradas - $totalJustificado, 2));
             $jornadas = $docente['contrato_por_tipo'] ?? [];
             $tipos = [];
-            if ($titulares->isNotEmpty()) {
+            if ($porSuprimir['titular'] > 0) {
                 $tipos[] = match (true) {
                     $tendencia === 'sube' => 'Destinación',
                     $consideradas === null => 'Supresión sin clasificar',
-                    $horas >= (float) $consideradas - 0.005 => 'Supresión total',
+                    $totalJustificado >= (float) $consideradas - 0.005 => 'Supresión total',
                     default => 'Supresión parcial',
                 };
             }
-            if ($vigentes->contains('tipo_horas', 'contrata')) {
+            if ($porSuprimir['contrata'] > 0) {
                 $tipos[] = 'No renovación';
             }
 
             return [
                 'nombre' => $docente['nombre'], 'establecimiento' => $docente['establecimiento'], 'rbd' => $docente['rbd'],
+                'origen_id' => $docente['origen_id'], 'rut' => $docente['rut'], 'titulo' => $docente['titulo'] ?? '',
                 'contrato' => $total, 'consideradas' => $consideradas, 'mantenidas' => $mantenidas,
                 'horas' => $horas, 'tipos' => $tipos,
                 'horas_por_tipo' => [
                     'contrato' => $this->desglosarContrato($total, $jornadas),
-                    'mantenidas' => $this->desglosarMantenidas($mantenidas, $consideradas, $jornadas, $porSuprimir),
+                    'mantenidas' => $this->desglosarMantenidas($mantenidas, $consideradas, $jornadas, $porSuprimirAnual),
                     'horas' => $porSuprimir,
                 ],
-                'bloques' => $vigentes->pluck('bloque')->unique()->values(),
-                'destinaciones' => $filas->flatMap(fn ($fila) => $fila['historial'])->whereNull('anulada_at')->sortBy('id')->values(),
+                'destinaciones' => $filas->where('bloque', $bloque)->flatMap(fn ($fila) => $fila['historial'])
+                    ->whereNull('anulada_at')->sortBy('id')->values(),
             ];
         })->filter()->sortBy([['establecimiento', 'asc'], ['nombre', 'asc']])->values();
+    }
+
+    private function horasJustificadas(Collection $filas): array
+    {
+        return [
+            'titular' => round((float) $filas->where('tipo_horas', 'titular')->sum('horas'), 2),
+            'contrata' => round((float) $filas->where('tipo_horas', 'contrata')->sum('horas'), 2),
+        ];
+    }
+
+    private function variaciones(Establecimiento $ee, Collection $filas): array
+    {
+        $nomina = DotacionEstablecimientoCalculator::docentes($ee, 2027, incluirExcluidosProyeccion: true)->keyBy('rut_normalizado');
+        $faltantes = $filas->pluck('rut')->diff($nomina->keys());
+        $asignaciones = $faltantes->isEmpty() ? [] : DotacionAsignacionCalculator::assignmentsByRut($ee, 2027);
+        $docentes = $filas->map(fn ($fila) => $nomina->get($fila['rut']) ?? [
+            'rut_normalizado' => $fila['rut'],
+            'titulo' => $fila['titulo'],
+            'asignaciones' => $asignaciones[$fila['rut']]['items'] ?? collect(),
+        ]);
+
+        return DotacionComparacionDocentes2027::paraEstablecimiento($ee, $docentes);
     }
 
     private function desglosarContrato(?float $total, array $jornadas): array
