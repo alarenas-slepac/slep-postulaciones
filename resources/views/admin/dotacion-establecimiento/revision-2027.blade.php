@@ -67,6 +67,12 @@
             @endif
             <input type="hidden" name="bloque" value="{{ $bloque }}">
             <div class="slep-listing__filter-actions justify-content-end">
+                @if ($vista === 'variacion-aula')
+                    <a class="slep-listing__button slep-listing__button--secondary"
+                       href="{{ route($ruta, ['vista' => $vista, 'descargar' => 1] + \Illuminate\Support\Arr::only($filtros, ['comuna', 'establecimiento_id'])) }}">
+                        <i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Descargar nómina Excel
+                    </a>
+                @endif
                 <a class="slep-listing__button slep-listing__button--secondary" href="{{ route($ruta, ['vista' => $vista, 'bloque' => $bloque]) }}">Limpiar</a>
                 <button class="slep-listing__button slep-listing__button--primary" type="submit" data-slep-submit><span data-slep-submit-label>Filtrar</span></button>
             </div>

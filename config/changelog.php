@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.09.754',
+    'current_version' => '2026.12.09.755',
     'entries' => [
+        [
+            'version' => '2026.12.09.755',
+            'title' => 'Descarga Excel del informe de variación de aula',
+            'summary' => 'Permite descargar desde Contratas y vacantes la nómina completa de ambos grupos del informe de variación de aula con los filtros aplicados.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
+            'published_at' => '2026-12-09',
+        ],
         [
             'version' => '2026.12.09.754',
             'title' => 'Informe de variación de aula en Contratas y vacantes',

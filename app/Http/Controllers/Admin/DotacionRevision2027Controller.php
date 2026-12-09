@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Exports\DotacionInformeAula2027Export;
 use App\Http\Controllers\Controller;
 use App\Models\DotacionSobredotacionJustificacion;
 use App\Models\Establecimiento;
@@ -53,7 +54,12 @@ class DotacionRevision2027Controller extends Controller
             ->orderBy('nombre_establecimiento')->orderBy('id')->paginate(8)->appends($filtros) : null;
         $variacionesAula = [];
         if ($vista === 'variacion-aula') {
-            foreach ($informeAula->listado($ids) as $grupo => $docentes) {
+            $gruposAula = $informeAula->listado($ids);
+            if ($request->boolean('descargar')) {
+                return app(DotacionInformeAula2027Export::class)->download($gruposAula, $establecimientos->keyBy('id'));
+            }
+
+            foreach ($gruposAula as $grupo => $docentes) {
                 $porPagina = 25;
                 $nombrePagina = 'pagina_'.$grupo;
                 $pagina = min(max(1, $request->integer($nombrePagina, 1)), max(1, (int) ceil($docentes->count() / $porPagina)));
