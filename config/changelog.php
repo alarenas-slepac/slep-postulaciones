@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.09.751',
+    'current_version' => '2026.12.09.752',
     'entries' => [
+        [
+            'version' => '2026.12.09.752',
+            'title' => 'Docentes a suprimir o no renovar',
+            'summary' => 'Renombra la pestaña y desglosa en horas titulares de planta y horas a contrata la jornada total, las horas que se mantienen, las justificadas para supresión o destinación y los movimientos registrados.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
+            'published_at' => '2026-12-09',
+        ],
         [
             'version' => '2026.12.09.751',
             'title' => 'Reemplazos de contrata y docentes justificados 2027',

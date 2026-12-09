@@ -26,8 +26,14 @@ class DotacionDocentesJustificados2027
             $tendencia = $matriculas->get($docente['rbd'])?->matricula;
             $total = $docente['contrato_total'] ?? $docente['contrato'];
             $consideradas = $docente['contrato'] ?? $total;
-            $horas = round((float) $vigentes->sum('horas'), 2);
             $titulares = $vigentes->where('tipo_horas', 'titular');
+            $porSuprimir = [
+                'titular' => round((float) $titulares->sum('horas'), 2),
+                'contrata' => round((float) $vigentes->where('tipo_horas', 'contrata')->sum('horas'), 2),
+            ];
+            $horas = round(array_sum($porSuprimir), 2);
+            $mantenidas = $consideradas === null ? null : max(0, round((float) $consideradas - $horas, 2));
+            $jornadas = $docente['contrato_por_tipo'] ?? [];
             $tipos = [];
             if ($titulares->isNotEmpty()) {
                 $tipos[] = match (true) {
@@ -43,12 +49,44 @@ class DotacionDocentesJustificados2027
 
             return [
                 'nombre' => $docente['nombre'], 'establecimiento' => $docente['establecimiento'], 'rbd' => $docente['rbd'],
-                'contrato' => $total, 'consideradas' => $consideradas,
-                'mantenidas' => $consideradas === null ? null : max(0, round((float) $consideradas - $horas, 2)),
+                'contrato' => $total, 'consideradas' => $consideradas, 'mantenidas' => $mantenidas,
                 'horas' => $horas, 'tipos' => $tipos,
+                'horas_por_tipo' => [
+                    'contrato' => $this->desglosarContrato($total, $jornadas),
+                    'mantenidas' => $this->desglosarMantenidas($mantenidas, $consideradas, $jornadas, $porSuprimir),
+                    'horas' => $porSuprimir,
+                ],
                 'bloques' => $vigentes->pluck('bloque')->unique()->values(),
                 'destinaciones' => $filas->flatMap(fn ($fila) => $fila['historial'])->whereNull('anulada_at')->sortBy('id')->values(),
             ];
         })->filter()->sortBy([['establecimiento', 'asc'], ['nombre', 'asc']])->values();
+    }
+
+    private function desglosarContrato(?float $total, array $jornadas): array
+    {
+        if ($total === null || $total <= 0) {
+            return [];
+        }
+        $titular = round(min($total, max(0, (float) ($jornadas['titular'] ?? 0))), 2);
+        $contrata = round(min(max(0, $total - $titular), max(0, (float) ($jornadas['contrata'] ?? 0))), 2);
+
+        return ['titular' => $titular, 'contrata' => $contrata, 'sin_tipo' => max(0, round($total - $titular - $contrata, 2))];
+    }
+
+    private function desglosarMantenidas(?float $mantenidas, ?float $consideradas, array $jornadas, array $porSuprimir): array
+    {
+        if ($mantenidas === null || $mantenidas <= 0) {
+            return [];
+        }
+        $base = $this->desglosarContrato($consideradas, $jornadas);
+        $titular = max(0, round($base['titular'] - $porSuprimir['titular'], 2));
+        $contrata = max(0, round($base['contrata'] - $porSuprimir['contrata'], 2));
+        $sinTipo = round($mantenidas - $titular - $contrata, 2);
+        // Una justificación histórica puede superar las horas registradas de su tipo.
+        if ($sinTipo < 0) {
+            return ['sin_tipo' => $mantenidas];
+        }
+
+        return ['titular' => $titular, 'contrata' => $contrata, 'sin_tipo' => $sinTipo];
     }
 }

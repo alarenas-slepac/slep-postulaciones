@@ -62,6 +62,10 @@ class DotacionSobredotacionInforme
                 $persona = $personas->get($norm($fila['rut']), []);
                 $fila['funcion'] = $persona['funcion'] ?? '';
                 $fila['tipo_contrato'] = $persona['tipo_contrato'] ?? '';
+                $fila['contrato_por_tipo'] = [
+                    'titular' => $persona['horas_planta'] ?? null,
+                    'contrata' => $persona['horas_contrata'] ?? null,
+                ];
                 foreach (['titular', 'contrata'] as $tipo) {
                     $r = $justificaciones->get(DotacionSobredotacionJustificacion::clave($key, $fila['rut'], $tipo));
                     $fila['horas_registradas_'.$tipo] = $r ? (float) $r->horas_detectadas : null;

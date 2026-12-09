@@ -712,6 +712,7 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
             ->assertRedirect()->assertSessionHasNoErrors();
         $justificados = $this->url('revision-2027', ['vista' => 'justificados']);
         $reporte = $this->get($justificados)->assertOk()->assertSee('Reemplazo de contrata')->assertSee('Cobertura de vacante o cupo por contratar')
+            ->assertSee('4,25 h titulares (planta)')
             ->assertDontSee('Titular sin justificación vigente')->viewData('justificados')->keyBy('nombre');
         $titular = $reporte['Titular con destinación sintética'];
         $this->assertSame(['Destinación'], $titular['tipos']);
@@ -733,6 +734,32 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         $this->get($justificados)->assertOk()->assertDontSee('Reemplazo de contrata')->assertSee('Cobertura de vacante o cupo por contratar');
         $this->assertSame($padron, DB::table('reemplazos_personal')->get()->toJson());
         $this->assertSame($asignaciones, DB::table('dotacion_docente_asignaciones')->get()->toJson());
+    }
+
+    public function test_justificados_desglosa_contratos_mixtos_y_horas_sin_tipo_informado(): void
+    {
+        $mixta = ['anio' => 2027, 'nombre' => 'Docente mixta sintética', 'contrato' => 38, 'contrato_total' => 40,
+            'contrato_por_tipo' => ['titular' => 24, 'contrata' => 16]];
+        $this->fuentes = [
+            $this->fila(['horas' => 15.5] + $mixta),
+            $this->fila(['horas' => 4.5, 'bloque' => 'pie'] + $mixta),
+            $this->fila(['horas' => 5.25, 'tipo_horas' => 'contrata'] + $mixta),
+            $this->fila(['anio' => 2027, 'rut' => '99000005K', 'nombre' => 'Docente sin desglose sintético', 'contrato' => 18, 'horas' => 6]),
+        ];
+        $respuesta = $this->get($this->url('revision-2027', ['vista' => 'justificados']))->assertOk()
+            ->assertSeeInOrder(['aria-current="page"', 'Docentes a suprimir o no renovar', '<h2 id="justificados-2027">Docentes a suprimir o no renovar</h2>'], false)
+            ->assertSeeInOrder(['Contrato total por tipo', '24 h titulares (planta)', '16 h a contrata', '38 h consideradas',
+                '4 h titulares (planta)', '8,75 h a contrata', '20 h titulares (planta)', '5,25 h a contrata'])
+            ->assertSee('18 h sin tipo informado');
+        $justificados = $respuesta->viewData('justificados')->keyBy('nombre');
+        $this->assertSame([
+            'contrato' => ['titular' => 24.0, 'contrata' => 16.0, 'sin_tipo' => 0],
+            'mantenidas' => ['titular' => 4.0, 'contrata' => 8.75, 'sin_tipo' => 0.0],
+            'horas' => ['titular' => 20.0, 'contrata' => 5.25],
+        ], $justificados['Docente mixta sintética']['horas_por_tipo']);
+        $sinDesglose = $justificados['Docente sin desglose sintético']['horas_por_tipo'];
+        $this->assertEquals(12, $sinDesglose['mantenidas']['sin_tipo']);
+        $this->assertSame(6.0, $sinDesglose['horas']['titular']);
     }
 
     public function test_vacante_muestra_cursos_y_asignaturas_vigentes_y_guarda_el_perfil_docente(): void
@@ -1096,6 +1123,7 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
             $datos = new DotacionDisposicionDatos;
             $fuentes = $datos->datos($this->origen, 2026)['filas'];
             $this->assertSame('Supresión total', $fuentes->sole()['tipo']); $this->assertEquals(44, $fuentes->sole()['horas']);
+            $this->assertSame(['titular' => 44.0, 'contrata' => 0.0], $fuentes->sole()['contrato_por_tipo']);
             $referencias = $datos->referenciasDestino($this->destino, 2026);
             $this->assertSame(6.0, $referencias['plan_estudio']['cupos']);
             $this->assertSame(8.0, $referencias['plan_estudio']['contrata']);
