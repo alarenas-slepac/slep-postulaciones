@@ -19,10 +19,13 @@ use Illuminate\Validation\ValidationException;
 
 class DotacionVacanteCobertura2027
 {
+    public const CONFIANZA_ADP = 'confianza_adp';
+
     public const GRUPOS = [
         'extension' => 'Extensión horaria en el mismo establecimiento',
         'destinacion' => 'Docentes a disposición de establecimientos que mantienen o aumentan matrícula',
         'baja' => 'Docentes a disposición de establecimientos con matrícula a la baja',
+        self::CONFIANZA_ADP => 'Cargo de confianza del director ADP',
         'nueva' => 'Nueva contratación 2027',
     ];
 
@@ -131,17 +134,19 @@ class DotacionVacanteCobertura2027
                 return $this->extensiones($destino, $vacante->bloque, $saldo, $usarCache, $filtros);
             }
 
-            if ($grupo !== 'nueva') {
+            if ($grupo !== 'nueva' && $grupo !== self::CONFIANZA_ADP) {
                 return $this->destinaciones($vacante, $grupo, $usarCache, $filtros);
             }
 
-            foreach (['extension', 'destinacion', 'baja'] as $alternativa) {
-                if ($this->opciones($vacante, $saldo, $alternativa, $usarCache)->contains(fn ($opcion) => $opcion['horas_maximas'] >= $saldo)) {
-                    return collect();
+            if ($grupo === 'nueva') {
+                foreach (['extension', 'destinacion', 'baja'] as $alternativa) {
+                    if ($this->opciones($vacante, $saldo, $alternativa, $usarCache)->contains(fn ($opcion) => $opcion['horas_maximas'] >= $saldo)) {
+                        return collect();
+                    }
                 }
             }
 
-            return collect([['grupo' => 'nueva', 'opcion' => 'nueva', 'nombre' => self::GRUPOS['nueva'],
+            return collect([['grupo' => $grupo, 'opcion' => $grupo, 'nombre' => self::GRUPOS[$grupo],
                 'detalle' => '', 'horas_maximas' => $saldo]]);
         });
     }
@@ -278,7 +283,10 @@ class DotacionVacanteCobertura2027
             }
 
             // Los formularios previos enviaban únicamente el identificador de la opción.
-            $grupos = $grupo !== null ? [$grupo] : ($opcion === 'nueva' ? ['nueva'] : ['extension', 'destinacion', 'baja']);
+            $grupos = $grupo !== null ? [$grupo] : match ($opcion) {
+                'nueva', self::CONFIANZA_ADP => [$opcion],
+                default => ['extension', 'destinacion', 'baja'],
+            };
             $seleccion = null;
             foreach ($grupos as $alternativa) {
                 $seleccion = $this->opciones($vacante, $saldo, $alternativa, false)->firstWhere('opcion', $opcion);
@@ -295,9 +303,11 @@ class DotacionVacanteCobertura2027
             if ($cantidad <= 0 || $cantidad > $seleccion['horas_maximas'] || ($tipo === 'nueva' && $cantidad !== $saldo)) {
                 $maximo = DotacionEstablecimientoCalculator::formatHoras($seleccion['horas_maximas'] / 100);
                 throw ValidationException::withMessages([
-                    $horas === null ? 'opcion' : 'horas' => $tipo === 'nueva'
-                        ? 'La nueva contratación debe cubrir las '.$maximo.' h pendientes.'
-                        : 'Puedes asignar hasta '.$maximo.' h a este cupo con la opción seleccionada.',
+                    $horas === null ? 'opcion' : 'horas' => match ($tipo) {
+                        'nueva' => 'La nueva contratación debe cubrir las '.$maximo.' h pendientes.',
+                        self::CONFIANZA_ADP => 'El cargo de confianza puede cubrir hasta '.$maximo.' h pendientes del cupo.',
+                        default => 'Puedes asignar hasta '.$maximo.' h a este cupo con la opción seleccionada.',
+                    },
                 ]);
             }
 

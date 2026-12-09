@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.09.756',
+    'current_version' => '2026.12.09.757',
     'entries' => [
+        [
+            'version' => '2026.12.09.757',
+            'title' => 'Cobertura de vacantes por cargo de confianza del director ADP',
+            'summary' => 'Agrega la opción de registrar un cargo de confianza del director ADP como cobertura parcial o total de un cupo de 2027.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
+            'published_at' => '2026-12-09',
+        ],
         [
             'version' => '2026.12.09.756',
             'title' => 'Imputación contable de horas titulares y a contrata',
