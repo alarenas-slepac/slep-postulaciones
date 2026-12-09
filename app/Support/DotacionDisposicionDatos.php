@@ -39,7 +39,22 @@ class DotacionDisposicionDatos
         });
     }
 
-    public static function cuposDestino(iterable $docentes, int $establecimientoId, int $anio, array $situaciones = []): array
+    public static function horasContrataMantenida(array $docente): array
+    {
+        $planta = max(0.0, (float) ($docente['horas_planta'] ?? 0));
+        $contrata = min((float) ($docente['horas_contrata'] ?? 0), max(0.0, (float) ($docente['horas_contrato'] ?? 0) - $planta));
+        $comprometidas = max(0.0, (float) ($docente['horas_asignadas_total'] ?? 0) - $planta);
+
+        return ['contrata_considerada' => round($contrata, 2), 'contrata_mantenida' => round(min($contrata, $comprometidas), 2)];
+    }
+
+    public static function referenciasContratas(Establecimiento $establecimiento, Collection $docentes, int $anio): array
+    {
+        return self::cuposDestino($docentes, (int) $establecimiento->id, $anio,
+            DotacionDocenteExclusion::situacionesPorRut((int) $establecimiento->id, $anio), soloContratasMantenidas: true);
+    }
+
+    public static function cuposDestino(iterable $docentes, int $establecimientoId, int $anio, array $situaciones = [], bool $soloContratasMantenidas = false): array
     {
         $resultado = array_fill_keys(array_keys(self::BLOQUES), ['detalles' => []]);
         foreach (collect($docentes)->unique(fn ($d) => DotacionEstablecimientoCalculator::normalizeRut($d['rut'] ?? '')) as $docente) {
@@ -51,11 +66,15 @@ class DotacionDisposicionDatos
                 || ! empty($docente['es_plaza_por_asumir']) || self::funcionExcluida($docente['funcion'] ?? '')
                 || DotacionDocenteExclusion::tieneFueroMaternal($situacion)
                 || in_array($situacion['motivo'] ?? '', ['horas_gremiales', 'fuero_gremial'], true)
-                || (! $virtual && ($contrato === null || $contrato <= 0 || (float) ($docente['horas_planta'] ?? 0) > 0
+                || ($soloContratasMantenidas && ($virtual || ! empty($docente['no_renovacion_activa'])))
+                || (! $soloContratasMantenidas && ! $virtual && ($contrato === null || $contrato <= 0 || (float) ($docente['horas_planta'] ?? 0) > 0
                     || abs($contrato - (float) ($docente['horas_contrata'] ?? 0)) >= 0.005))) {
                 continue;
             }
             $porBloque = self::asignacionesDestinoPorBloque($docente, $establecimientoId, $anio);
+            if ($soloContratasMantenidas) {
+                $porBloque = self::asignacionesContrataMantenida($docente, $porBloque);
+            }
             foreach ($porBloque as $bloque => $asignadas) {
                 if (! isset($resultado[$bloque])) { continue; }
                 foreach ($asignadas as $asignacion) {
@@ -74,6 +93,30 @@ class DotacionDisposicionDatos
             }
         }
         return self::filtrarReferenciasDestino($resultado);
+    }
+
+    public static function asignacionesContrataMantenida(array $docente, Collection $porBloque): Collection
+    {
+        $planta = max(0, (int) round((float) ($docente['horas_planta'] ?? 0) * 100));
+        $contrata = (int) round(self::horasContrataMantenida($docente)['contrata_mantenida'] * 100);
+        $ordenadas = collect(array_keys(self::BLOQUES))->mapWithKeys(fn ($bloque) => [
+            $bloque => $porBloque->get($bloque, collect())->sortBy('id'),
+        ]);
+
+        // La jornada de planta se imputa antes de ofrecer las asignaciones a contrata.
+        return $ordenadas->map(function (Collection $asignaciones) use (&$planta, &$contrata): Collection {
+            return $asignaciones->map(function ($asignacion) use (&$planta, &$contrata) {
+                $horas = max(0, (int) round((float) data_get($asignacion, 'horas_contrato', 0) * 100));
+                $horasPlanta = min($planta, $horas);
+                $planta -= $horasPlanta;
+                $horasContrata = min($contrata, $horas - $horasPlanta);
+                $contrata -= $horasContrata;
+                $fila = is_array($asignacion) ? $asignacion : clone $asignacion;
+                data_set($fila, 'horas_contrato', $horasContrata / 100);
+
+                return $fila;
+            })->filter(fn ($a) => data_get($a, 'horas_contrato', 0) > 0);
+        });
     }
 
     public static function asignacionesDestinoPorBloque(array $docente, int $establecimientoId, int $anio): Collection
@@ -165,7 +208,7 @@ class DotacionDisposicionDatos
                         'nombre' => $fila['nombre'], 'titulo' => $fila['titulo'] ?? 'Sin título declarado', 'funcion' => $fila['funcion'] ?? 'Sin información',
                         'prelacion' => $fila['prelacion'] ?? '', 'tramo' => $fila['tramo'] ?? '', 'fecha_antiguedad' => $fila['fecha_antiguedad'] ?? null,
                         'prioridad' => preg_match('/^([1-5])\./', $fila['prelacion'] ?? '', $grupo) ? (int) $grupo[1] : 6,
-                        'contrato' => $contrato, 'horas' => $horas,
+                        'contrato' => $contrato, 'contrato_total' => $fila['contrato_original'] ?? $contrato, 'horas' => $horas,
                         'tipo' => $tipo === 'contrata' ? 'No renovación' : ($contrato === null ? 'Supresión sin clasificar' : ($total ? 'Supresión total' : 'Supresión parcial')),
                         'situacion' => 'Propuesta en revisión', 'fuente' => 'sobredotacion', 'fuente_id' => $registro?->id,
                         'justificacion' => $registro?->fundamentoCompleto() ?: 'Sin justificación',
@@ -197,6 +240,7 @@ class DotacionDisposicionDatos
                     'nombre' => $r->docente_nombre, 'titulo' => $r->titulo, 'funcion' => $persona['funcion'] ?? 'Sin información',
                     'prelacion' => $prelacion['prioridad_2027_label'], 'prioridad' => $prelacion['prioridad_2027'],
                     'tramo' => $persona['tramo'] ?? '', 'fecha_antiguedad' => $persona['fecha_antiguedad'] ?? null, 'contrato' => (float) $r->horas_contrata,
+                    'contrato_total' => $persona['horas_contrato_base'] ?? (float) $r->horas_contrata,
                     'horas' => $centavos / 100, 'tipo' => 'No renovación', 'situacion' => 'No renovación registrada',
                     'fuente' => 'no_renovacion', 'fuente_id' => $r->id, 'justificacion' => $r->justificacion, 'estado_justificacion' => 'Vigente',
                     'nivel_ensenanza' => $registro?->getAttribute('nivel_ensenanza'),

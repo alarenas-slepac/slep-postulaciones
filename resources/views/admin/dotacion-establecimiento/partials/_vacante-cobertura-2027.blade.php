@@ -1,11 +1,13 @@
 @php
-    $gruposCobertura = \App\Services\Dotacion\DotacionVacanteCobertura2027::GRUPOS;
+    $esContrata = $vista === 'contratas';
+    $cupoInicial = $esContrata ? ($contrataAsignar['id_modal'] ?? null) : $vacanteAsignar?->id;
+    $gruposCobertura = $esContrata ? \App\Services\Dotacion\DotacionContrataCobertura2027::grupos() : \App\Services\Dotacion\DotacionVacanteCobertura2027::GRUPOS;
     $comunasCobertura = $establecimientos->pluck('comuna')->filter()->unique()->values();
     $areasCobertura = \App\Models\DotacionSobredotacionJustificacion::areasDocentesActivas();
-    $valorAnterior = fn ($campo) => $vacanteAsignar && is_scalar(old($campo)) ? old($campo) : '';
+    $valorAnterior = fn ($campo) => $cupoInicial && is_scalar(old($campo)) ? old($campo) : '';
 @endphp
 <div class="modal fade" id="vacante-cobertura" tabindex="-1" aria-labelledby="vacante-cobertura-titulo" aria-hidden="true"
-     data-cupo-inicial="{{ $vacanteAsignar?->id }}" data-grupo-anterior="{{ $valorAnterior('grupo') }}"
+     data-cupo-inicial="{{ $cupoInicial }}" data-grupo-anterior="{{ $valorAnterior('grupo') }}"
      data-opcion-anterior="{{ $valorAnterior('opcion') }}" data-horas-anteriores="{{ $valorAnterior('horas') }}">
     <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
         <form class="modal-content" method="POST" data-slep-saving="Guardando…">
@@ -13,13 +15,13 @@
             <input type="hidden" name="horas_pendientes">
             <div class="modal-header bg-light">
                 <div>
-                    <h2 class="modal-title fs-5" id="vacante-cobertura-titulo">Asignar docente</h2>
+                    <h2 class="modal-title fs-5" id="vacante-cobertura-titulo">{{ $esContrata ? 'Asignar titular al reemplazo' : 'Asignar docente' }}</h2>
                     <p class="small slep-listing__muted mb-0" id="vacante-cobertura-resumen"></p>
                 </div>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
             </div>
             <div class="modal-body">
-                @if ($vacanteAsignar && $errors->any())
+                @if ($cupoInicial && $errors->any())
                     <div class="slep-listing__notice slep-listing__notice--danger mb-3" id="vacante-cobertura-error" role="alert">
                         {{ $errors->first() }}
                     </div>
@@ -31,7 +33,9 @@
                         <option value="{{ $clave }}">{{ $etiqueta }}</option>
                     @endforeach
                 </select>
-                <div class="form-text" id="vacante-cobertura-ayuda">La extensión considera hasta 44 horas en el SLEP. La destinación utiliza horas justificadas entre establecimientos con revisión finalizada.</div>
+                <div class="form-text" id="vacante-cobertura-ayuda">
+                    {{ $esContrata ? 'El reemplazo utiliza horas titulares justificadas entre establecimientos con revisión finalizada.' : 'La extensión considera hasta 44 horas en el SLEP. La destinación utiliza horas justificadas entre establecimientos con revisión finalizada.' }}
+                </div>
 
                 <fieldset class="mt-3" id="vacante-cobertura-filtros">
                     <legend class="fs-6">Filtrar docentes</legend>
@@ -64,7 +68,9 @@
                             </select>
                         </div>
                     </div>
-                    <p class="form-text mb-0">Los filtros de enseñanza usan las asignaciones y el nivel declarado para extensiones, y la justificación vigente para destinaciones.</p>
+                    <p class="form-text mb-0">
+                        {{ $esContrata ? 'Los filtros de enseñanza usan la justificación vigente del titular.' : 'Los filtros de enseñanza usan las asignaciones y el nivel declarado para extensiones, y la justificación vigente para destinaciones.' }}
+                    </p>
                 </fieldset>
 
                 <div class="d-flex align-items-start gap-2 mt-3" role="status" aria-live="polite">
@@ -96,6 +102,6 @@
         </form>
     </div>
 </div>
-@if ($vacanteAsignar)
+@if ($cupoInicial)
     <noscript><p class="slep-listing__notice slep-listing__notice--danger">Activa JavaScript para buscar docentes y registrar cobertura.</p></noscript>
 @endif

@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.09.750',
+    'current_version' => '2026.12.09.751',
     'entries' => [
+        [
+            'version' => '2026.12.09.751',
+            'title' => 'Reemplazos de contrata y docentes justificados 2027',
+            'summary' => 'Permite reemplazar horas a contrata mantenidas con titulares justificados, ajustar o liberar sus destinaciones desde la columna Acción y consultar sus destinos en Docentes justificados. El filtro agrupa establecimientos por matrícula y muestra sólo los de la comuna seleccionada.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
+            'published_at' => '2026-12-09',
+        ],
         [
             'version' => '2026.12.09.750',
             'title' => 'Cobertura por horas de vacantes docentes 2027',

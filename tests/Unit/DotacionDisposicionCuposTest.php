@@ -48,6 +48,19 @@ class DotacionDisposicionCuposTest extends IsolatedSecurityTestCase
         $this->assertSame(0.0, $r['plan_estudio']['cupos']);
     }
 
+    public function test_reemplazo_de_contrata_mixta_descuenta_primero_planta_y_excluye_reservas(): void
+    {
+        $docente = $this->docente(['horas_planta' => 8, 'horas_contrata' => 12, 'horas_contrato' => 20, 'horas_asignadas_total' => 19], [
+            $this->asignacion(['horas_contrato' => 10]),
+            $this->asignacion(['id' => 2, 'tipo_asignacion' => 'pie_educadora_diferencial', 'horas_contrato' => 6]),
+            $this->asignacion(['id' => 3, 'tipo_asignacion' => 'reserva_no_normativa', 'horas_contrato' => 3]),
+        ]);
+        $referencias = DotacionDisposicionDatos::cuposDestino([$docente], 1, 2028, soloContratasMantenidas: true);
+        $this->assertSame(2.0, $referencias['plan_estudio']['contrata']);
+        $this->assertSame(6.0, $referencias['pie']['contrata']);
+        $this->assertSame(10, $docente['asignaciones'][0]['horas_contrato']);
+    }
+
     public function test_excluye_planta_mixtos_sin_contrato_asistentes_y_cupos_sin_asignaciones(): void
     {
         foreach ([['horas_planta' => 1, 'horas_contrata' => 43], ['horas_planta' => 44, 'horas_contrata' => 0],

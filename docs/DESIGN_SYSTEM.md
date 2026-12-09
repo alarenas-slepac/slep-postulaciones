@@ -125,6 +125,8 @@ HTML como fuente de los valores y como alternativa si no se ejecuta JavaScript.
 
 Primario azul sólido; secundario blanco con borde gris; éxito verde; advertencia ámbar; peligro rojo, preferentemente con fondo blanco salvo confirmación explícita. Botones con texto directo, icono opcional, peso fuerte y esquinas redondeadas. Los enlaces que actúan como botones deben seguir la misma apariencia. Mantener un área de interacción cómoda, especialmente en móvil, y estados hover, foco, carga y deshabilitado reconocibles.
 
+Para retirar o liberar registros en listados, usar `.slep-listing__button.slep-listing__button--danger`. La variante usa fondo blanco y rojo oscuro `#8a1c1c` en texto y borde. Al pasar el puntero, el fondo toma ese rojo y el texto pasa a blanco. Al presionar, el fondo usa `#661515`. Comparte la altura, el radio y el foco visible de los demás botones del listado. Usar `.slep-listing__button--compact` en tablas y agrupar estas acciones en la columna Acción con la referencia del registro que modifican.
+
 ### Listados y tablas
 
 Colocar filtros en un panel propio. Usar cabecera gris muy clara, separadores tenues, alineación consistente y suficiente espacio en las celdas. Mostrar nombre o dato principal con mayor peso y metadatos debajo. Las acciones de fila se agrupan sin competir con el dato principal. En anchos reducidos, envolver la tabla en un contenedor con desplazamiento horizontal local o cambiar a tarjetas si la lectura lo requiere. Incluir estado vacío con mensaje y acción posible; mostrar contexto de paginación.

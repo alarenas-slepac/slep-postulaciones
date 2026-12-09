@@ -1,7 +1,7 @@
 @extends('layouts.app')
 
 @push('styles')
-    @vite($coberturaDisponible ? 'resources/js/dotacion-vacante-cobertura.js' : 'resources/js/slep-listados.js')
+    @vite('resources/js/dotacion-vacante-cobertura.js')
 @endpush
 
 @section('content')
@@ -9,6 +9,11 @@
     $ruta = 'admin.dotacion-establecimiento.disposicion.revision-2027';
     $fmt = fn ($horas) => \App\Support\DotacionEstablecimientoCalculator::formatHoras($horas);
     $escuelasPorId = $establecimientos->keyBy('id');
+    $filtrosVista = array_replace($filtros, ['vista' => $vista, 'page' => ($vacantes ?? $escuelas)?->currentPage()]);
+    if ($vista === 'vacantes') {
+        $filtrosVista['bloque'] = $bloque;
+    }
+    $filtrosCobertura = array_intersect_key($filtrosVista, array_flip(['comuna', 'establecimiento_id', 'page']));
 @endphp
 <div class="slep-listing" data-slep-listing>
     <header class="slep-listing__header">
@@ -30,7 +35,7 @@
     @endif
 
     <nav class="slep-listing__actions mb-3" aria-label="Nóminas 2027">
-        @foreach (['contratas' => 'Horas a contrata que se mantienen', 'vacantes' => 'Vacantes y docentes por contratar'] as $clave => $nombre)
+        @foreach (['contratas' => 'Horas a contrata que se mantienen', 'vacantes' => 'Vacantes y docentes por contratar', 'justificados' => 'Docentes justificados'] as $clave => $nombre)
             <a class="slep-listing__button slep-listing__button--{{ $vista === $clave ? 'primary' : 'secondary' }}" href="{{ route($ruta, array_replace($filtros, ['vista' => $clave])) }}" @if ($vista === $clave) aria-current="page" @endif>{{ $nombre }}</a>
         @endforeach
     </nav>
@@ -46,9 +51,12 @@
                     </select>
                 </div>
                 <div class="col-md-8"><label for="revision-ee" class="form-label">Establecimiento</label>
-                    <select id="revision-ee" class="form-select" name="establecimiento_id" data-slep-select="search"><option value="">Todos</option>
-                        @foreach ($establecimientos as $ee)<option value="{{ $ee->id }}" @selected(($filtros['establecimiento_id'] ?? null) == $ee->id)>{{ $ee->rbd }} · {{ $ee->nombre_establecimiento }}</option>@endforeach
+                    <select id="revision-ee" class="form-select" name="establecimiento_id" data-slep-select="search">
+                        @include('admin.dotacion-establecimiento.partials._revision-opciones-establecimiento-2027', ['comunaOpciones' => $filtros['comuna'] ?? ''])
                     </select>
+                    <template id="revision-ee-opciones">
+                        @include('admin.dotacion-establecimiento.partials._revision-opciones-establecimiento-2027', ['comunaOpciones' => ''])
+                    </template>
                 </div>
             </div>
             @if ($vista === 'vacantes')<input type="hidden" name="bloque" value="{{ $bloque }}">@endif
@@ -59,36 +67,13 @@
         </form>
     </section>
 
+    @if ($ajuste)
+        @include('admin.dotacion-establecimiento.partials._vacante-ajuste-cobertura-2027')
+    @endif
     @if ($vista === 'contratas')
-        <p class="slep-listing__muted">Las horas mantenidas corresponden a asignaciones y reservas 2027 que utilizan contrata, después de cubrir la planta. Se excluyen las no renovaciones registradas.</p>
-        @forelse ($contratas as $grupo)
-            @php
-                $ee = $grupo['establecimiento'];
-            @endphp
-            <section class="slep-listing__panel" aria-labelledby="contrata-ee-{{ $ee->id }}">
-                <div class="slep-listing__panel-header"><div>
-                    <h2 id="contrata-ee-{{ $ee->id }}">{{ $ee->nombre_establecimiento }}</h2>
-                    <p class="mb-0 slep-listing__muted">RBD {{ $ee->rbd }} · {{ $ee->comuna }} · {{ $fmt($grupo['docentes']->sum('contrata_mantenida')) }} h a contrata mantenidas</p>
-                </div></div>
-                <div class="slep-listing__table-wrap"><table class="slep-listing__table" role="table">
-                    <thead><tr><th scope="col">Docente</th><th scope="col">Función</th><th scope="col">Contrata considerada</th><th scope="col">Contrata mantenida</th><th scope="col">Saldo de contrata</th></tr></thead>
-                    <tbody>
-                    @forelse ($grupo['docentes'] as $docente)
-                        <tr><td data-label="Docente"><strong>{{ $docente['nombre'] }}</strong><div class="small">{{ $docente['rut'] }}</div></td>
-                            <td data-label="Función">{{ $docente['funcion'] }}</td>
-                            <td data-label="Contrata considerada">{{ $fmt($docente['contrata_considerada']) }} h</td>
-                            <td data-label="Contrata mantenida"><strong>{{ $fmt($docente['contrata_mantenida']) }} h</strong></td>
-                            <td data-label="Saldo de contrata">{{ $fmt($docente['contrata_considerada'] - $docente['contrata_mantenida']) }} h</td></tr>
-                    @empty
-                        <tr><td colspan="5" class="p-3">Sin horas a contrata consideradas para 2027.</td></tr>
-                    @endforelse
-                    </tbody>
-                </table></div>
-            </section>
-        @empty
-            <div class="slep-listing__panel p-4">No hay establecimientos para la selección.</div>
-        @endforelse
-        @include('partials.ui.paginacion', ['paginador' => $escuelas, 'etiqueta' => 'Páginas de establecimientos'])
+        @include('admin.dotacion-establecimiento.partials._revision-contratas-2027')
+    @elseif ($vista === 'justificados')
+        @include('admin.dotacion-establecimiento.partials._revision-justificados-2027')
     @else
         <nav class="slep-listing__actions mb-3" aria-label="Bloques para contratar">
             @foreach ($bloques as $clave => $nombre)
@@ -96,18 +81,14 @@
             @endforeach
         </nav>
         @php
-            $filtrosVacantes = array_replace($filtros, ['vista' => 'vacantes', 'bloque' => $bloque, 'page' => $vacantes?->currentPage()]);
+            $filtrosVacantes = $filtrosVista;
             $nombresNiveles = fn (array $claves) => implode(', ', array_intersect_key($nivelesEnsenanza, array_flip($claves)));
-            $filtrosCobertura = array_intersect_key($filtrosVacantes, array_flip(['comuna', 'establecimiento_id', 'page']));
             $accionesVacante = $ensenanzaDisponible || $coberturaDisponible;
         @endphp
         @if ($cupoEditar)
             @include('admin.dotacion-establecimiento.partials._vacante-ensenanza-2027', [
                 'perfil' => $perfiles[$cupoEditar->id], 'ee' => $escuelasPorId[$cupoEditar->establecimiento_id],
             ])
-        @endif
-        @if ($ajuste)
-            @include('admin.dotacion-establecimiento.partials._vacante-ajuste-cobertura-2027')
         @endif
         <section class="slep-listing__panel" aria-labelledby="vacantes-2027-nomina">
             <div class="slep-listing__panel-header"><div>
@@ -162,29 +143,10 @@
                                             $nombre = $destinacion->antecedente['nombre'] ?? 'Docente a disposición';
                                             $origen = array_intersect_key($destinacion->antecedente, array_flip(['anio', 'origen_id', 'rut', 'bloque', 'tipo_horas']));
                                         @endphp
-                                        <div class="mt-2 pt-2 border-top">
-                                            <a class="d-block small" href="{{ route('admin.dotacion-establecimiento.disposicion.gestionar', $origen) }}">{{ $nombre }} · {{ $fmt($destinacion->horas) }} h destinadas</a>
-                                            <div class="d-flex flex-wrap gap-2 justify-content-md-end mt-2">
-                                                @if ($destinacion->tipo_horas === 'titular')
-                                                    <a class="slep-listing__button slep-listing__button--secondary slep-listing__button--compact"
-                                                       href="{{ route($ruta, $filtrosVacantes + ['ajustar' => $destinacion->id]) }}#ajuste-vacante"
-                                                       aria-label="Modificar horas de {{ $nombre }} en el cupo {{ $cupo->id }}">Modificar horas</a>
-                                                @endif
-                                                @include('admin.dotacion-establecimiento.partials._vacante-liberar-cobertura-2027', [
-                                                    'idCobertura' => $destinacion->solicitud_uuid, 'nombreCobertura' => $nombre,
-                                                    'horasCobertura' => $destinacion->horas, 'esDestinacion' => true,
-                                                ])
-                                            </div>
-                                        </div>
+                                        <a class="d-block small mt-2" href="{{ route('admin.dotacion-establecimiento.disposicion.gestionar', $origen) }}">{{ $nombre }} · {{ $fmt($destinacion->horas) }} h destinadas</a>
                                     @endforeach
                                     @foreach ($cobertura['planes'] as $plan)
-                                        <div class="mt-2 pt-2 border-top">
-                                            <div class="small mb-2">{{ $plan['nombre'] }} · {{ $fmt($plan['horas']) }} h{{ $plan['tipo'] === 'extension' ? ' de extensión' : '' }}</div>
-                                            @include('admin.dotacion-establecimiento.partials._vacante-liberar-cobertura-2027', [
-                                                'idCobertura' => $plan['id'], 'nombreCobertura' => $plan['nombre'],
-                                                'horasCobertura' => $plan['horas'], 'esDestinacion' => false,
-                                            ])
-                                        </div>
+                                        <div class="small mt-2">{{ $plan['nombre'] }} · {{ $fmt($plan['horas']) }} h{{ $plan['tipo'] === 'extension' ? ' de extensión' : '' }}</div>
                                     @endforeach
                                 @endif
                             </td>
@@ -206,6 +168,22 @@
                                                href="{{ route($ruta, $filtrosVacantes + ['editar' => $cupo->id]) }}#ensenanza-vacante"
                                                aria-label="Editar enseñanza del cupo {{ $cupo->id }}">Editar enseñanza</a>
                                         @endif
+                                        @foreach ($cobertura['destinaciones'] ?? [] as $destinacion)
+                                            @include('admin.dotacion-establecimiento.partials._vacante-destinacion-acciones-2027', [
+                                                'referenciaLiberar' => 'el cupo #'.$cupo->id,
+                                                'urlAjustar' => route($ruta, $filtrosVacantes + ['ajustar' => $destinacion->id]).'#ajuste-vacante',
+                                                'urlLiberar' => route('admin.dotacion-establecimiento.disposicion.vacantes.cobertura.destroy', ['cupo' => $cupo->id] + $filtrosCobertura),
+                                            ])
+                                        @endforeach
+                                        @foreach ($cobertura['planes'] ?? [] as $plan)
+                                            <div class="pt-2 border-top">
+                                                <div class="small slep-listing__muted mb-1">{{ $plan['nombre'] }}</div>
+                                                @include('admin.dotacion-establecimiento.partials._vacante-liberar-cobertura-2027', [
+                                                    'idCobertura' => $plan['id'], 'nombreCobertura' => $plan['nombre'],
+                                                    'horasCobertura' => $plan['horas'], 'esDestinacion' => false,
+                                                ])
+                                            </div>
+                                        @endforeach
                                     </div>
                                 </td>
                             @endif
@@ -217,9 +195,10 @@
             </table></div>
             @if ($vacantes) @include('partials.ui.paginacion', ['paginador' => $vacantes, 'etiqueta' => 'Páginas de vacantes']) @endif
         </section>
-        @if ($coberturaDisponible && $coberturas->contains(fn ($cobertura) => $cobertura['saldo'] > 0))
-            @include('admin.dotacion-establecimiento.partials._vacante-cobertura-2027')
-        @endif
+    @endif
+    @if (($coberturaDisponible && $coberturas->contains(fn ($cobertura) => $cobertura['saldo'] > 0))
+        || ($contrataDisponible && $cuposContrata->contains(fn ($cupo) => $cupo['saldo'] > 0)))
+        @include('admin.dotacion-establecimiento.partials._vacante-cobertura-2027')
     @endif
 
     @if ($matriculaDisponible)

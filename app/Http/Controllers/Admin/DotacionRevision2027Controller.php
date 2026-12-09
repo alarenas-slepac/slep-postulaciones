@@ -5,8 +5,9 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\DotacionSobredotacionJustificacion;
 use App\Services\Dotacion\DocentesDisposicionService;
+use App\Services\Dotacion\DotacionContrataCobertura2027;
+use App\Services\Dotacion\DotacionDocentesJustificados2027;
 use App\Services\Dotacion\DotacionMatriculaRevision2027;
-use App\Services\Dotacion\DotacionRevisionService;
 use App\Services\Dotacion\DotacionVacanteCobertura2027;
 use App\Services\Dotacion\DotacionVacanteEnsenanza2027;
 use App\Support\DotacionDisposicionDatos;
@@ -22,10 +23,12 @@ use Illuminate\Validation\ValidationException;
 
 class DotacionRevision2027Controller extends Controller
 {
-    public function index(Request $request, DotacionVacanteEnsenanza2027 $ensenanza, DocentesDisposicionService $disposicion)
+    public function index(Request $request, DotacionVacanteEnsenanza2027 $ensenanza, DocentesDisposicionService $disposicion,
+        DotacionContrataCobertura2027 $coberturaContrata, DotacionDocentesJustificados2027 $justificaciones,
+        DotacionMatriculaRevision2027 $matricula)
     {
         $filtros = $request->validate([
-            'vista' => ['nullable', Rule::in(['contratas', 'vacantes'])],
+            'vista' => ['nullable', Rule::in(['contratas', 'vacantes', 'justificados'])],
             'bloque' => ['nullable', Rule::in(array_keys(DotacionDisposicionDatos::BLOQUES))],
             'comuna' => ['nullable', 'string', 'max:100'],
             'establecimiento_id' => ['nullable', 'integer', 'min:1'],
@@ -35,15 +38,25 @@ class DotacionRevision2027Controller extends Controller
         $base = DocentesDisposicionService::establecimientos()->where('rbd', '>', 0);
         $establecimientos = (clone $base)->orderBy('comuna')->orderBy('nombre_establecimiento')
             ->get(['id', 'nombre_establecimiento', 'rbd', 'comuna']);
+        $porRbd = $matricula->porRbd();
+        $establecimientosPorMatricula = $establecimientos->sortBy('nombre_establecimiento', SORT_NATURAL | SORT_FLAG_CASE)
+            ->groupBy(fn ($ee) => $porRbd->get($ee->rbd)?->matricula ?? 'sin_informar');
         $seleccion = $establecimientos->filter(fn ($ee) => (empty($filtros['comuna']) || $ee->comuna === $filtros['comuna'])
             && (empty($filtros['establecimiento_id']) || (int) $ee->id === (int) $filtros['establecimiento_id']));
         $ids = $seleccion->pluck('id');
-        $escuelas = $vista === 'contratas' ? $base->whereKey($ids->all())->orderBy('comuna')
-            ->orderBy('nombre_establecimiento')->orderBy('id')->paginate(8)->withQueryString() : null;
-        $contratas = $escuelas === null ? collect() : DotacionLecturaCache::ejecutar(fn () => $escuelas->getCollection()
+        $escuelas = $vista !== 'vacantes' ? $base->whereKey($ids->all())->orderBy('comuna')
+            ->orderBy('nombre_establecimiento')->orderBy('id')->paginate(8)->appends($filtros) : null;
+        $contratas = $vista !== 'contratas' ? collect() : DotacionLecturaCache::ejecutar(fn () => $escuelas->getCollection()
             ->map(fn ($ee) => ['establecimiento' => $ee, 'docentes' => self::contratasMantenidas(
                 DotacionEstablecimientoCalculator::docentes($ee, 2027)
             )]));
+        $justificados = $vista === 'justificados' ? $justificaciones->listado($escuelas->pluck('id')->all()) : collect();
+        $contrataDisponible = $vista === 'contratas' && DotacionContrataCobertura2027::disponible();
+        if ($contrataDisponible) {
+            $contratas = DotacionLecturaCache::ejecutar(fn () => $coberturaContrata->paraEstablecimientos($contratas));
+        }
+        $cuposContrata = $contratas->flatMap(fn ($grupo) => $grupo['docentes']->flatMap(fn ($docente) => $docente['reemplazos'] ?? []));
+        $contrataAsignar = $cuposContrata->firstWhere('id_modal', $request->query('asignar'));
 
         $vacantes = $vista === 'vacantes' && Schema::hasTable(DotacionVacanteEnsenanza2027::TABLA)
             ? DB::table(DotacionVacanteEnsenanza2027::TABLA.' as cupo')->join('establecimientos as ee', 'ee.id', '=', 'cupo.establecimiento_id')
@@ -65,27 +78,51 @@ class DotacionRevision2027Controller extends Controller
                 if (! $registro) {
                     continue;
                 }
-                $origen = $disposicion->detalle($registro->antecedente);
-                $maximo = $origen && $origen['finalizado'] && ($origen['estado_justificacion'] ?? null) === 'Vigente'
-                    && DotacionRevisionService::finalizado((int) $registro->destino_id, 2027)
-                    ? max(0, round($origen['horas'] - $origen['distribuidas'] + (float) $registro->horas, 2))
-                    : 0;
-                $ajuste = ['cupo' => $idCupo, 'registro' => $registro, 'maximo' => $maximo, 'uuid' => (string) Str::uuid()];
+                $ajuste = ['cupo' => $idCupo, 'registro' => $registro, 'maximo' => $disposicion->maximoAjuste2027($registro), 'uuid' => (string) Str::uuid()];
                 break;
+            }
+        }
+        if ($contrataDisponible && ($idAjuste = $request->integer('ajustar')) > 0) {
+            foreach ($cuposContrata as $cupo) {
+                $registro = $cupo['destinaciones']->where('tipo_horas', 'titular')->firstWhere('id', $idAjuste);
+                if ($registro) {
+                    $ajuste = ['contrata' => $cupo, 'registro' => $registro,
+                        'maximo' => $disposicion->maximoAjuste2027($registro), 'uuid' => (string) Str::uuid()];
+                    break;
+                }
             }
         }
 
         return view('admin.dotacion-establecimiento.revision-2027', compact(
             'vista', 'bloque', 'filtros', 'establecimientos', 'escuelas', 'contratas', 'vacantes', 'perfiles',
             'ensenanzaDisponible', 'cupoEditar', 'nivelesEnsenanza', 'opcionesAreas',
-            'coberturaDisponible', 'coberturas', 'vacanteAsignar', 'ajuste'
+            'coberturaDisponible', 'coberturas', 'vacanteAsignar', 'ajuste', 'justificados',
+            'contrataDisponible', 'contrataAsignar', 'cuposContrata', 'establecimientosPorMatricula'
         ) + ['bloques' => DotacionDisposicionDatos::BLOQUES, 'matriculaDisponible' => DotacionMatriculaRevision2027::disponible()]);
     }
 
     public function opcionesCobertura(Request $request, int $cupo, DotacionVacanteCobertura2027 $cobertura)
     {
+        $datos = $this->validarOpciones($request, DotacionVacanteCobertura2027::GRUPOS);
+        $vacante = DotacionVacanteCobertura2027::cargarVacante($cupo);
+        $saldo = DotacionVacanteCobertura2027::resumen(collect([$vacante]))[$cupo]['saldo'];
+        $opciones = $saldo > 0 ? $cobertura->opciones($vacante, $saldo, $datos['grupo'], filtros: $datos) : collect();
+
+        return $this->respuestaOpciones($saldo, $opciones);
+    }
+
+    public function opcionesReemplazo(Request $request, int $establecimiento, string $clave, DotacionContrataCobertura2027 $cobertura)
+    {
+        $datos = $this->validarOpciones($request, DotacionContrataCobertura2027::grupos());
+        $cupo = $cobertura->cargar($establecimiento, $clave);
+
+        return $this->respuestaOpciones($cupo['saldo'], $cobertura->opciones($cupo, $datos['grupo'], $datos));
+    }
+
+    private function validarOpciones(Request $request, array $grupos): array
+    {
         $datos = $request->validate([
-            'grupo' => ['required', 'string', Rule::in(array_keys(DotacionVacanteCobertura2027::GRUPOS))],
+            'grupo' => ['required', 'string', Rule::in(array_keys($grupos))],
             'comunas' => ['sometimes', 'array', 'list', 'max:50'],
             'comunas.*' => ['required', 'string', 'max:100', 'distinct'],
             'nivel' => ['nullable', 'string', Rule::in(array_keys(DotacionSobredotacionJustificacion::NIVELES_ENSENANZA))],
@@ -97,10 +134,11 @@ class DotacionRevision2027Controller extends Controller
                 throw ValidationException::withMessages(['area' => 'Selecciona un área de enseñanza docente disponible.']);
             }
         }
-        $vacante = DotacionVacanteCobertura2027::cargarVacante($cupo);
-        $saldo = DotacionVacanteCobertura2027::resumen(collect([$vacante]))[$cupo]['saldo'];
-        $opciones = $saldo > 0 ? $cobertura->opciones($vacante, $saldo, $datos['grupo'], filtros: $datos) : collect();
+        return $datos;
+    }
 
+    private function respuestaOpciones(int $saldo, Collection $opciones)
+    {
         return response()->json([
             'horas_pendientes' => $saldo,
             'saldo_formateado' => DotacionEstablecimientoCalculator::formatHoras($saldo / 100),
@@ -130,14 +168,30 @@ class DotacionRevision2027Controller extends Controller
         return $this->volverVacante($request, $cupo)->with('cobertura_guardada', 'Se registró la cobertura de la vacante.');
     }
 
-    public function ajustarCobertura(Request $request, int $cupo, int $distribucion, DotacionVacanteCobertura2027 $cobertura)
+    public function asignarReemplazo(Request $request, int $establecimiento, string $clave, DotacionContrataCobertura2027 $cobertura)
     {
         try {
             $datos = $request->validate([
+                'opcion' => ['required', 'string', 'regex:/^[a-f0-9]{64}$/D'],
+                'horas_pendientes' => ['required', 'integer', 'between:1,4400'],
                 'horas' => ['required', 'numeric', 'decimal:0,2', 'gt:0', 'max:999999.99'],
-                'solicitud_uuid' => ['required', 'uuid'],
-                'motivo_correccion' => ['required', 'string', 'min:10', 'max:1000'],
-            ], [], ['motivo_correccion' => 'motivo del ajuste']);
+                'grupo' => ['required', 'string', Rule::in(array_keys(DotacionContrataCobertura2027::grupos()))],
+            ]);
+            $cobertura->guardar($establecimiento, $clave, $datos, (int) $request->user()->id);
+        } catch (ValidationException $error) {
+            if (! $request->expectsJson()) {
+                $error->redirectTo($this->volverContrata($request, $establecimiento, $clave, ['asignar' => $establecimiento.'-'.$clave])->getTargetUrl());
+            }
+            throw $error;
+        }
+
+        return $this->volverContrata($request, $establecimiento, $clave)->with('cobertura_guardada', 'Se registraron las horas del reemplazo de contrata.');
+    }
+
+    public function ajustarCobertura(Request $request, int $cupo, int $distribucion, DotacionVacanteCobertura2027 $cobertura)
+    {
+        try {
+            $datos = $this->validarAjuste($request);
             $cobertura->ajustarHoras($cupo, $distribucion, $datos, (int) $request->user()->id);
         } catch (ValidationException $error) {
             if (! $request->expectsJson()) {
@@ -149,12 +203,52 @@ class DotacionRevision2027Controller extends Controller
         return $this->volverVacante($request, $cupo)->with('cobertura_guardada', 'Se actualizaron las horas de la destinación.');
     }
 
+    public function ajustarReemplazo(Request $request, int $establecimiento, string $clave, int $distribucion, DotacionContrataCobertura2027 $cobertura)
+    {
+        try {
+            $datos = $this->validarAjuste($request);
+            $cobertura->ajustar($establecimiento, $clave, $distribucion, $datos, (int) $request->user()->id);
+        } catch (ValidationException $error) {
+            if (! $request->expectsJson()) {
+                $error->redirectTo($this->volverContrata($request, $establecimiento, $clave, ['ajustar' => $distribucion])->getTargetUrl());
+            }
+            throw $error;
+        }
+
+        return $this->volverContrata($request, $establecimiento, $clave)->with('cobertura_guardada', 'Se actualizaron las horas del reemplazo.');
+    }
+
+    private function validarAjuste(Request $request): array
+    {
+        return $request->validate([
+            'horas' => ['required', 'numeric', 'decimal:0,2', 'gt:0', 'max:999999.99'],
+            'solicitud_uuid' => ['required', 'uuid'],
+            'motivo_correccion' => ['required', 'string', 'min:10', 'max:1000'],
+        ], [], ['motivo_correccion' => 'motivo del ajuste']);
+    }
+
     public function liberarCobertura(Request $request, int $cupo, DotacionVacanteCobertura2027 $cobertura)
     {
         $id = $request->validate(['cobertura' => ['required', 'uuid']])['cobertura'];
         $cobertura->liberar($cupo, $id, (int) $request->user()->id);
 
         return $this->volverVacante($request, $cupo)->with('cobertura_guardada', 'Se liberaron las horas de esta cobertura.');
+    }
+
+    public function liberarReemplazo(Request $request, int $establecimiento, string $clave, DotacionContrataCobertura2027 $cobertura)
+    {
+        $uuid = $request->validate(['cobertura' => ['required', 'uuid']])['cobertura'];
+        $cobertura->liberar($establecimiento, $clave, $uuid, (int) $request->user()->id);
+
+        return $this->volverContrata($request, $establecimiento, $clave)->with('cobertura_guardada', 'Se liberaron las horas de este reemplazo.');
+    }
+
+    private function volverContrata(Request $request, int $establecimiento, string $clave, array $accion = [])
+    {
+        $filtros = array_filter($request->only(['comuna', 'establecimiento_id', 'page']), fn ($valor) => is_scalar($valor));
+
+        return redirect()->route('admin.dotacion-establecimiento.disposicion.revision-2027', ['vista' => 'contratas'] + $filtros + $accion)
+            ->withFragment(isset($accion['ajustar']) ? 'ajuste-vacante' : 'contrata-'.$establecimiento.'-'.$clave);
     }
 
     private function volverVacante(Request $request, int $cupo, array $accion = [])
@@ -221,14 +315,7 @@ class DotacionRevision2027Controller extends Controller
     public static function contratasMantenidas(Collection $docentes): Collection
     {
         return $docentes->reject(fn ($docente) => $docente['no_renovacion_activa'] ?? false)
-            ->map(function (array $docente): array {
-                $planta = max(0.0, (float) ($docente['horas_planta'] ?? 0));
-                $contrata = min((float) ($docente['horas_contrata'] ?? 0), max(0.0, (float) ($docente['horas_contrato'] ?? 0) - $planta));
-                $comprometidas = max(0.0, (float) ($docente['horas_asignadas_total'] ?? 0) - $planta);
-                $docente['contrata_considerada'] = round($contrata, 2);
-                $docente['contrata_mantenida'] = round(min($contrata, $comprometidas), 2);
-
-                return $docente;
-            })->filter(fn ($docente) => $docente['contrata_considerada'] > 0)->sortBy('nombre')->values();
+            ->map(fn (array $docente) => array_replace($docente, DotacionDisposicionDatos::horasContrataMantenida($docente)))
+            ->filter(fn ($docente) => $docente['contrata_considerada'] > 0)->sortBy('nombre')->values();
     }
 }
