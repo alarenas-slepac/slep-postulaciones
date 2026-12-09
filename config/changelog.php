@@ -6726,6 +6726,10 @@ return [
             'version' => '2026.12.04.739',
             'title' => 'Documentos importados en Carpetas funcionarias',
             'summary' => 'Muestra el nombre, la ruta y la fecha de importación de cada respaldo. La descarga valida el acceso del rol activo a la carpeta y el RBD cuando corresponde.',
+            'items' => [
+                'El flujo externo de importación puede enviar respaldos de OneDrive como documentos privados de cada expediente.',
+                'Un reintento con el mismo origen, ruta y contenido reutiliza el documento registrado.',
+            ],
             'roles' => ['admin', 'coordinador_gdp', 'funcionario_estab', 'funcionario_establecimiento', 'funcionario_directivo_estab', 'funcionario_directivo_establecimiento'],
             'published_at' => '2026-12-04',
         ],
