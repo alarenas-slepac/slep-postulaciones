@@ -14,13 +14,18 @@ document.addEventListener('DOMContentLoaded', () => {
     const area = modal.querySelector('#vacante-cobertura-area');
     const grupo = form.elements.grupo;
     const candidato = form.elements.opcion;
-    const horas = form.elements.horas_pendientes;
+    const pendientes = form.elements.horas_pendientes;
+    const horas = form.elements.horas;
     const candidatos = modal.querySelector('#vacante-cobertura-candidatos');
+    const cantidad = modal.querySelector('#vacante-cobertura-cantidad');
+    const ayudaHoras = modal.querySelector('#vacante-cobertura-horas-ayuda');
+    const exceso = modal.querySelector('#vacante-cobertura-exceso');
     const cargando = modal.querySelector('#vacante-cobertura-cargando');
     const mensaje = modal.querySelector('#vacante-cobertura-mensaje');
     const reintentar = modal.querySelector('#vacante-cobertura-reintentar');
     const guardar = form.querySelector('button[type="submit"]');
     const error = modal.querySelector('#vacante-cobertura-error');
+    const formatoHoras = new Intl.NumberFormat('es-CL', { maximumFractionDigits: 2 });
     const avances = {
         extension: 'Consultando docentes y jornadas en el SLEP…',
         destinacion: 'Consultando justificaciones y horas disponibles…',
@@ -31,8 +36,21 @@ document.addEventListener('DOMContentLoaded', () => {
     let consulta;
 
     const actualizarGuardar = () => {
-        guardar.disabled = candidato.disabled || !candidato.value || form.hasAttribute('aria-busy');
+        guardar.disabled = candidato.disabled || !candidato.value || (!horas.disabled && !horas.validity.valid)
+            || form.hasAttribute('aria-busy');
+        const adicionales = Math.round(horas.valueAsNumber * 100) - Number(pendientes.value);
+        exceso.hidden = horas.disabled || !horas.validity.valid || !(adicionales > 0);
+        exceso.textContent = exceso.hidden ? '' : `Se registrarán ${formatoHoras.format(adicionales / 100)} h por sobre lo requerido en el cupo.`;
     };
+
+    function seleccionarDocente(horasAnteriores = '') {
+        const maximo = Number(candidato.selectedOptions[0]?.dataset.horasMaximas);
+        cantidad.hidden = horas.disabled = !maximo || grupo.value === 'nueva';
+        horas.max = maximo ? String(maximo / 100) : '';
+        horas.value = horas.disabled ? '' : horasAnteriores || String(Math.min(Number(pendientes.value), maximo) / 100);
+        ayudaHoras.textContent = horas.disabled ? '' : `Máximo para este docente: ${formatoHoras.format(maximo / 100)} h. Puedes asignar una parte y sumar más docentes al cupo.`;
+        actualizarGuardar();
+    }
 
     function mostrarSaldo(saldo) {
         resumen.textContent = `${origen.dataset.coberturaReferencia} · ${saldo} h pendientes`;
@@ -45,10 +63,10 @@ document.addEventListener('DOMContentLoaded', () => {
         selectQuery(candidato).trigger('change.select2');
         reintentar.hidden = true;
         cargando.hidden = true;
-        actualizarGuardar();
+        seleccionarDocente();
     }
 
-    async function cargar() {
+    async function cargar(restaurar = false) {
         consulta?.abort();
         limpiarResultados();
         const tipo = grupo.value;
@@ -57,7 +75,7 @@ document.addEventListener('DOMContentLoaded', () => {
         filtros.disabled = nueva;
         mensaje.textContent = '';
         if (!tipo || !origen) return;
-        if (error) error.hidden = true;
+        if (error && restaurar !== true) error.hidden = true;
 
         const actual = new AbortController();
         consulta = actual;
@@ -77,7 +95,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const datos = await respuesta.json();
             if (actual.signal.aborted) return;
             mostrarSaldo(datos.saldo_formateado);
-            horas.value = datos.horas_pendientes;
+            pendientes.value = datos.horas_pendientes;
             if (datos.horas_pendientes <= 0) {
                 mensaje.textContent = 'La vacante ya está cubierta. Actualiza el listado para ver su estado.';
             } else if (!datos.opciones.length) {
@@ -85,16 +103,21 @@ document.addEventListener('DOMContentLoaded', () => {
                     ? 'Hay docentes elegibles para cubrir las horas pendientes. Revisa las otras formas de cobertura.'
                     : 'No se encontraron docentes con los filtros seleccionados. Puedes ajustar los filtros o elegir otra forma de cobertura.';
             } else {
-                datos.opciones.forEach(opcion => candidato.add(new Option(
-                    [opcion.nombre, opcion.detalle].filter(Boolean).join(' · '), opcion.opcion,
-                )));
+                datos.opciones.forEach(opcion => {
+                    const item = new Option([opcion.nombre, opcion.detalle].filter(Boolean).join(' · '), opcion.opcion);
+                    item.dataset.horasMaximas = opcion.horas_maximas;
+                    candidato.add(item);
+                });
                 candidato.disabled = false;
                 candidatos.hidden = nueva;
                 if (nueva) candidato.value = 'nueva';
+                else if (restaurar === true && datos.opciones.some(opcion => opcion.opcion === modal.dataset.opcionAnterior)) {
+                    candidato.value = modal.dataset.opcionAnterior;
+                }
                 selectQuery(candidato).trigger('change.select2');
                 mensaje.textContent = nueva ? 'Puedes registrar la vacante como nueva contratación 2027.'
                     : `${datos.opciones.length} ${datos.opciones.length === 1 ? 'opción disponible' : 'opciones disponibles'}.`;
-                actualizarGuardar();
+                seleccionarDocente(restaurar === true && candidato.value ? modal.dataset.horasAnteriores : '');
             }
         } catch {
             if (actual.signal.aborted) return;
@@ -105,17 +128,18 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    function abrir(enlace) {
+    function abrir(enlace, restaurar = false) {
         origen = enlace;
         const datos = enlace.dataset;
         form.action = datos.coberturaGuardar;
         titulo.textContent = `Asignar docente al cupo #${datos.coberturaCupo}`;
         mostrarSaldo(datos.coberturaSaldo);
-        grupo.value = nivel.value = area.value = horas.value = '';
+        grupo.value = restaurar ? modal.dataset.grupoAnterior : '';
+        nivel.value = area.value = pendientes.value = '';
         selectQuery(area).trigger('change.select2');
-        selectQuery(comunas).val(datos.coberturaComuna ? [datos.coberturaComuna] : []).trigger('change.select2');
-        if (error) error.hidden = datos.coberturaCupo !== modal.dataset.cupoInicial;
-        cargar();
+        selectQuery(comunas).val(!restaurar && datos.coberturaComuna ? [datos.coberturaComuna] : []).trigger('change.select2');
+        if (error) error.hidden = !restaurar;
+        cargar(restaurar);
         dialogo.show();
     }
 
@@ -127,7 +151,8 @@ document.addEventListener('DOMContentLoaded', () => {
     grupo.addEventListener('change', cargar);
     nivel.addEventListener('change', cargar);
     selectQuery(comunas).add(area).on('change', cargar);
-    selectQuery(candidato).on('change', actualizarGuardar);
+    selectQuery(candidato).on('change', () => seleccionarDocente());
+    horas.addEventListener('input', actualizarGuardar);
     reintentar.addEventListener('click', cargar);
     modal.addEventListener('shown.bs.modal', () => grupo.focus());
     modal.addEventListener('hide.bs.modal', () => consulta?.abort());
@@ -144,5 +169,5 @@ document.addEventListener('DOMContentLoaded', () => {
     window.addEventListener('pageshow', actualizarGuardar);
 
     const inicial = document.getElementById(`asignar-vacante-${modal.dataset.cupoInicial}`);
-    if (inicial) abrir(inicial);
+    if (inicial) abrir(inicial, Boolean(error));
 });

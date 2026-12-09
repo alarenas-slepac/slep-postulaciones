@@ -23,7 +23,7 @@ class DotacionDisposicionCupos
         return self::clave($vacante->bloque, 'cupos', self::identidadVacante($vacante));
     }
 
-    public static function opciones(array $referencias, Collection $distribuciones, array $clavesCerradas = []): Collection
+    public static function opciones(array $referencias, Collection $distribuciones, array $horasPlanificadas = []): Collection
     {
         $cupos = collect();
         foreach ($referencias as $bloque => $referencia) {
@@ -32,7 +32,6 @@ class DotacionDisposicionCupos
                 if ($persona === '' || (float) ($detalle['horas'] ?? 0) <= 0) { continue; }
                 $tipo = (string) $detalle['tipo'];
                 $clave = self::clave($bloque, $tipo, $persona);
-                if (isset($clavesCerradas[$clave])) { continue; }
                 $cupo = $cupos->get($clave, [
                     'clave' => $clave, 'bloque' => $bloque, 'tipo' => $tipo, 'persona' => $persona,
                     'nombre' => $detalle['nombre'] ?? (($tipo === 'cupos' ? 'Cupo ' : 'Contrata ').$persona),
@@ -46,20 +45,27 @@ class DotacionDisposicionCupos
         }
         $porCupo = $distribuciones->groupBy(fn ($r) => $r->antecedente['destino_cupo']['clave'] ?? '');
 
-        return $cupos->map(function ($cupo) use ($porCupo): array {
+        return $cupos->map(function ($cupo) use ($porCupo, $horasPlanificadas): array {
             $registros = $porCupo->get($cupo['clave'], collect());
             $destinadas = (int) round((float) $registros->sum('horas') * 100);
+            $planificadas = $horasPlanificadas[$cupo['clave']] ?? 0;
+            $cupo['disponibles'] = max(0, $cupo['horas'] - $destinadas - $planificadas) / 100;
             $cupo['horas'] /= 100;
             $cupo['destinadas'] = $destinadas / 100;
-            $cupo['disponibles'] = max(0, (int) round($cupo['horas'] * 100) - $destinadas) / 100;
-            $cupo['estado'] = $cupo['disponibles'] <= 0 ? 'Ya destinado' : ($destinadas > 0 ? 'Parcialmente destinado' : 'Disponible');
+            $cupo['planificadas'] = $planificadas / 100;
+            $cupo['estado'] = match (true) {
+                $cupo['disponibles'] <= 0 => 'Ya destinado',
+                $planificadas > 0 => 'Cobertura parcial',
+                $destinadas > 0 => 'Parcialmente destinado',
+                default => 'Disponible',
+            };
             $cupo['destinaciones'] = $registros->map(fn ($r) => [
                 'id' => $r->id, 'nombre' => $r->antecedente['nombre'] ?? 'Docente',
                 'origen' => $r->antecedente['establecimiento'] ?? '', 'horas' => (float) $r->horas,
             ])->values()->all();
             $cupo['label'] = (DotacionDisposicionDatos::BLOQUES[$cupo['bloque']] ?? $cupo['bloque']).' · '.$cupo['nombre']
                 .' · '.$cupo['titulo'].' · '.DotacionEstablecimientoCalculator::formatHoras($cupo['disponibles']).' h disponibles'
-                .' · '.$cupo['estado'];
+                .' · '.$cupo['estado'].($planificadas > 0 ? ' · '.DotacionEstablecimientoCalculator::formatHoras($cupo['planificadas']).' h de cobertura planificada' : '');
 
             return $cupo;
         })->values();

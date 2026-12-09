@@ -106,6 +106,9 @@
                 'perfil' => $perfiles[$cupoEditar->id], 'ee' => $escuelasPorId[$cupoEditar->establecimiento_id],
             ])
         @endif
+        @if ($ajuste)
+            @include('admin.dotacion-establecimiento.partials._vacante-ajuste-cobertura-2027')
+        @endif
         <section class="slep-listing__panel" aria-labelledby="vacantes-2027-nomina">
             <div class="slep-listing__panel-header"><div>
                 <h2 id="vacantes-2027-nomina">{{ $bloques[$bloque] }}</h2>
@@ -145,14 +148,44 @@
                             </td>
                             <td class="text-md-end" data-label="Horas por contratar">
                                 <strong class="text-nowrap">{{ $fmt($cupo->horas) }} h</strong>
-                                @if ($cobertura && ($cobertura['plan'] || $cobertura['destinaciones']->isNotEmpty()))
-                                    <div class="small">{{ $cobertura['saldo'] > 0 ? $fmt($cobertura['saldo'] / 100).' h pendientes' : 'Cobertura registrada' }}</div>
-                                    @foreach ($cobertura['destinaciones'] as $destinacion)
-                                        <a class="d-block small mt-1" href="{{ route('admin.dotacion-establecimiento.disposicion.gestionar', array_intersect_key($destinacion->antecedente, array_flip(['anio', 'origen_id', 'rut', 'bloque', 'tipo_horas']))) }}">{{ $destinacion->antecedente['nombre'] ?? 'Docente a disposición' }} · {{ $fmt((float) $destinacion->horas) }} h destinadas</a>
-                                    @endforeach
-                                    @if ($cobertura['plan'])
-                                        <div class="small mt-1">{{ $cobertura['plan']['nombre'] }}@if ($cobertura['plan']['tipo'] === 'extension') · {{ $fmt($cobertura['plan']['horas']) }} h de extensión @endif</div>
+                                @if ($cobertura && ($cobertura['planes'] || $cobertura['destinaciones']->isNotEmpty()))
+                                    <div class="my-1">
+                                        <span class="slep-status-pill slep-status-pill--{{ $cobertura['saldo'] > 0 ? 'warning' : 'success' }}">
+                                            {{ $cobertura['saldo'] > 0 ? $fmt($cobertura['saldo'] / 100).' h pendientes' : 'Cobertura registrada' }}
+                                        </span>
+                                    </div>
+                                    @if ($cobertura['exceso'] > 0)
+                                        <div class="small slep-listing__muted">{{ $fmt($cobertura['exceso'] / 100) }} h sobre lo requerido</div>
                                     @endif
+                                    @foreach ($cobertura['destinaciones'] as $destinacion)
+                                        @php
+                                            $nombre = $destinacion->antecedente['nombre'] ?? 'Docente a disposición';
+                                            $origen = array_intersect_key($destinacion->antecedente, array_flip(['anio', 'origen_id', 'rut', 'bloque', 'tipo_horas']));
+                                        @endphp
+                                        <div class="mt-2 pt-2 border-top">
+                                            <a class="d-block small" href="{{ route('admin.dotacion-establecimiento.disposicion.gestionar', $origen) }}">{{ $nombre }} · {{ $fmt($destinacion->horas) }} h destinadas</a>
+                                            <div class="d-flex flex-wrap gap-2 justify-content-md-end mt-2">
+                                                @if ($destinacion->tipo_horas === 'titular')
+                                                    <a class="slep-listing__button slep-listing__button--secondary slep-listing__button--compact"
+                                                       href="{{ route($ruta, $filtrosVacantes + ['ajustar' => $destinacion->id]) }}#ajuste-vacante"
+                                                       aria-label="Modificar horas de {{ $nombre }} en el cupo {{ $cupo->id }}">Modificar horas</a>
+                                                @endif
+                                                @include('admin.dotacion-establecimiento.partials._vacante-liberar-cobertura-2027', [
+                                                    'idCobertura' => $destinacion->solicitud_uuid, 'nombreCobertura' => $nombre,
+                                                    'horasCobertura' => $destinacion->horas, 'esDestinacion' => true,
+                                                ])
+                                            </div>
+                                        </div>
+                                    @endforeach
+                                    @foreach ($cobertura['planes'] as $plan)
+                                        <div class="mt-2 pt-2 border-top">
+                                            <div class="small mb-2">{{ $plan['nombre'] }} · {{ $fmt($plan['horas']) }} h{{ $plan['tipo'] === 'extension' ? ' de extensión' : '' }}</div>
+                                            @include('admin.dotacion-establecimiento.partials._vacante-liberar-cobertura-2027', [
+                                                'idCobertura' => $plan['id'], 'nombreCobertura' => $plan['nombre'],
+                                                'horasCobertura' => $plan['horas'], 'esDestinacion' => false,
+                                            ])
+                                        </div>
+                                    @endforeach
                                 @endif
                             </td>
                             @if ($accionesVacante)
@@ -167,14 +200,6 @@
                                                data-cobertura-referencia="{{ $ee->nombre_establecimiento }} · {{ $bloques[$cupo->bloque] }}"
                                                data-cobertura-opciones="{{ route('admin.dotacion-establecimiento.disposicion.vacantes.cobertura.opciones', ['cupo' => $cupo->id]) }}"
                                                data-cobertura-guardar="{{ route('admin.dotacion-establecimiento.disposicion.vacantes.cobertura.store', ['cupo' => $cupo->id] + $filtrosCobertura) }}">Asignar docente</a>
-                                        @elseif ($cobertura && $cobertura['plan'])
-                                            <form method="POST" action="{{ route('admin.dotacion-establecimiento.disposicion.vacantes.cobertura.destroy', ['cupo' => $cupo->id] + $filtrosCobertura) }}"
-                                                  onsubmit="return confirm('¿Liberar la cobertura registrada para este cupo?');">
-                                                @csrf
-                                                @method('DELETE')
-                                                <input type="hidden" name="cobertura" value="{{ $cobertura['plan']['id'] }}">
-                                                <button type="submit" class="slep-listing__button slep-listing__button--secondary slep-listing__button--compact">Liberar cobertura</button>
-                                            </form>
                                         @endif
                                         @if ($ensenanzaDisponible)
                                             <a class="slep-listing__button slep-listing__button--secondary slep-listing__button--compact"

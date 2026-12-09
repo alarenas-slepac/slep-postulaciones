@@ -97,13 +97,13 @@ class DocentesDisposicionService
         $ocupacion = DotacionDocenteDistribucion::where('anio', $anio)->whereNull('anulada_at')
             ->when($corregirId, fn ($q) => $q->whereKeyNot($corregirId))->get()->groupBy('destino_id');
         $establecimientos = self::establecimientos($anio)->whereKeyNot($origen)->get();
-        $cerradas = DotacionVacanteCobertura2027::clavesCerradas($anio, $establecimientos->pluck('id'));
-        return DotacionLecturaCache::ejecutar(fn () => $establecimientos->map(function ($ee) use ($anio, $bloque, $cache, $ocupacion, $cerradas): array {
+        $planificadas = DotacionVacanteCobertura2027::horasPlanificadas($anio, $establecimientos->pluck('id'));
+        return DotacionLecturaCache::ejecutar(fn () => $establecimientos->map(function ($ee) use ($anio, $bloque, $cache, $ocupacion, $planificadas): array {
             $calcular = fn () => $this->datos->referenciasDestino($ee, $anio);
             $referencias = $cache ? app(DisposicionLecturaCache::class)->recordar('destino:cupos:'.$ee->id.':'.$anio, $calcular) : $calcular();
             $necesidad = $referencias[$bloque];
             return ['id' => $ee->id, 'rbd' => $ee->rbd, 'nombre' => $ee->nombre_establecimiento, 'bloques' => $referencias,
-                'cupos_destino' => DotacionDisposicionCupos::opciones($referencias, $ocupacion->get($ee->id, collect()), $cerradas->get($ee->id, []))->all()] + $necesidad;
+                'cupos_destino' => DotacionDisposicionCupos::opciones($referencias, $ocupacion->get($ee->id, collect()), $planificadas->get($ee->id, []))->all()] + $necesidad;
         }))->sort(function ($a, $b): int {
             return ($b['horas'] ?? -1) <=> ($a['horas'] ?? -1) ?: strnatcasecmp($a['nombre'], $b['nombre']);
         })->values();
@@ -175,10 +175,7 @@ class DocentesDisposicionService
         if (! $clave && $mismoDestino && ! $previo) { return null; }
         $ocupacion = DotacionDocenteDistribucion::where('anio', $anio)->where('destino_id', $destino->id)->whereNull('anulada_at')
             ->when($anterior, fn ($q) => $q->whereKeyNot($anterior->id))->lockForUpdate()->get();
-        $cerradas = DotacionVacanteCobertura2027::clavesCerradas($anio, collect([$destino->id]))->get($destino->id, []);
-        if (isset($cerradas[$clave ?? ''])) {
-            throw ValidationException::withMessages(['destino_cupo' => 'La vacante ya tiene una cobertura registrada.']);
-        }
+        $planificadas = DotacionVacanteCobertura2027::horasPlanificadas($anio, collect([$destino->id]))->get($destino->id, []);
 
         if ($vacanteCobertura) {
             $vacante = DotacionVacanteCobertura2027::consulta()->where('id', $vacanteCobertura)
@@ -195,17 +192,15 @@ class DocentesDisposicionService
         } else {
             $referencias = $this->datos->referenciasDestino($destino, $anio);
         }
-        $cupos = DotacionDisposicionCupos::opciones($referencias, $ocupacion);
+        $cupos = DotacionDisposicionCupos::opciones($referencias, $ocupacion, $planificadas);
         $cupo = $cupos->firstWhere('clave', $clave);
         if (! $cupo && $mismoDestino && $previo && $previo['clave'] === $clave) {
             // Permite regularizar una vinculación histórica si cambió la fuente del cupo.
             return $previo;
         }
-        if (! $clave || ! $cupo || $cupo['disponibles'] <= 0) {
+        $ajusteEnMismoCupo = $vacanteCobertura && $mismoDestino && ($previo['clave'] ?? null) === $clave;
+        if (! $clave || ! $cupo || ($cupo['disponibles'] <= 0 && ! $ajusteEnMismoCupo)) {
             throw ValidationException::withMessages(['destino_cupo' => 'Seleccione un cupo disponible del destino. Sus horas pueden haber sido destinadas por otro usuario; actualice la selección.']);
-        }
-        if ($vacanteCobertura && (float) $datos['horas'] > $cupo['disponibles']) {
-            throw ValidationException::withMessages(['opcion' => 'Las horas pendientes de la vacante cambiaron.']);
         }
 
         return array_diff_key($cupo, array_flip(['destinaciones', 'label', 'estado']));
