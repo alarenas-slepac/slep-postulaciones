@@ -8,6 +8,7 @@ use App\Models\Establecimiento;
 use App\Services\Dotacion\DocentesDisposicionService;
 use App\Services\Dotacion\DotacionContrataCobertura2027;
 use App\Services\Dotacion\DotacionDocentesJustificados2027;
+use App\Services\Dotacion\DotacionInformeAula2027;
 use App\Services\Dotacion\DotacionMatriculaRevision2027;
 use App\Services\Dotacion\DotacionVacanteCobertura2027;
 use App\Services\Dotacion\DotacionVacanteEnsenanza2027;
@@ -16,6 +17,7 @@ use App\Support\DotacionEstablecimientoCalculator;
 use App\Support\DotacionLecturaCache;
 use App\Support\DotacionNominaDocentes;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -27,10 +29,10 @@ class DotacionRevision2027Controller extends Controller
 {
     public function index(Request $request, DotacionVacanteEnsenanza2027 $ensenanza, DocentesDisposicionService $disposicion,
         DotacionContrataCobertura2027 $coberturaContrata, DotacionDocentesJustificados2027 $justificaciones,
-        DotacionMatriculaRevision2027 $matricula)
+        DotacionMatriculaRevision2027 $matricula, DotacionInformeAula2027 $informeAula)
     {
         $filtros = $request->validate([
-            'vista' => ['nullable', Rule::in(['contratas', 'vacantes', 'justificados'])],
+            'vista' => ['nullable', Rule::in(['contratas', 'vacantes', 'justificados', 'variacion-aula'])],
             'bloque' => ['nullable', Rule::in(array_keys(DotacionDisposicionDatos::BLOQUES))],
             'comuna' => ['nullable', 'string', 'max:100'],
             'establecimiento_id' => ['nullable', 'integer', 'min:1'],
@@ -38,7 +40,7 @@ class DotacionRevision2027Controller extends Controller
         $vista = $filtros['vista'] ?? 'contratas';
         $bloque = $filtros['bloque'] ?? 'plan_estudio';
         $filtros['bloque'] = $bloque;
-        $base = DocentesDisposicionService::establecimientos()->where('rbd', '>', 0);
+        $base = ($vista === 'variacion-aula' ? Establecimiento::query() : DocentesDisposicionService::establecimientos())->where('rbd', '>', 0);
         $establecimientos = (clone $base)->orderBy('comuna')->orderBy('nombre_establecimiento')
             ->get(['id', 'nombre_establecimiento', 'rbd', 'comuna']);
         $porRbd = $matricula->porRbd();
@@ -47,8 +49,20 @@ class DotacionRevision2027Controller extends Controller
         $seleccion = $establecimientos->filter(fn ($ee) => (empty($filtros['comuna']) || $ee->comuna === $filtros['comuna'])
             && (empty($filtros['establecimiento_id']) || (int) $ee->id === (int) $filtros['establecimiento_id']));
         $ids = $seleccion->pluck('id');
-        $escuelas = $vista !== 'vacantes' ? $base->whereKey($ids->all())->orderBy('comuna')
+        $escuelas = in_array($vista, ['contratas', 'justificados'], true) ? $base->whereKey($ids->all())->orderBy('comuna')
             ->orderBy('nombre_establecimiento')->orderBy('id')->paginate(8)->appends($filtros) : null;
+        $variacionesAula = [];
+        if ($vista === 'variacion-aula') {
+            foreach ($informeAula->listado($ids) as $grupo => $docentes) {
+                $porPagina = 25;
+                $nombrePagina = 'pagina_'.$grupo;
+                $pagina = min(max(1, $request->integer($nombrePagina, 1)), max(1, (int) ceil($docentes->count() / $porPagina)));
+                $variacionesAula[$grupo] = (new LengthAwarePaginator(
+                    $docentes->forPage($pagina, $porPagina)->values(), $docentes->count(), $porPagina, $pagina,
+                    ['path' => $request->url(), 'pageName' => $nombrePagina]
+                ))->appends($filtros)->fragment('variacion-'.$grupo);
+            }
+        }
         $contratas = $vista !== 'contratas' ? collect() : DotacionLecturaCache::ejecutar(fn () => $escuelas->getCollection()
             ->map(fn ($ee) => ['establecimiento' => $ee, 'docentes' => $this->contratasEnBloque($ee, $bloque)]));
         $justificados = $vista === 'justificados' ? $justificaciones->listado($escuelas->getCollection(), $bloque) : collect();
@@ -97,7 +111,7 @@ class DotacionRevision2027Controller extends Controller
         return view('admin.dotacion-establecimiento.revision-2027', compact(
             'vista', 'bloque', 'filtros', 'establecimientos', 'escuelas', 'contratas', 'vacantes', 'perfiles',
             'ensenanzaDisponible', 'cupoEditar', 'nivelesEnsenanza', 'opcionesAreas',
-            'coberturaDisponible', 'coberturas', 'vacanteAsignar', 'ajuste', 'justificados',
+            'coberturaDisponible', 'coberturas', 'vacanteAsignar', 'ajuste', 'justificados', 'variacionesAula',
             'contrataDisponible', 'contrataAsignar', 'cuposContrata', 'establecimientosPorMatricula'
         ) + ['bloques' => DotacionDisposicionDatos::BLOQUES, 'matriculaDisponible' => DotacionMatriculaRevision2027::disponible()]);
     }

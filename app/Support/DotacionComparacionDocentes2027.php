@@ -45,30 +45,36 @@ class DotacionComparacionDocentes2027
     {
         $totales = array_fill_keys(array_keys(self::CONCEPTOS), 0.0);
         foreach ($asignaciones->filter(DotacionAsignacionCalculator::esAsignacionDocenteReal(...)) as $asignacion) {
-            $tipo = (string) data_get($asignacion, 'tipo_asignacion');
             $horas = (float) data_get($asignacion, 'horas_contrato');
+            $concepto = self::concepto($asignacion);
             $bloque = DotacionProceso2027Calculator::bloqueFuncionPorDocente($asignacion, $docente)
                 ?? DotacionProceso2027Calculator::bloqueLibreDisposicionNtOtroDocente($asignacion, null, $docente)
                 ?? DotacionProceso2027Calculator::bloqueParaAsignacion($asignacion);
-            if (isset(self::BLOQUES[$bloque]) && $tipo !== 'reserva_no_normativa') {
+            if (isset(self::BLOQUES[$bloque]) && $concepto !== 'reserva') {
                 $totales[self::BLOQUES[$bloque]] += $horas;
             }
 
-            $concepto = match (true) {
-                in_array($tipo, ['plan_estudio', 'acompanamiento_parvularia'], true) => 'aula',
-                $tipo === 'funcion_directiva' => 'directiva',
-                $tipo === 'reserva_no_normativa' => 'reserva',
-                (int) data_get($asignacion, 'dotacion_funcion_id') > 0 => 'no_normativa',
-                in_array($tipo, ['plan_normativo', 'funcion_tecnico_pedagogica'], true) => 'normativa',
-                in_array($tipo, ['pie_colaborativo', 'pie_educadora_diferencial'], true) => null,
-                default => 'otras',
-            };
             if ($concepto !== null) {
                 $totales[$concepto] += $concepto === 'aula' ? (float) data_get($asignacion, 'horas_plan_pedagogicas') : $horas;
             }
         }
 
         return array_map(fn (float $horas): float => round($horas, 2), $totales);
+    }
+
+    public static function concepto(object|array $asignacion): ?string
+    {
+        $tipo = (string) data_get($asignacion, 'tipo_asignacion');
+
+        return match (true) {
+            in_array($tipo, ['plan_estudio', 'acompanamiento_parvularia'], true) => 'aula',
+            $tipo === 'funcion_directiva' => 'directiva',
+            $tipo === 'reserva_no_normativa' => 'reserva',
+            (int) data_get($asignacion, 'dotacion_funcion_id') > 0 => 'no_normativa',
+            in_array($tipo, ['plan_normativo', 'funcion_tecnico_pedagogica'], true) => 'normativa',
+            in_array($tipo, ['pie_colaborativo', 'pie_educadora_diferencial'], true) => null,
+            default => 'otras',
+        };
     }
 
     public static function comparar(?array $base, array $actual): array

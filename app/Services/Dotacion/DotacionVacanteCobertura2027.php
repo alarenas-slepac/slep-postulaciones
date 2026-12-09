@@ -11,6 +11,7 @@ use App\Support\DotacionLecturaCache;
 use App\Support\DotacionProceso2027Calculator;
 use App\Support\DotacionProfesionDocenteResolver;
 use Illuminate\Support\Collection;
+use Illuminate\Support\LazyCollection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -49,6 +50,19 @@ class DotacionVacanteCobertura2027
         $planes = json_decode($cupo->cobertura_2027 ?? 'null', true) ?? [];
 
         return isset($planes['id']) ? [$planes] : $planes;
+    }
+
+    private static function extensionesRegistradas(): LazyCollection
+    {
+        return self::consulta()->whereNotNull('cobertura_2027')->select(['id', 'cobertura_2027'])->lazyById(500)
+            ->flatMap(self::planes(...))->where('tipo', 'extension');
+    }
+
+    public static function rutsConExtension(): Collection
+    {
+        return Schema::hasColumn(DotacionVacanteEnsenanza2027::TABLA, 'cobertura_2027')
+            ? self::extensionesRegistradas()->where('horas', '>', 0)->pluck('rut')->filter()->unique()->collect()
+            : collect();
     }
 
     public static function horasPlanificadas(int $anio, Collection $destinos): Collection
@@ -204,11 +218,9 @@ class DotacionVacanteCobertura2027
                 $totales[$rut] = $total + ($jornadas[$rut] ?? 0);
             }
         }
-        foreach (self::consulta()->whereNotNull('cobertura_2027')->get(['cobertura_2027']) as $cupo) {
-            foreach (self::planes($cupo) as $plan) {
-                if ($plan['tipo'] === 'extension' && $totales->has($plan['rut'])) {
-                    $totales[$plan['rut']] += self::centavos($plan['horas']);
-                }
+        foreach (self::extensionesRegistradas() as $plan) {
+            if ($totales->has($plan['rut'])) {
+                $totales[$plan['rut']] += self::centavos($plan['horas']);
             }
         }
 
