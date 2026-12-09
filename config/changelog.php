@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.09.753',
+    'current_version' => '2026.12.09.754',
     'entries' => [
+        [
+            'version' => '2026.12.09.754',
+            'title' => 'Informe de variación de aula en Contratas y vacantes',
+            'summary' => 'Muestra a los docentes que pasan de funciones a aula y a quienes tenían aula en 2026 y quedaron sin asignación registrada en 2027, con filtros por comuna y establecimiento.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
+            'published_at' => '2026-12-09',
+        ],
         [
             'version' => '2026.12.09.753',
             'title' => 'Revisión de contratas y supresión por bloque',
