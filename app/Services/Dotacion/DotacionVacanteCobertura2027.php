@@ -22,7 +22,7 @@ class DotacionVacanteCobertura2027
     public const CONFIANZA_ADP = 'confianza_adp';
 
     public const GRUPOS = [
-        'extension' => 'Extensión horaria en el mismo establecimiento',
+        'extension' => 'Extensión horaria en el establecimiento de destino',
         'destinacion' => 'Docentes a disposición de establecimientos que mantienen o aumentan matrícula',
         'baja' => 'Docentes a disposición de establecimientos con matrícula a la baja',
         self::CONFIANZA_ADP => 'Cargo de confianza del director ADP',
@@ -131,7 +131,7 @@ class DotacionVacanteCobertura2027
                     return collect();
                 }
 
-                return $this->extensiones($destino, $vacante->bloque, $saldo, $usarCache, $filtros);
+                return $this->extensiones($destino, $vacante, $saldo, $usarCache, $filtros);
             }
 
             if ($grupo !== 'nueva' && $grupo !== self::CONFIANZA_ADP) {
@@ -201,20 +201,23 @@ class DotacionVacanteCobertura2027
                 && DotacionProfesionDocenteResolver::perfilTitulo($fuente)['es_educacion_diferencial']);
     }
 
-    private function extensiones(Establecimiento $destino, string $bloque, int $saldo, bool $usarCache, array $filtros): Collection
+    private function extensiones(Establecimiento $destino, object $vacante, int $saldo, bool $usarCache, array $filtros): Collection
     {
-        $locales = DotacionEstablecimientoCalculator::docentes($destino, 2027)
-            ->filter(fn ($docente) => ! $docente['no_renovacion_activa'] && $docente['horas_contrato'] > 0
-                && ($docente['horas_planta'] > 0 || $docente['horas_contrata'] > 0)
-                && $this->compatible($docente, $bloque)
-                && self::centavos($docente['horas_contrato_base']) < 4400
-                && $this->coincideEnsenanza($docente, $bloque, $filtros))
+        $bloque = $vacante->bloque;
+        $docentesDestino = DotacionEstablecimientoCalculator::docentes($destino, 2027)
             ->keyBy('rut_normalizado');
-        if ($locales->isEmpty()) {
+        $locales = $docentesDestino->filter(fn ($docente) => ! $docente['no_renovacion_activa'] && $docente['horas_contrato'] > 0
+            && ($docente['horas_planta'] > 0 || $docente['horas_contrata'] > 0)
+            && $this->compatible($docente, $bloque)
+            && self::centavos($docente['horas_contrato_base']) < 4400
+            && $this->coincideEnsenanza($docente, $bloque, $filtros));
+        $candidatos = $this->titularesDestinados($vacante, $filtros)->union($locales);
+        if ($candidatos->isEmpty()) {
             return collect();
         }
 
-        $totales = $locales->map(fn ($docente) => self::centavos($docente['horas_contrato_base']));
+        // Las horas destinadas ya forman parte del contrato de origen.
+        $totales = $candidatos->map(fn ($docente, $rut) => self::centavos($docentesDestino->get($rut)['horas_contrato_base'] ?? 0));
         foreach (Establecimiento::whereKeyNot($destino->id)->get() as $otro) {
             $calcular = fn () => DotacionEstablecimientoCalculator::docentes($otro, 2027, false)
                 ->mapWithKeys(fn ($docente) => [$docente['rut_normalizado'] => self::centavos($docente['horas_contrato_base'])])->all();
@@ -223,13 +226,14 @@ class DotacionVacanteCobertura2027
                 $totales[$rut] = $total + ($jornadas[$rut] ?? 0);
             }
         }
+        $totales = $totales->filter(fn ($total) => $total > 0 && $total < 4400);
         foreach (self::extensionesRegistradas() as $plan) {
             if ($totales->has($plan['rut'])) {
                 $totales[$plan['rut']] += self::centavos($plan['horas']);
             }
         }
 
-        return $locales->filter(fn ($docente, $rut) => $totales[$rut] < 4400)
+        return $candidatos->filter(fn ($docente, $rut) => $totales->get($rut, 4400) < 4400)
             ->map(function ($docente, $rut) use ($totales, $saldo) {
                 $maximo = min($saldo, 4400 - $totales[$rut]);
 
@@ -238,6 +242,20 @@ class DotacionVacanteCobertura2027
                     'detalle' => $docente['rut'].' · '.$docente['tipo_contrato'].' · '.DotacionEstablecimientoCalculator::formatHoras($maximo / 100)
                         .' h disponibles · '.DotacionEstablecimientoCalculator::formatHoras(($totales[$rut] + $maximo) / 100).' h con extensión'];
             })->values();
+    }
+
+    private function titularesDestinados(object $vacante, array $filtros): Collection
+    {
+        return self::distribucionesDelCupo($vacante)->where('tipo_horas', 'titular')->whereNull('anulada_at')
+            ->orderBy('id')->get()
+            ->filter(fn ($registro) => (! isset($filtros['nivel']) || ($registro->antecedente['nivel_ensenanza'] ?? null) === $filtros['nivel'])
+                && (! isset($filtros['area']) || collect($registro->antecedente['areas_ensenanza'] ?? [])->pluck('id')->contains($filtros['area'])))
+            ->keyBy('docente_rut_normalizado')
+            ->map(fn ($registro) => [
+                'nombre' => $registro->antecedente['nombre'] ?? $registro->docente_rut_normalizado,
+                'rut' => $registro->docente_rut_normalizado,
+                'tipo_contrato' => 'Titular destinado a este cupo',
+            ]);
     }
 
     private function coincideEnsenanza(array $docente, string $bloque, array $filtros): bool

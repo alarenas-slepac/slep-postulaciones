@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.10.758',
+    'current_version' => '2026.12.10.759',
     'entries' => [
+        [
+            'version' => '2026.12.10.759',
+            'title' => 'Extensión horaria para titulares destinados a un cupo',
+            'summary' => 'Permite asignar una extensión al mismo titular cuando su destinación cubre solo parte del cupo de Planes de Estudio, PIE o Educación Parvularia. Aplica el límite de 44 horas en el SLEP.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
+            'published_at' => '2026-12-10',
+        ],
         [
             'version' => '2026.12.10.758',
             'title' => 'Fecha de corte en Finiquitos de reemplazos',

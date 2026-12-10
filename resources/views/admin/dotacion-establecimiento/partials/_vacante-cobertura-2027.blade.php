@@ -34,7 +34,12 @@
                     @endforeach
                 </select>
                 <div class="form-text" id="vacante-cobertura-ayuda">
-                    {{ $esContrata ? 'El reemplazo utiliza horas titulares justificadas entre establecimientos con revisión finalizada.' : 'La extensión considera hasta 44 horas en el SLEP. La destinación utiliza horas justificadas entre establecimientos con revisión finalizada.' }}
+                    @if ($esContrata)
+                        El reemplazo utiliza horas titulares justificadas entre establecimientos con revisión finalizada.
+                    @else
+                        La destinación utiliza horas justificadas entre establecimientos con revisión finalizada.
+                        Si quedan horas pendientes, puedes asignar una extensión al mismo titular, hasta completar 44 horas en el SLEP.
+                    @endif
                 </div>
 
                 <fieldset class="mt-3" id="vacante-cobertura-filtros">
@@ -69,7 +74,7 @@
                         </div>
                     </div>
                     <p class="form-text mb-0">
-                        {{ $esContrata ? 'Los filtros de enseñanza usan la justificación vigente del titular.' : 'Los filtros de enseñanza usan las asignaciones y el nivel declarado para extensiones, y la justificación vigente para destinaciones.' }}
+                        {{ $esContrata ? 'Los filtros de enseñanza usan la justificación vigente del titular.' : 'Los filtros de enseñanza usan la justificación para las destinaciones y los titulares ya destinados al cupo. Para los demás candidatos a extensión se usan las asignaciones y el nivel declarado.' }}
                     </p>
                 </fieldset>
 

@@ -618,6 +618,61 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
     }
 
     #[DataProvider('bloquesVacantes')]
+    public function test_titular_destinado_puede_completar_el_mismo_cupo_con_extension(string $bloque): void
+    {
+        $this->habilitarCoberturaVacantes();
+        $otroEstablecimiento = Establecimiento::create(['rbd' => 99992, 'cod_estab' => 'SYNTHETIC-3', 'nombre_establecimiento' => 'Tercer establecimiento sintético']);
+        foreach ([[$this->origen, 31], [$otroEstablecimiento, 4]] as [$ee, $horas]) {
+            DB::table('reemplazos_personal')->insert(['establecimiento_id' => $ee->id, 'rbd' => $ee->rbd,
+                'rut' => '99000001-K', 'nombre' => 'Titular sintético destinado', 'tipocontrato' => 'PLANTA',
+                'anio' => 2026, 'mes' => 11, 'jornada' => $horas, 'estatuto' => 'DOCENTE', 'escalafon' => 'DOCENTE',
+                'row_hash' => 'synthetic-extension-'.$ee->id]);
+        }
+        foreach ([$this->origen, $this->destino] as $ee) {
+            app(DotacionRevisionService::class)->finalizar($ee->id, 2027, auth()->id());
+        }
+        $grupo = $bloque === 'pie' ? 'baja' : 'destinacion';
+        DB::table('dotacion_matricula_revision_2027')->insert(['rbd' => $this->origen->rbd, 'comuna' => 'Comuna sintética',
+            'equipo' => 'UATP', 'matricula' => $grupo === 'baja' ? 'baja' : 'mantiene']);
+        $nivel = $bloque === 'plan_estudio' ? 'basica' : $bloque;
+        $this->fuentes = [$this->fila(['anio' => 2027, 'bloque' => $bloque, 'nivel_ensenanza' => $nivel,
+            'nombre' => 'Titular sintético destinado', 'horas' => 13])];
+
+        $cupo = $this->vacanteParaCobertura(12, $bloque);
+        $otroCupo = $this->vacanteParaCobertura(12, $bloque);
+        $guardar = fn ($id) => $this->url('vacantes.cobertura.store', [$id]);
+        $opciones = fn ($id, $filtros = []) => $this->url('vacantes.cobertura.opciones', ['cupo' => $id, 'grupo' => 'extension'] + $filtros);
+        $destinacion = ['grupo' => $grupo, 'horas_pendientes' => 1200, 'horas' => '7.50',
+            'opcion' => hash('sha256', 'destino|'.DocentesDisposicionService::clave($this->fuentes[0]))];
+
+        $this->getJson($opciones($cupo))->assertOk()->assertJsonCount(0, 'opciones');
+        $this->post($guardar($cupo), $destinacion)->assertRedirect()->assertSessionHasNoErrors();
+        $respuesta = $this->getJson($opciones($cupo, ['nivel' => $nivel]))->assertOk()->assertJsonPath('horas_pendientes', 450)
+            ->assertJsonCount(1, 'opciones')->assertJsonPath('opciones.0.nombre', 'Titular sintético destinado')
+            ->assertJsonPath('opciones.0.horas_maximas', 450);
+        $this->assertStringContainsString('Titular destinado a este cupo', $respuesta->json('opciones.0.detalle'));
+        $this->getJson($opciones($cupo, ['nivel' => 'media']))->assertOk()->assertJsonCount(0, 'opciones');
+        $this->getJson($opciones($otroCupo))->assertOk()->assertJsonCount(0, 'opciones');
+
+        $extension = ['grupo' => 'extension', 'opcion' => $respuesta->json('opciones.0.opcion'), 'horas_pendientes' => 450, 'horas' => '4.50'];
+        $this->post($guardar($cupo), $extension)->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('7.50', DotacionDocenteDistribucion::sole()->horas);
+        $this->get($this->url('revision-2027', ['vista' => 'vacantes', 'bloque' => $bloque]))->assertOk()
+            ->assertSee('7,50 h destinadas')->assertSee('4,50 h de extensión');
+        $this->getJson($opciones($cupo))->assertOk()->assertJsonPath('horas_pendientes', 0);
+
+        $this->post($guardar($otroCupo), ['horas' => '5.50'] + $destinacion)->assertRedirect()->assertSessionHasNoErrors();
+        $this->getJson($opciones($otroCupo))->assertOk()->assertJsonPath('horas_pendientes', 650)
+            ->assertJsonPath('opciones.0.horas_maximas', 450);
+        $this->postJson($guardar($otroCupo), ['horas' => '4.51', 'horas_pendientes' => 650] + $extension)
+            ->assertUnprocessable()->assertJsonValidationErrors('horas');
+
+        $ultimaDestinacion = DotacionDocenteDistribucion::query()->latest('id')->firstOrFail();
+        $this->delete($this->url('vacantes.cobertura.destroy', [$otroCupo]), ['cobertura' => $ultimaDestinacion->solicitud_uuid])->assertRedirect();
+        $this->getJson($opciones($otroCupo))->assertOk()->assertJsonCount(0, 'opciones');
+    }
+
+    #[DataProvider('bloquesVacantes')]
     public function test_cobertura_por_horas_ajuste_y_liberacion_de_destinaciones(string $bloque): void
     {
         $this->habilitarCoberturaVacantes();
