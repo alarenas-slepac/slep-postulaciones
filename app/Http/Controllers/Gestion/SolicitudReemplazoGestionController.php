@@ -24,6 +24,7 @@ use App\Mail\SolicitudReemplazoObservacionSlep;
 use App\Mail\SolicitudReemplazoRechazadaPlani;
 use App\Mail\SolicitudReemplazoRechazadaUatp;
 use App\Mail\SolicitudReemplazoValidadaPlani;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use App\Support\NotificationAudit;
 use App\Support\ReemplazoDisponibilidadPostulante;
@@ -31,6 +32,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Validator;
 use Barryvdh\DomPDF\Facade\Pdf;
 use App\Services\RestrictedRutService;
 use App\Services\SolicitudReemplazoAutorizacionDocenteService;
@@ -3576,13 +3578,14 @@ public function gdpReasignar(Request $request, SolicitudReemplazo $solicitud)
         $user = $request->user();
         abort_unless(method_exists($user, 'hasAnyRole') && $user->hasAnyRole(['admin', 'coordinador_gdp', 'funcionario_slep']), 403);
 
+        $cutoff = $this->fechaCorteFiniquitos($request);
+
         // Los usuarios que generaron/cargaron la firma sólo se muestran en la
         // página actual. Evitar cargarlos para las 1.500 candidatas y para
         // cada solicitud de las cadenas históricas reduce el uso de memoria y
         // el tiempo de respuesta de este listado.
         $relacionesFiniquitosBase = $this->relacionesFiniquitos(false);
 
-        $cutoff = Carbon::today()->subDays(6);
         $estadoFiniquito = (string) $request->query('estado_finiquito', 'todos');
         if (!in_array($estadoFiniquito, ['pendientes', 'generados', 'completados', 'todos'], true)) {
             $estadoFiniquito = 'todos';
@@ -3788,7 +3791,7 @@ public function gdpReasignar(Request $request, SolicitudReemplazo $solicitud)
         $user = $request->user();
         abort_unless(method_exists($user, 'hasAnyRole') && $user->hasAnyRole(['admin', 'coordinador_gdp', 'funcionario_slep']), 403);
 
-        $cutoff = Carbon::today()->subDays(6);
+        $cutoff = $this->fechaCorteFiniquitos($request);
         $estadoFiniquito = (string) $request->query('estado_finiquito', 'todos');
         if (!in_array($estadoFiniquito, ['pendientes', 'generados', 'completados', 'todos'], true)) {
             $estadoFiniquito = 'todos';
@@ -3954,11 +3957,34 @@ public function gdpReasignar(Request $request, SolicitudReemplazo $solicitud)
     }
 
 
+    private function fechaCorteFiniquitos(Request $request): Carbon
+    {
+        $hoy = Carbon::today();
+        $validator = Validator::make($request->query(), [
+            'fecha_corte' => ['bail', 'nullable', 'date_format:Y-m-d', 'before_or_equal:' . $hoy->toDateString()],
+        ], [
+            'fecha_corte.date_format' => 'Selecciona una fecha de corte válida.',
+            'fecha_corte.before_or_equal' => 'La fecha de corte no puede ser posterior a hoy.',
+        ]);
+
+        if ($validator->fails()) {
+            throw (new ValidationException($validator))->redirectTo(route(
+                'gestion.solicitudes-reemplazo.finiquitos.index',
+                Arr::except($request->query(), ['fecha_corte', 'page']),
+            ));
+        }
+
+        $fecha = $validator->validated()['fecha_corte'] ?? null;
+
+        return $fecha ? Carbon::parse($fecha) : $hoy->subDays(6);
+    }
+
     public function generarFiniquitoPdf(Request $request, SolicitudReemplazo $solicitud)
     {
         $user = $request->user();
         abort_unless(method_exists($user, 'hasAnyRole') && $user->hasAnyRole(['admin', 'coordinador_gdp', 'funcionario_slep']), 403);
 
+        $cutoff = $this->fechaCorteFiniquitos($request);
         $firmantes = collect($this->firmantesFiniquito())->keyBy('key');
 
         $validated = $request->validate([
@@ -3972,10 +3998,9 @@ public function gdpReasignar(Request $request, SolicitudReemplazo $solicitud)
         $firmante = $firmantes->get($validated['firmante_key']);
 
         $solicitud->loadMissing($this->relacionesFiniquitos());
-        $cutoff = Carbon::today()->subDays(6);
 
         abort_unless(in_array($solicitud->estado, ['aceptada', 'cerrado'], true), 422, 'Sólo se puede generar finiquito en reemplazos aceptados o cerrados.');
-        abort_unless($solicitud->fecha_inicio_trabajo && $solicitud->fecha_termino && $solicitud->fecha_termino->lte($cutoff), 422, 'El reemplazo debe tener fecha de inicio de trabajo, fecha de término y más de 6 días desde el término.');
+        abort_unless($solicitud->fecha_inicio_trabajo && $solicitud->fecha_termino && $solicitud->fecha_termino->lte($cutoff), 422, 'El reemplazo debe tener fecha de inicio y haber terminado a más tardar el ' . $cutoff->format('d-m-Y') . '.');
 
         $rut = $this->rutReemplazanteComparable($solicitud);
         abort_if($rut === '', 422, 'No fue posible identificar el RUT del reemplazante.');
@@ -4063,16 +4088,16 @@ public function gdpReasignar(Request $request, SolicitudReemplazo $solicitud)
         $user = $request->user();
         abort_unless(method_exists($user, 'hasAnyRole') && $user->hasAnyRole(['admin', 'coordinador_gdp', 'funcionario_slep']), 403);
 
+        $cutoff = $this->fechaCorteFiniquitos($request);
         $validated = $request->validate([
             'finiquito_firmado_pdf' => ['required', 'file', 'mimes:pdf', 'max:20480'],
             'finiquito_firmado_observacion' => ['nullable', 'string', 'max:2000'],
         ]);
 
         $solicitud->loadMissing($this->relacionesFiniquitos());
-        $cutoff = Carbon::today()->subDays(6);
 
         abort_unless(in_array($solicitud->estado, ['aceptada', 'cerrado'], true), 422, 'Sólo se puede cargar finiquito firmado en reemplazos aceptados o cerrados.');
-        abort_unless($solicitud->fecha_inicio_trabajo && $solicitud->fecha_termino && $solicitud->fecha_termino->lte($cutoff), 422, 'El reemplazo debe tener fecha de inicio de trabajo, fecha de término y más de 6 días desde el término.');
+        abort_unless($solicitud->fecha_inicio_trabajo && $solicitud->fecha_termino && $solicitud->fecha_termino->lte($cutoff), 422, 'El reemplazo debe tener fecha de inicio y haber terminado a más tardar el ' . $cutoff->format('d-m-Y') . '.');
         abort_unless($this->aplicaFiniquito($solicitud), 422, 'Esta solicitud corresponde a cese docente no JUNJI y no genera finiquito desde esta acción.');
 
         $rut = $this->rutReemplazanteComparable($solicitud);

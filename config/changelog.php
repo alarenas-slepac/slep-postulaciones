@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.09.757',
+    'current_version' => '2026.12.10.758',
     'entries' => [
+        [
+            'version' => '2026.12.10.758',
+            'title' => 'Fecha de corte en Finiquitos de reemplazos',
+            'summary' => 'Permite elegir hasta qué fecha se consideran los reemplazos terminados. La misma fecha se aplica en el listado, en el Excel y al generar o cargar un finiquito.',
+            'roles' => ['admin', 'coordinador_gdp', 'funcionario_slep'],
+            'published_at' => '2026-12-10',
+        ],
         [
             'version' => '2026.12.09.757',
             'title' => 'Cobertura de vacantes por cargo de confianza del director ADP',
