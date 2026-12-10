@@ -28,11 +28,17 @@
                 <td data-label="Docente y origen">
                     <strong>{{ $docente['nombre'] }}</strong>
                     <div class="small slep-listing__muted">{{ $docente['establecimiento'] }} · RBD {{ $docente['rbd'] }}</div>
+                    @if (isset($tendenciasMatricula[$docente['matricula'] ?? '']))
+                        <div class="small slep-listing__muted">Matrícula · {{ $tendenciasMatricula[$docente['matricula']] }}</div>
+                    @endif
                 </td>
                 <td data-label="Tipo de justificación">
                     @foreach ($docente['tipos'] as $tipo)
                         <span class="slep-status-pill slep-status-pill--{{ $tipo === 'Destinación' ? 'info' : 'warning' }}">{{ $tipo }}</span>
                     @endforeach
+                    @if ($docente['areas_ensenanza']->isNotEmpty())
+                        <div class="small mt-1">Área de enseñanza · {{ $docente['areas_ensenanza']->implode(', ') }}</div>
+                    @endif
                 </td>
                 @foreach ($columnasHoras as $campo => $etiqueta)
                     <td data-label="{{ $etiqueta }}">

@@ -14,6 +14,7 @@
         <div class="slep-listing__table-wrap"><table class="slep-listing__table" role="table">
             <thead><tr>
                 <th scope="col">Docente</th><th scope="col">Función</th>
+                <th scope="col">Asignaturas</th><th scope="col">Cursos</th>
                 <th scope="col">Contrata considerada (anual)</th><th scope="col">Contrata mantenida en el bloque</th>
                 <th scope="col">Saldo de contrata (anual)</th>
                 @if ($contrataDisponible)<th scope="col" class="text-md-end">Acción</th>@endif
@@ -23,6 +24,20 @@
                 <tr>
                     <td data-label="Docente"><strong>{{ $docente['nombre'] }}</strong><div class="small">{{ $docente['rut'] }}</div></td>
                     <td data-label="Función">{{ $docente['funcion'] }}</td>
+                    <td data-label="Asignaturas">
+                        @if ($docente['asignaturas_bloque'])
+                            {{ implode(', ', $docente['asignaturas_bloque']) }}
+                        @else
+                            <span class="slep-listing__muted">Sin asignaturas a contrata en el bloque</span>
+                        @endif
+                    </td>
+                    <td data-label="Cursos">
+                        @if ($docente['cursos_bloque'])
+                            {{ implode(', ', $docente['cursos_bloque']) }}
+                        @else
+                            <span class="slep-listing__muted">Sin cursos a contrata en el bloque</span>
+                        @endif
+                    </td>
                     <td data-label="Contrata considerada (anual)">{{ $fmt($docente['contrata_considerada']) }} h</td>
                     <td data-label="Contrata mantenida en el bloque">
                         <strong>{{ $fmt($docente['contrata_mantenida_bloque']) }} h</strong>
@@ -80,12 +95,12 @@
                     @endif
                 </tr>
             @empty
-                <tr><td colspan="{{ $contrataDisponible ? 6 : 5 }}" class="p-3">Sin horas a contrata consideradas en este bloque.</td></tr>
+                <tr><td colspan="{{ $contrataDisponible ? 8 : 7 }}" class="p-3">Sin horas a contrata consideradas en este bloque.</td></tr>
             @endforelse
             </tbody>
         </table></div>
     </section>
 @empty
-    <div class="slep-listing__panel p-4">No hay establecimientos para la selección.</div>
+    <div class="slep-listing__panel p-4">{{ isset($filtros['asignatura']) ? 'No hay contratas que coincidan con la asignatura y los filtros de este bloque.' : 'No hay establecimientos para la selección.' }}</div>
 @endforelse
 @include('partials.ui.paginacion', ['paginador' => $escuelas, 'etiqueta' => 'Páginas de establecimientos'])

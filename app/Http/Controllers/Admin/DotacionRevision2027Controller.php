@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Exports\DotacionInformeAula2027Export;
 use App\Http\Controllers\Controller;
+use App\Models\DotacionDocenteAsignacion;
 use App\Models\DotacionSobredotacionJustificacion;
 use App\Models\Establecimiento;
 use App\Services\Dotacion\DocentesDisposicionService;
@@ -17,6 +18,7 @@ use App\Support\DotacionDisposicionDatos;
 use App\Support\DotacionEstablecimientoCalculator;
 use App\Support\DotacionLecturaCache;
 use App\Support\DotacionNominaDocentes;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
@@ -32,25 +34,42 @@ class DotacionRevision2027Controller extends Controller
         DotacionContrataCobertura2027 $coberturaContrata, DotacionDocentesJustificados2027 $justificaciones,
         DotacionMatriculaRevision2027 $matricula, DotacionInformeAula2027 $informeAula)
     {
+        $tiposSupresion = DotacionDocentesJustificados2027::TIPOS_SUPRESION;
         $filtros = $request->validate([
             'vista' => ['nullable', Rule::in(['contratas', 'vacantes', 'justificados', 'variacion-aula'])],
             'bloque' => ['nullable', Rule::in(array_keys(DotacionDisposicionDatos::BLOQUES))],
             'comuna' => ['nullable', 'string', 'max:100'],
             'establecimiento_id' => ['nullable', 'integer', 'min:1'],
+            'asignatura' => ['nullable', 'string', 'max:255'],
+            'matricula' => ['nullable', Rule::in(array_keys(DotacionMatriculaRevision2027::ETIQUETAS))],
+            'area' => ['nullable', 'integer', 'min:1'],
+            'supresion' => ['nullable', Rule::in(array_keys($tiposSupresion))],
         ]);
         $vista = $filtros['vista'] ?? 'contratas';
         $bloque = $filtros['bloque'] ?? 'plan_estudio';
+        $asignatura = $vista === 'contratas' ? self::normalizarAsignatura($filtros['asignatura'] ?? '') : '';
+        if ($asignatura === '') {
+            unset($filtros['asignatura']);
+        }
+        if ($vista !== 'justificados') {
+            unset($filtros['matricula'], $filtros['area'], $filtros['supresion']);
+        }
+        $tendencia = $filtros['matricula'] ?? null;
+        $area = isset($filtros['area']) ? (int) $filtros['area'] : null;
+        $supresion = $filtros['supresion'] ?? null;
+        $filtrarJustificados = $area !== null || $supresion !== null;
         $filtros['bloque'] = $bloque;
         $base = ($vista === 'variacion-aula' ? Establecimiento::query() : DocentesDisposicionService::establecimientos())->where('rbd', '>', 0);
-        $establecimientos = (clone $base)->orderBy('comuna')->orderBy('nombre_establecimiento')
+        $establecimientos = (clone $base)->orderBy('comuna')->orderBy('nombre_establecimiento')->orderBy('id')
             ->get(['id', 'nombre_establecimiento', 'rbd', 'comuna']);
         $porRbd = $matricula->porRbd();
         $establecimientosPorMatricula = $establecimientos->sortBy('nombre_establecimiento', SORT_NATURAL | SORT_FLAG_CASE)
             ->groupBy(fn ($ee) => $porRbd->get($ee->rbd)?->matricula ?? 'sin_informar');
         $seleccion = $establecimientos->filter(fn ($ee) => (empty($filtros['comuna']) || $ee->comuna === $filtros['comuna'])
-            && (empty($filtros['establecimiento_id']) || (int) $ee->id === (int) $filtros['establecimiento_id']));
+            && (empty($filtros['establecimiento_id']) || (int) $ee->id === (int) $filtros['establecimiento_id'])
+            && ($tendencia === null || $porRbd->get($ee->rbd)?->matricula === $tendencia));
         $ids = $seleccion->pluck('id');
-        $escuelas = in_array($vista, ['contratas', 'justificados'], true) ? $base->whereKey($ids->all())->orderBy('comuna')
+        $escuelas = $asignatura === '' && ! $filtrarJustificados && in_array($vista, ['contratas', 'justificados'], true) ? $base->whereKey($ids->all())->orderBy('comuna')
             ->orderBy('nombre_establecimiento')->orderBy('id')->paginate(8)->appends($filtros) : null;
         $variacionesAula = [];
         if ($vista === 'variacion-aula') {
@@ -69,9 +88,30 @@ class DotacionRevision2027Controller extends Controller
                 ))->appends($filtros)->fragment('variacion-'.$grupo);
             }
         }
-        $contratas = $vista !== 'contratas' ? collect() : DotacionLecturaCache::ejecutar(fn () => $escuelas->getCollection()
-            ->map(fn ($ee) => ['establecimiento' => $ee, 'docentes' => $this->contratasEnBloque($ee, $bloque)]));
-        $justificados = $vista === 'justificados' ? $justificaciones->listado($escuelas->getCollection(), $bloque) : collect();
+        $contratas = collect();
+        if ($vista === 'contratas') {
+            $escuelasContratas = $asignatura === '' ? $escuelas->getCollection() : $this->escuelasConAsignatura($seleccion, $asignatura);
+            $contratas = DotacionLecturaCache::ejecutar(fn () => $escuelasContratas->map(fn ($ee) => [
+                'establecimiento' => $ee,
+                'docentes' => $this->contratasEnBloque($ee, $bloque, $ensenanza, $asignatura),
+            ]));
+
+            if ($asignatura !== '') {
+                $contratas = $contratas->filter(fn ($grupo) => $grupo['docentes']->isNotEmpty())->values();
+                $escuelas = $this->paginarEstablecimientos($contratas->pluck('establecimiento'), $request, $filtros);
+                $contratas = $contratas->forPage($escuelas->currentPage(), $escuelas->perPage())->values();
+            }
+        }
+        $justificados = $areasJustificados = collect();
+        if ($vista === 'justificados') {
+            $filasFiltradas = null;
+            if ($filtrarJustificados) {
+                $filasFiltradas = DotacionLecturaCache::ejecutar(fn () => $justificaciones->filasEnBloque($ids->all(), $bloque, $area, $supresion));
+                $escuelas = $this->paginarEstablecimientos($seleccion->whereIn('id', $filasFiltradas->pluck('origen_id')), $request, $filtros);
+            }
+            $justificados = $justificaciones->listado($escuelas->getCollection(), $bloque, $filasFiltradas);
+            $areasJustificados = DotacionSobredotacionJustificacion::areasDocentesActivas();
+        }
         $contrataDisponible = $vista === 'contratas' && DotacionContrataCobertura2027::disponible();
         if ($contrataDisponible) {
             $contratas = DotacionLecturaCache::ejecutar(fn () => $coberturaContrata->paraEstablecimientos($contratas, $bloque));
@@ -118,7 +158,7 @@ class DotacionRevision2027Controller extends Controller
             'vista', 'bloque', 'filtros', 'establecimientos', 'escuelas', 'contratas', 'vacantes', 'perfiles',
             'ensenanzaDisponible', 'cupoEditar', 'nivelesEnsenanza', 'opcionesAreas',
             'coberturaDisponible', 'coberturas', 'vacanteAsignar', 'ajuste', 'justificados', 'variacionesAula',
-            'contrataDisponible', 'contrataAsignar', 'cuposContrata', 'establecimientosPorMatricula'
+            'contrataDisponible', 'contrataAsignar', 'cuposContrata', 'establecimientosPorMatricula', 'areasJustificados', 'tiposSupresion'
         ) + ['bloques' => DotacionDisposicionDatos::BLOQUES, 'matriculaDisponible' => DotacionMatriculaRevision2027::disponible()]);
     }
 
@@ -266,7 +306,7 @@ class DotacionRevision2027Controller extends Controller
 
     private function volverContrata(Request $request, int $establecimiento, string $clave, array $accion = [])
     {
-        $filtros = array_filter($request->only(['comuna', 'establecimiento_id', 'page']), fn ($valor) => is_scalar($valor));
+        $filtros = array_filter($request->only(['comuna', 'establecimiento_id', 'page', 'asignatura']), fn ($valor) => is_scalar($valor));
         $bloque = $accion['bloque'] ?? $request->query('bloque');
         if (is_string($bloque) && isset(DotacionDisposicionDatos::BLOQUES[$bloque])) {
             $filtros['bloque'] = $bloque;
@@ -344,13 +384,14 @@ class DotacionRevision2027Controller extends Controller
             ->filter(fn ($docente) => $docente['contrata_considerada'] > 0)->sortBy('nombre')->values();
     }
 
-    private function contratasEnBloque(Establecimiento $ee, string $bloque): Collection
+    private function contratasEnBloque(Establecimiento $ee, string $bloque, DotacionVacanteEnsenanza2027 $ensenanza, string $asignatura): Collection
     {
         $nomina = new DotacionNominaDocentes;
 
-        return self::contratasMantenidas(DotacionEstablecimientoCalculator::docentes($ee, 2027))
+        $docentes = self::contratasMantenidas(DotacionEstablecimientoCalculator::docentes($ee, 2027))
             ->map(function (array $docente) use ($ee, $bloque, $nomina) {
-                $horas = DotacionDisposicionDatos::contrataMantenidaPorBloque($docente, (int) $ee->id, 2027);
+                $detalle = DotacionDisposicionDatos::detalleContrataMantenidaPorBloque($docente, (int) $ee->id, 2027);
+                $horas = $detalle['horas'];
                 $bloques = array_keys(array_filter($horas));
                 if ($bloques === []) {
                     $bloques = $nomina->distribucionPorBloque($docente, (bool) $ee->especial)['bloques'];
@@ -359,8 +400,54 @@ class DotacionRevision2027Controller extends Controller
                     return null;
                 }
                 $docente['contrata_mantenida_bloque'] = $horas[$bloque] ?? 0;
+                $docente['asignaciones_mantenidas'] = $detalle['asignaciones']->get($bloque, collect());
 
                 return $docente;
             })->filter()->values();
+
+        $asignacionesCombinadas = $docentes->flatMap(fn ($docente) => $docente['asignaciones_mantenidas'])
+            ->filter(fn ($fila) => $fila->dotacion_curso_combinado_id);
+        if ($asignacionesCombinadas->isNotEmpty() && Schema::hasTable('dotacion_curso_combinado_miembros')) {
+            (new EloquentCollection($asignacionesCombinadas->all()))->load('cursoCombinado.miembros.curso.curso');
+        }
+
+        return $docentes->map(function (array $docente) use ($ensenanza): array {
+            $referencias = $ensenanza->referencias($docente['asignaciones_mantenidas']);
+            unset($docente['asignaciones_mantenidas']);
+
+            return $docente + ['asignaturas_bloque' => $referencias['asignaturas'], 'cursos_bloque' => $referencias['cursos']];
+        })->filter(fn ($docente) => $asignatura === '' || collect($docente['asignaturas_bloque'])
+            ->contains(fn ($nombre) => str_contains(self::normalizarAsignatura($nombre), $asignatura)))->values();
+    }
+
+    private function escuelasConAsignatura(Collection $escuelas, string $asignatura): Collection
+    {
+        if ($escuelas->isEmpty() || ! Schema::hasTable('dotacion_docente_asignaciones')) {
+            return collect();
+        }
+
+        $ids = DotacionDocenteAsignacion::query()->where('anio', 2027)->where('estado', 'activa')
+            ->whereIn('establecimiento_id', $escuelas->pluck('id'))->whereNotNull('asignatura_nombre')
+            ->distinct()->get(['establecimiento_id', 'asignatura_nombre'])
+            ->filter(fn ($fila) => str_contains(self::normalizarAsignatura($fila->asignatura_nombre), $asignatura))
+            ->pluck('establecimiento_id')->unique();
+
+        return $escuelas->whereIn('id', $ids);
+    }
+
+    private function paginarEstablecimientos(Collection $escuelas, Request $request, array $filtros): LengthAwarePaginator
+    {
+        $porPagina = 8;
+        $total = $escuelas->count();
+        $pagina = min(max(1, $request->integer('page', 1)), max(1, (int) ceil($total / $porPagina)));
+
+        return (new LengthAwarePaginator($escuelas->forPage($pagina, $porPagina)->values(), $total, $porPagina, $pagina, [
+            'path' => $request->url(),
+        ]))->appends($filtros);
+    }
+
+    private static function normalizarAsignatura(string $nombre): string
+    {
+        return Str::lower(Str::ascii(Str::squish($nombre)));
     }
 }

@@ -134,12 +134,17 @@ class DotacionDisposicionDatos
 
     public static function contrataMantenidaPorBloque(array $docente, int $establecimientoId, int $anio): array
     {
+        return self::detalleContrataMantenidaPorBloque($docente, $establecimientoId, $anio)['horas'];
+    }
+
+    public static function detalleContrataMantenidaPorBloque(array $docente, int $establecimientoId, int $anio): array
+    {
         [$reemplazables, $otras] = self::asignacionesActivas($docente, $establecimientoId, $anio)->partition(self::asignacionReemplazable(...));
-        $mantenidas = self::asignacionesContrataMantenida($docente, self::agruparAsignacionesPorBloque($docente, $reemplazables))
-            ->map(fn (Collection $asignaciones) => round((float) $asignaciones->sum('horas_contrato'), 2))->all();
+        $asignaciones = self::asignacionesContrataMantenida($docente, self::agruparAsignacionesPorBloque($docente, $reemplazables));
+        $mantenidas = $asignaciones->map(fn (Collection $filas) => round((float) $filas->sum('horas_contrato'), 2))->all();
         $restante = round(self::horasContrataMantenida($docente)['contrata_mantenida'] - array_sum($mantenidas), 2);
         if ($restante <= 0 || $otras->isEmpty()) {
-            return $mantenidas;
+            return ['horas' => $mantenidas, 'asignaciones' => $asignaciones];
         }
 
         // Conserva la contrata comprometida por una reserva en su propio bloque.
@@ -154,7 +159,7 @@ class DotacionDisposicionDatos
             }
         }
 
-        return $mantenidas;
+        return ['horas' => $mantenidas, 'asignaciones' => $asignaciones];
     }
 
     private static function asignacionesActivas(array $docente, int $establecimientoId, int $anio): Collection

@@ -841,7 +841,7 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
             $this->fila(['anio' => 2027, 'rut' => '99000005K', 'nombre' => 'Docente sin desglose sintético', 'contrato' => 18, 'horas' => 6]),
         ];
         $respuesta = $this->get($this->url('revision-2027', ['vista' => 'justificados']))->assertOk()
-            ->assertSeeInOrder(['aria-current="page"', 'Docentes a suprimir o no renovar', '<h2 id="justificados-2027">Docentes a suprimir o no renovar</h2>'], false)
+            ->assertSeeInOrder(['aria-current="page"', 'Docentes a Suprimir', '<h2 id="justificados-2027">Docentes a Suprimir</h2>'], false)
             ->assertSeeInOrder(['Contrato total por tipo', '24 h titulares (planta)', '16 h a contrata', '38 h consideradas',
                 '4 h titulares (planta)', '8,75 h a contrata', '15,50 h titulares (planta)', '5,25 h a contrata'])
             ->assertSee('18 h sin tipo informado');
@@ -882,6 +882,66 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         $respuesta = $this->get($this->url('revision-2027', ['vista' => 'justificados']))->assertOk()
             ->assertDontSee('A suprimir o no renovar');
         $this->assertSame(['Destinación'], $respuesta->viewData('justificados')->sole()['tipos']);
+    }
+
+    public function test_docentes_a_suprimir_filtra_matricula_y_area_vigente_del_bloque(): void
+    {
+        $this->prepararTablasCalculo();
+        (require database_path('migrations/2026_01_30_173934_create_areas_desempeno_tables.php'))->up();
+        $matematica = DB::table('areas_desempeno')->insertGetId(['nombre' => 'Matemática sintética', 'estamento' => 'docente']);
+        $lenguaje = DB::table('areas_desempeno')->insertGetId(['nombre' => 'Lenguaje sintético', 'estamento' => 'docente']);
+        $comuna = 'Comuna sintética para supresión';
+        $this->origen->update(['comuna' => $comuna, 'nombre_establecimiento' => 'Z Escuela al alza']);
+        $this->destino->update(['comuna' => $comuna, 'nombre_establecimiento' => 'Z Escuela a la baja']);
+        $estable = Establecimiento::create(['rbd' => 99992, 'cod_estab' => 'SUPRESION-MANTIENE',
+            'nombre_establecimiento' => 'Z Escuela que se mantiene', 'comuna' => $comuna]);
+        for ($numero = 1; $numero <= 8; $numero++) {
+            Establecimiento::create(['rbd' => 99700 + $numero, 'cod_estab' => 'SUPRESION-'.$numero,
+                'nombre_establecimiento' => 'A Escuela sintética '.$numero, 'comuna' => $comuna]);
+        }
+        foreach ([[$this->origen, 'sube'], [$this->destino, 'baja'], [$estable, 'mantiene']] as [$ee, $matricula]) {
+            DB::table('dotacion_matricula_revision_2027')->insert(['rbd' => $ee->rbd, 'comuna' => $comuna, 'equipo' => 'UATP', 'matricula' => $matricula]);
+        }
+        $areaMatematica = [['id' => $matematica, 'nombre' => 'Matemática sintética']];
+        $areaLenguaje = [['id' => $lenguaje, 'nombre' => 'Lenguaje sintético']];
+        $fila = fn (Establecimiento $ee, string $nombre, array $areas) => ['anio' => 2027, 'origen_id' => $ee->id,
+            'rbd' => $ee->rbd, 'establecimiento' => $ee->nombre_establecimiento, 'nombre' => $nombre, 'areas_ensenanza' => $areas];
+        $alAlza = $fila($this->origen, 'Docente al alza', $areaMatematica);
+        $this->fuentes = [
+            $this->fila($alAlza),
+            $this->fila(['tipo_horas' => 'contrata', 'horas' => 4, 'areas_ensenanza' => $areaLenguaje] + $alAlza),
+            $this->fila(['horas' => 44] + $fila($this->destino, 'Docente a la baja', $areaMatematica)),
+            $this->fila($fila($estable, 'Docente que se mantiene', $areaLenguaje)),
+            $this->fila(['bloque' => 'pie'] + $fila($estable, 'Docente que se mantiene', $areaMatematica)),
+            $this->fila(['rut' => '99000002K', 'estado_justificacion' => 'Desactualizada'] + $fila($estable, 'Docente con área desactualizada', $areaMatematica)),
+        ];
+
+        $consulta = fn (array $filtros = []) => $this->get($this->url('revision-2027', $filtros + ['vista' => 'justificados', 'comuna' => $comuna]))->assertOk();
+        $this->assertEmpty($consulta()->viewData('justificados'));
+        $porArea = $consulta(['area' => $matematica]);
+        $this->assertEqualsCanonicalizing(['Docente al alza', 'Docente a la baja'], $porArea->viewData('justificados')->pluck('nombre')->all());
+        $this->assertSame(2, $porArea->viewData('escuelas')->total());
+        $porArea->assertSee('Docentes a Suprimir')->assertSee('Área de enseñanza · Matemática sintética');
+
+        foreach (['sube' => 'Docente al alza', 'mantiene' => 'Docente que se mantiene', 'baja' => 'Docente a la baja'] as $matricula => $nombre) {
+            $respuesta = $consulta(['matricula' => $matricula])->assertSee('value="'.$matricula.'" selected', false);
+            $this->assertSame($nombre, $respuesta->viewData('justificados')->sole()['nombre']);
+        }
+        $this->assertEmpty($consulta(['matricula' => 'mantiene', 'area' => $matematica])->viewData('justificados'));
+        $this->assertSame('Docente que se mantiene', $consulta(['matricula' => 'mantiene', 'area' => $matematica, 'bloque' => 'pie'])
+            ->viewData('justificados')->sole()['nombre']);
+        $coincidencia = $consulta(['matricula' => 'sube', 'area' => $matematica])->viewData('justificados')->sole();
+        $this->assertSame(24.0, $coincidencia['horas']);
+
+        $total = $consulta(['supresion' => 'total', 'area' => $matematica])->assertSee('value="total" selected', false)
+            ->viewData('justificados')->sole();
+        $this->assertSame('Docente a la baja', $total['nombre']);
+        $this->assertSame(['Supresión total'], $total['tipos']);
+        $parcial = $consulta(['supresion' => 'parcial', 'matricula' => 'mantiene', 'area' => $lenguaje])->assertSee('value="parcial" selected', false)
+            ->viewData('justificados')->sole();
+        $this->assertSame('Docente que se mantiene', $parcial['nombre']);
+        $this->assertSame(['Supresión parcial'], $parcial['tipos']);
+        $this->assertEmpty($consulta(['supresion' => 'parcial', 'matricula' => 'baja'])->viewData('justificados'));
     }
 
     public function test_contratas_reparte_horas_entre_bloques_y_conserva_el_bloque_tras_reemplazar(): void
@@ -936,6 +996,67 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         $this->post($this->url('contratas.cobertura.store', $params), $datos)->assertRedirect($volver)->assertSessionHasNoErrors();
         $registro = DotacionDocenteDistribucion::sole();
         $this->delete($this->url('contratas.cobertura.destroy', $params), ['cobertura' => $registro->solicitud_uuid])->assertRedirect($volver);
+    }
+
+    public function test_contratas_muestra_asignaturas_y_cursos_imputados_y_filtra_antes_de_paginar(): void
+    {
+        $this->withoutExceptionHandling();
+        $this->prepararTablasCalculo();
+        (require database_path('migrations/2026_07_23_160000_create_dotacion_cursos_combinados_tables.php'))->up();
+        $comuna = 'Comuna sintética de contratas';
+        $this->destino->update(['comuna' => $comuna, 'nombre_establecimiento' => 'Z Escuela de contrata sintética']);
+        for ($numero = 1; $numero <= 8; $numero++) {
+            Establecimiento::create(['rbd' => 99800 + $numero, 'cod_estab' => 'SINTETICO-'.$numero,
+                'nombre_establecimiento' => 'A Escuela sin coincidencias '.$numero, 'comuna' => $comuna]);
+        }
+        foreach (['PLANTA' => 6, 'CONTRATA' => 20] as $contrato => $horas) {
+            DB::table('reemplazos_personal')->insert(['establecimiento_id' => $this->destino->id, 'rbd' => $this->destino->rbd,
+                'rut' => '99000020-K', 'nombre' => 'Docente de la contrata sintética', 'anio' => 2026, 'mes' => 11,
+                'jornada' => $horas, 'tipocontrato' => $contrato, 'estatuto' => 'DOCENTE', 'escalafon' => 'DOCENTE',
+                'row_hash' => 'contrata-asignaturas-'.$contrato]);
+        }
+        $cursos = collect(['1B' => ['1° Básico A', 'A'], '2B' => ['2° Básico B', 'B'], '3B' => ['3° Básico C', 'C']])
+            ->map(fn ($seccion, $codigo) => DB::table('establecimiento_cursos')->insertGetId([
+                'establecimiento_id' => $this->destino->id, 'anio' => 2027,
+                'curso_id' => DB::table('cursos')->where('codigo', $codigo)->value('id'),
+                'nombre_seccion' => $seccion[0], 'letra' => $seccion[1], 'regimen_jec' => 'jec',
+            ]));
+        $combinado = DB::table('dotacion_cursos_combinados')->insertGetId(['establecimiento_id' => $this->destino->id,
+            'anio' => 2027, 'nombre' => 'Curso combinado de prueba']);
+        foreach ($cursos->only(['1B', '2B']) as $curso) {
+            DB::table('dotacion_curso_combinado_miembros')->insert(['dotacion_curso_combinado_id' => $combinado, 'establecimiento_curso_id' => $curso]);
+        }
+        $base = ['establecimiento_id' => $this->destino->id, 'anio' => 2027, 'docente_rut' => '99000020-K',
+            'docente_rut_normalizado' => '99000020K', 'tipo_asignacion' => 'plan_estudio', 'estado' => 'activa'];
+        foreach ([
+            ['asignatura_nombre' => 'Historia titular', 'establecimiento_curso_id' => $cursos['3B'], 'horas_contrato' => 6],
+            ['asignatura_nombre' => 'Matemática sintética', 'establecimiento_curso_id' => $cursos['1B'], 'horas_contrato' => 8],
+            ['asignatura_nombre' => 'Lenguaje sintético', 'dotacion_curso_combinado_id' => $combinado, 'horas_contrato' => 4],
+            ['asignatura_nombre' => 'Ciencias del año anterior', 'anio' => 2026, 'horas_contrato' => 4],
+            ['asignatura_nombre' => 'Música anulada', 'estado' => 'anulada', 'horas_contrato' => 4],
+        ] as $campos) {
+            DotacionDocenteAsignacion::create($campos + $base);
+        }
+        app(DotacionRevisionService::class)->finalizar($this->destino->id, 2027, auth()->id());
+
+        $filtros = ['vista' => 'contratas', 'comuna' => $comuna];
+        $this->get($this->url('revision-2027', $filtros))->assertOk()->assertDontSee('Docente de la contrata sintética');
+        $respuesta = $this->get($this->url('revision-2027', $filtros + ['asignatura' => 'matematica']))->assertOk()
+            ->assertSee('name="asignatura" value="matematica"', false)
+            ->assertSee('Docente de la contrata sintética')->assertSee('Matemática sintética, Lenguaje sintético')
+            ->assertSee('Curso combinado de prueba (1° Básico A + 2° Básico B)')
+            ->assertDontSee('Historia titular')->assertDontSee('Ciencias del año anterior')->assertDontSee('Música anulada');
+        $this->assertSame(1, $respuesta->viewData('escuelas')->total());
+        $docente = $respuesta->viewData('contratas')->sole()['docentes']->sole();
+        $this->assertEquals(12, $docente['contrata_mantenida_bloque']);
+        $this->assertSame(['Matemática sintética', 'Lenguaje sintético'], $docente['asignaturas_bloque']);
+        $this->assertSame(['1° Básico A', 'Curso combinado de prueba (1° Básico A + 2° Básico B)'], $docente['cursos_bloque']);
+        $this->assertMatchesRegularExpression('/data-cobertura-guardar="[^"]*asignatura=matematica/', $respuesta->getContent());
+
+        $this->get($this->url('revision-2027', $filtros + ['asignatura' => 'Historia']))->assertOk()
+            ->assertSee('No hay contratas que coincidan')->assertDontSee('Docente de la contrata sintética');
+        $this->get($this->url('revision-2027', $filtros + ['asignatura' => 'matematica', 'bloque' => 'pie']))->assertOk()
+            ->assertSee('No hay contratas que coincidan');
     }
 
     public function test_justificados_compara_aula_2026_y_2027_aunque_se_quiten_las_asignaciones(): void
