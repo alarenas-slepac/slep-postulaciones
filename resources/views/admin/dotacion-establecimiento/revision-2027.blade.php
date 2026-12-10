@@ -10,13 +10,15 @@
     $nombresVistas = [
         'contratas' => 'Horas a contrata que se mantienen',
         'vacantes' => 'Vacantes y docentes por contratar',
-        'justificados' => 'Docentes a suprimir o no renovar',
+        'justificados' => 'Docentes a Suprimir',
         'variacion-aula' => 'Informe de variación de aula',
     ];
     $fmt = fn ($horas) => \App\Support\DotacionEstablecimientoCalculator::formatHoras($horas);
     $escuelasPorId = $establecimientos->keyBy('id');
     $filtrosVista = array_replace($filtros, ['vista' => $vista, 'bloque' => $bloque, 'page' => ($vacantes ?? $escuelas)?->currentPage()]);
-    $filtrosCobertura = array_intersect_key($filtrosVista, array_flip(['comuna', 'establecimiento_id', 'page']));
+    $filtrosCobertura = array_intersect_key($filtrosVista, array_flip(['comuna', 'establecimiento_id', 'page', 'asignatura']));
+    $filtrosOtrasVistas = \Illuminate\Support\Arr::except($filtros, ['asignatura', 'matricula', 'area']);
+    $tendenciasMatricula = ['sube' => 'Al alza', 'mantiene' => 'Se mantiene', 'baja' => 'A la baja'];
 @endphp
 <div class="slep-listing" data-slep-listing>
     <header class="slep-listing__header">
@@ -39,21 +41,21 @@
 
     <nav class="slep-listing__actions mb-3" aria-label="Nóminas 2027">
         @foreach ($nombresVistas as $clave => $nombre)
-            <a class="slep-listing__button slep-listing__button--{{ $vista === $clave ? 'primary' : 'secondary' }}" href="{{ route($ruta, array_replace($filtros, ['vista' => $clave])) }}" @if ($vista === $clave) aria-current="page" @endif>{{ $nombre }}</a>
+            <a class="slep-listing__button slep-listing__button--{{ $vista === $clave ? 'primary' : 'secondary' }}" href="{{ route($ruta, array_replace($vista === $clave ? $filtros : $filtrosOtrasVistas, ['vista' => $clave])) }}" @if ($vista === $clave) aria-current="page" @endif>{{ $nombre }}</a>
         @endforeach
     </nav>
 
     <section class="slep-listing__panel" aria-labelledby="revision-2027-filtros">
-        <div class="slep-listing__panel-header"><h2 id="revision-2027-filtros">Filtrar establecimientos</h2></div>
+        <div class="slep-listing__panel-header"><h2 id="revision-2027-filtros">{{ match ($vista) { 'contratas' => 'Filtrar contratas', 'justificados' => 'Filtrar docentes', default => 'Filtrar establecimientos' } }}</h2></div>
         <form class="slep-listing__filters" method="GET" action="{{ route($ruta) }}" data-slep-filter-form>
             <input type="hidden" name="vista" value="{{ $vista }}">
             <div class="row g-3">
-                <div class="col-md-4"><label for="revision-comuna" class="form-label">Comuna</label>
+                <div class="{{ $vista === 'contratas' ? 'col-md-3' : 'col-md-4' }}"><label for="revision-comuna" class="form-label">Comuna</label>
                     <select id="revision-comuna" class="form-select" name="comuna"><option value="">Todas</option>
                         @foreach ($establecimientos->pluck('comuna')->filter()->unique() as $comuna)<option value="{{ $comuna }}" @selected(($filtros['comuna'] ?? null) === $comuna)>{{ $comuna }}</option>@endforeach
                     </select>
                 </div>
-                <div class="col-md-8"><label for="revision-ee" class="form-label">Establecimiento</label>
+                <div class="{{ $vista === 'contratas' ? 'col-md-5' : 'col-md-8' }}"><label for="revision-ee" class="form-label">Establecimiento</label>
                     <select id="revision-ee" class="form-select" name="establecimiento_id" data-slep-select="search">
                         @include('admin.dotacion-establecimiento.partials._revision-opciones-establecimiento-2027', ['comunaOpciones' => $filtros['comuna'] ?? ''])
                     </select>
@@ -61,6 +63,31 @@
                         @include('admin.dotacion-establecimiento.partials._revision-opciones-establecimiento-2027', ['comunaOpciones' => ''])
                     </template>
                 </div>
+                @if ($vista === 'contratas')
+                    <div class="col-md-4">
+                        <label for="revision-asignatura" class="form-label">Asignatura</label>
+                        <input id="revision-asignatura" class="form-control" type="search" name="asignatura" value="{{ $filtros['asignatura'] ?? '' }}" maxlength="255">
+                    </div>
+                @elseif ($vista === 'justificados')
+                    <div class="col-md-4">
+                        <label for="revision-matricula" class="form-label">Tendencia de matrícula</label>
+                        <select id="revision-matricula" class="form-select" name="matricula">
+                            <option value="">Todas</option>
+                            @foreach ($tendenciasMatricula as $clave => $etiqueta)
+                                <option value="{{ $clave }}" @selected(($filtros['matricula'] ?? '') === $clave)>{{ $etiqueta }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="col-md-8">
+                        <label for="revision-area" class="form-label">Área de enseñanza</label>
+                        <select id="revision-area" class="form-select" name="area" data-slep-select="search">
+                            <option value="">Todas</option>
+                            @foreach ($areasJustificados as $area)
+                                <option value="{{ $area->id }}" @selected((int) ($filtros['area'] ?? 0) === (int) $area->id)>{{ $area->nombre }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                @endif
             </div>
             @if ($vista === 'variacion-aula')
                 <p class="form-text mt-2">El filtro incluye a docentes con coincidencias en 2026 o 2027. El informe abarca todos los bloques.</p>

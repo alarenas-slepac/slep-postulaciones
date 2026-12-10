@@ -14,14 +14,15 @@ class DotacionDocentesJustificados2027
 {
     public function __construct(private DocentesDisposicionService $disposicion, private DotacionMatriculaRevision2027 $matricula) {}
 
-    public function listado(Collection $establecimientos, string $bloque): Collection
+    public function listado(Collection $establecimientos, string $bloque, ?Collection $filas = null): Collection
     {
         if ($establecimientos->isEmpty()) {
             return collect();
         }
 
-        return DotacionLecturaCache::ejecutar(function () use ($establecimientos, $bloque) {
-            $filas = $this->filasEnBloque($establecimientos->pluck('id')->all(), $bloque);
+        return DotacionLecturaCache::ejecutar(function () use ($establecimientos, $bloque, $filas) {
+            $ids = $establecimientos->pluck('id');
+            $filas = $filas === null ? $this->filasEnBloque($ids->all(), $bloque) : $filas->whereIn('origen_id', $ids)->values();
             $porOrigen = $filas->groupBy('origen_id');
             $variaciones = $establecimientos->whereIn('id', $porOrigen->keys())->mapWithKeys(fn ($ee) => [
                 $ee->id => $this->variaciones($ee, $porOrigen->get($ee->id)),
@@ -31,17 +32,25 @@ class DotacionDocentesJustificados2027
         });
     }
 
-    private function filasEnBloque(array $origenes, string $bloque): Collection
+    public function filasEnBloque(array $origenes, string $bloque, ?int $area = null): Collection
     {
+        if ($origenes === []) {
+            return collect();
+        }
+
         $matriculas = $this->matricula->porRbd();
         $porDocente = $this->disposicion->listado(2027, true, $origenes, soloFinalizados: false)
             ->groupBy(fn ($fila) => $fila['origen_id'].'|'.$fila['rut']);
 
-        return $porDocente->map(function (Collection $filas) use ($matriculas, $bloque) {
+        return $porDocente->map(function (Collection $filas) use ($matriculas, $bloque, $area) {
             $vigentes = $filas->where('estado_justificacion', 'Vigente')->reject(fn ($fila) => ! empty($fila['sin_origen']));
             $enBloque = $vigentes->where('bloque', $bloque);
             $docente = $enBloque->first();
             if (! $docente) {
+                return null;
+            }
+            $areasEnBloque = $enBloque->flatMap(fn ($fila) => $fila['areas_ensenanza'] ?? []);
+            if ($area !== null && ! $areasEnBloque->pluck('id')->contains($area)) {
                 return null;
             }
             $tendencia = $matriculas->get($docente['rbd'])?->matricula;
@@ -75,6 +84,7 @@ class DotacionDocentesJustificados2027
             return [
                 'nombre' => $docente['nombre'], 'establecimiento' => $docente['establecimiento'], 'rbd' => $docente['rbd'],
                 'origen_id' => $docente['origen_id'], 'rut' => $docente['rut'], 'titulo' => $docente['titulo'] ?? '',
+                'matricula' => $tendencia, 'areas_ensenanza' => $areasEnBloque->pluck('nombre')->filter()->unique()->values(),
                 'contrato' => $total, 'consideradas' => $consideradas, 'mantenidas' => $mantenidas,
                 'horas' => $horas, 'tipos' => $tipos,
                 'por_destinar' => $porDestinar, 'por_desvincular' => $porDesvincular,
