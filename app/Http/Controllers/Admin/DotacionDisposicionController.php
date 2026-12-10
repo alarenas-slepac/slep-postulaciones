@@ -109,16 +109,21 @@ class DotacionDisposicionController extends Controller
     public function gestionar(Request $request)
     {
         $this->autorizar($request);
-        $datos = $request->validate($this->reglasOrigen() + ['corregir' => ['nullable', 'integer', 'min:1']]
+        $datos = $request->validate($this->reglasOrigen() + [
+            'corregir' => ['nullable', 'integer', 'min:1'], 'desde_supresiones' => ['sometimes', 'boolean'],
+        ]
             + $this->reglasFiltrosDestino());
         $fila = $this->servicio->detalle($datos, true);
         abort_unless($fila, 404);
         $corregir = empty($datos['corregir']) ? null : $fila['historial']->firstWhere('id', (int) $datos['corregir']);
         abort_if(! empty($datos['corregir']) && (! $corregir || $corregir->anulada_at), 404);
+        $desdeSupresiones = ! empty($datos['desde_supresiones']) || ! empty($corregir?->antecedente['desde_supresiones']);
+        abort_if($desdeSupresiones && (int) $datos['anio'] !== 2027, 404);
         $fila['historial'] = new \Illuminate\Database\Eloquent\Collection($fila['historial']->all());
         $fila['historial']->load(['destino', 'creador', 'anulador']);
         $maximo = $fila['finalizado'] ? max(0, round($fila['horas'] - $fila['distribuidas'] + (float) ($corregir?->horas ?? 0), 2)) : 0;
-        $destinos = $maximo > 0 && (! $fila['exceso'] || $corregir)
+        $justificacionVigente = ($fila['estado_justificacion'] ?? null) === 'Vigente' && empty($fila['sin_origen']);
+        $destinos = $maximo > 0 && (! $fila['exceso'] || $corregir) && (! $desdeSupresiones || $justificacionVigente)
             ? $this->servicio->destinos((int) $datos['anio'], $fila['bloque'], $fila['origen_id'], true, $corregir?->id) : collect();
         $detalles = $destinos->flatMap(fn ($d) => collect($d['bloques'])->flatMap(fn ($b) => $b['detalles'] ?? []));
         $filtrosDestino = array_intersect_key($datos, $this->reglasFiltrosDestino());
@@ -143,6 +148,8 @@ class DotacionDisposicionController extends Controller
         return view('admin.dotacion-establecimiento.disposicion.gestionar', [
             'fila' => $fila, 'anio' => (int) $datos['anio'], 'bloques' => DotacionDisposicionDatos::BLOQUES,
             'corregir' => $corregir, 'maximo' => $maximo,
+            'desdeSupresiones' => $desdeSupresiones, 'justificacionVigente' => $justificacionVigente,
+            'volverSupresiones' => $desdeSupresiones ? route('admin.dotacion-establecimiento.disposicion.revision-2027', $this->filtrosSupresiones($datos)) : null,
             'destinos' => $destinos, 'filtrosDestino' => $filtrosDestino,
             'titulosDestino' => $detalles->pluck('titulo')->filter()->unique()->sort(SORT_NATURAL | SORT_FLAG_CASE)->values(),
             'areasDestino' => $detalles->pluck('area')->filter()->unique()->sort(SORT_NATURAL | SORT_FLAG_CASE)->values(),
@@ -167,9 +174,14 @@ class DotacionDisposicionController extends Controller
             'destino_id' => ['required', 'integer'], 'horas' => ['required', 'numeric', 'decimal:0,2', 'gt:0', 'max:999999.99'],
             'destino_cupo' => ['nullable', 'string', 'regex:/^[a-f0-9]{64}$/'],
             'solicitud_uuid' => ['required', 'uuid'], 'observacion' => ['nullable', 'string', 'max:3000'],
+            'desde_supresiones' => ['sometimes', 'boolean'],
             'motivo_correccion' => [$id ? 'required' : 'nullable', 'string', 'min:10', 'max:1000'],
         ]);
         $this->servicio->guardar($datos, (int) $request->user()->id, $id);
+        if (! empty($datos['desde_supresiones'])) {
+            return redirect()->route('admin.dotacion-establecimiento.disposicion.revision-2027', $this->filtrosSupresiones($datos))
+                ->with('cobertura_guardada', 'Destinación registrada.');
+        }
         return redirect()->route('admin.dotacion-establecimiento.disposicion.gestionar', $this->origen($datos) + array_intersect_key($datos, $this->reglasFiltrosDestino()))
             ->with('success', 'Distribución registrada. El contrato y el establecimiento de origen se conservan.');
     }
@@ -201,5 +213,10 @@ class DotacionDisposicionController extends Controller
     private function origen(array $datos): array
     {
         return array_intersect_key($datos, $this->reglasOrigen());
+    }
+
+    private function filtrosSupresiones(array $datos): array
+    {
+        return ['vista' => 'justificados', 'bloque' => $datos['bloque'], 'establecimiento_id' => $datos['origen_id']];
     }
 }

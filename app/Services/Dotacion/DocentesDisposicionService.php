@@ -133,11 +133,14 @@ class DocentesDisposicionService
             $rut = DotacionEstablecimientoCalculator::normalizeRut($datos['rut']);
             $clave = ['origen_id' => (int) $ee->id, 'anio' => (int) $datos['anio'], 'rut' => $rut,
                 'bloque' => $datos['bloque'], 'tipo_horas' => $datos['tipo_horas']];
+            $desdeSupresiones = ! empty($datos['desde_supresiones']);
             $repetido = DotacionDocenteDistribucion::where('solicitud_uuid', $datos['solicitud_uuid'])->first();
             if ($repetido) {
+                $validarObservacion = $desdeSupresiones || ! empty($repetido->antecedente['desde_supresiones']);
                 abort_unless($repetido->created_by === $userId && self::clave($repetido->antecedente) === self::clave($clave)
                     && (int) $repetido->destino_id === (int) $datos['destino_id']
                     && ($repetido->antecedente['destino_cupo']['clave'] ?? null) === ($datos['destino_cupo'] ?? null)
+                    && (! $validarObservacion || $repetido->observacion === ($datos['observacion'] ?? null))
                     && (int) round((float) $repetido->horas * 100) === (int) round((float) $datos['horas'] * 100)
                     && $repetido->reemplaza_id === $corregirId, 409, 'La solicitud ya fue utilizada con otros datos.');
                 return $repetido;
@@ -150,6 +153,13 @@ class DocentesDisposicionService
                 ->lockForUpdate()->get();
             $anterior = $corregirId ? $anteriores->firstWhere('id', $corregirId) : null;
             abort_if($corregirId && (! $anterior || $anterior->anulada_at), 409, 'La distribución ya cambió. Actualice el detalle.');
+            $desdeSupresiones = $desdeSupresiones || ! empty($anterior?->antecedente['desde_supresiones']);
+            if ($desdeSupresiones && $clave['anio'] !== 2027) {
+                throw ValidationException::withMessages(['anio' => 'La destinación desde Docentes a Suprimir corresponde a la revisión 2027.']);
+            }
+            if ($desdeSupresiones && trim($datos['observacion'] ?? '') === '') {
+                throw ValidationException::withMessages(['observacion' => 'Indique el motivo de la destinación en Observaciones.']);
+            }
             $previo = $anterior?->antecedente['destino_cupo'] ?? [];
             $esReemplazo = $reemplazoContrata || (! empty($previo['reemplazo_contrata'])
                 && (int) $anterior->destino_id === (int) $datos['destino_id'] && $previo['clave'] === ($datos['destino_cupo'] ?? null));
@@ -160,8 +170,9 @@ class DocentesDisposicionService
             if (! $fuente || $horas <= 0 || $horas > $saldo) {
                 throw ValidationException::withMessages(['horas' => 'Las horas superan el saldo actual del docente: '.DotacionEstablecimientoCalculator::formatHoras(max(0, $saldo) / 100).' h. Revise o anule las distribuciones anteriores.']);
             }
-            if (($vacanteCobertura || $esReemplazo) && ($fuente['estado_justificacion'] ?? null) !== 'Vigente') {
-                throw ValidationException::withMessages(['opcion' => 'La justificación de origen ya no está vigente.']);
+            if (($desdeSupresiones || $vacanteCobertura || $esReemplazo) && ($fuente['estado_justificacion'] ?? null) !== 'Vigente') {
+                $campo = $desdeSupresiones && ! $vacanteCobertura && ! $esReemplazo ? 'origen_id' : 'opcion';
+                throw ValidationException::withMessages([$campo => 'La justificación de origen ya no está vigente.']);
             }
             if ($esReemplazo && $clave['tipo_horas'] !== 'titular') {
                 throw ValidationException::withMessages(['opcion' => 'Seleccione un docente con horas titulares justificadas.']);
@@ -170,8 +181,14 @@ class DocentesDisposicionService
             if (! $destino || $destino->id === $ee->id || ! DotacionRevisionService::finalizado((int) $destino->id, $clave['anio'])) {
                 throw ValidationException::withMessages(['destino_id' => 'Seleccione un establecimiento de destino distinto del origen y participante de dotación.']);
             }
-            $cupo = $this->cupoAlGuardar($destino, $fuente, $datos, $anterior, $vacanteCobertura, $esReemplazo);
-            if ($cupo) { $fuente['destino_cupo'] = $cupo; }
+            if ($desdeSupresiones) {
+                $fuente['desde_supresiones'] = true;
+            }
+            $sinCupo = $desdeSupresiones && empty($datos['destino_cupo']) && ! $vacanteCobertura && ! $esReemplazo;
+            $cupo = $sinCupo ? null : $this->cupoAlGuardar($destino, $fuente, $datos, $anterior, $vacanteCobertura, $esReemplazo);
+            if ($cupo) {
+                $fuente['destino_cupo'] = $cupo;
+            }
             // Se permite superar la necesidad del cupo; el límite sigue siendo el origen.
             if ($anterior) {
                 $anterior->forceFill(['anulada_at' => now(), 'anulada_by' => $userId, 'motivo_anulacion' => $datos['motivo_correccion']])->save();
