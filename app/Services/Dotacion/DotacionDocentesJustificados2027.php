@@ -12,7 +12,12 @@ use Illuminate\Support\Collection;
 
 class DotacionDocentesJustificados2027
 {
-    public const TIPOS_SUPRESION = ['total' => 'Supresión total', 'parcial' => 'Supresión parcial'];
+    public const TIPOS_SUPRESION = [
+        'total' => 'Supresión total',
+        'parcial' => 'Supresión parcial',
+        'no_renovacion' => 'No renovación',
+        DotacionSobredotacionJustificacion::DESTINACION => DotacionSobredotacionJustificacion::ETIQUETA_DESTINACION,
+    ];
 
     public function __construct(private DocentesDisposicionService $disposicion, private DotacionMatriculaRevision2027 $matricula) {}
 
@@ -80,7 +85,7 @@ class DotacionDocentesJustificados2027
                 };
             }
             if ($porDesvincular['contrata'] > 0) {
-                $tipos[] = 'No renovación';
+                $tipos[] = self::TIPOS_SUPRESION['no_renovacion'];
             }
             if ($supresion !== null && ! in_array(self::TIPOS_SUPRESION[$supresion] ?? null, $tipos, true)) {
                 return null;

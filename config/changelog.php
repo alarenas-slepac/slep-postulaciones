@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.10.761',
+    'current_version' => '2026.12.10.762',
     'entries' => [
+        [
+            'version' => '2026.12.10.762',
+            'title' => 'Filtros de No renovación y Destinación en Docentes a Suprimir',
+            'summary' => 'Agrega No renovación y Destinación al filtro Tipo de supresión. Estas opciones se pueden combinar con los filtros de matrícula, establecimiento y área de enseñanza.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
+            'published_at' => '2026-12-10',
+        ],
         [
             'version' => '2026.12.10.761',
             'title' => 'Filtros y asignaturas en Contratas y vacantes',
