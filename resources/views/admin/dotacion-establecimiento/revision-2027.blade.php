@@ -17,7 +17,7 @@
     $escuelasPorId = $establecimientos->keyBy('id');
     $filtrosVista = array_replace($filtros, ['vista' => $vista, 'bloque' => $bloque, 'page' => ($vacantes ?? $escuelas)?->currentPage()]);
     $filtrosCobertura = array_intersect_key($filtrosVista, array_flip(['comuna', 'establecimiento_id', 'page', 'asignatura']));
-    $filtrosOtrasVistas = \Illuminate\Support\Arr::except($filtros, ['asignatura', 'matricula', 'area']);
+    $filtrosOtrasVistas = \Illuminate\Support\Arr::except($filtros, ['asignatura', 'matricula', 'area', 'supresion']);
     $tendenciasMatricula = ['sube' => 'Al alza', 'mantiene' => 'Se mantiene', 'baja' => 'A la baja'];
 @endphp
 <div class="slep-listing" data-slep-listing>
@@ -69,7 +69,7 @@
                         <input id="revision-asignatura" class="form-control" type="search" name="asignatura" value="{{ $filtros['asignatura'] ?? '' }}" maxlength="255">
                     </div>
                 @elseif ($vista === 'justificados')
-                    <div class="col-md-4">
+                    <div class="col-md-3">
                         <label for="revision-matricula" class="form-label">Tendencia de matrícula</label>
                         <select id="revision-matricula" class="form-select" name="matricula">
                             <option value="">Todas</option>
@@ -78,12 +78,21 @@
                             @endforeach
                         </select>
                     </div>
-                    <div class="col-md-8">
+                    <div class="col-md-5">
                         <label for="revision-area" class="form-label">Área de enseñanza</label>
                         <select id="revision-area" class="form-select" name="area" data-slep-select="search">
                             <option value="">Todas</option>
                             @foreach ($areasJustificados as $area)
                                 <option value="{{ $area->id }}" @selected((int) ($filtros['area'] ?? 0) === (int) $area->id)>{{ $area->nombre }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label for="revision-supresion" class="form-label">Tipo de supresión</label>
+                        <select id="revision-supresion" class="form-select" name="supresion">
+                            <option value="">Todos</option>
+                            @foreach ($tiposSupresion as $clave => $etiqueta)
+                                <option value="{{ $clave }}" @selected(($filtros['supresion'] ?? '') === $clave)>{{ $etiqueta }}</option>
                             @endforeach
                         </select>
                     </div>

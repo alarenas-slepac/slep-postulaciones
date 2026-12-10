@@ -34,6 +34,7 @@ class DotacionRevision2027Controller extends Controller
         DotacionContrataCobertura2027 $coberturaContrata, DotacionDocentesJustificados2027 $justificaciones,
         DotacionMatriculaRevision2027 $matricula, DotacionInformeAula2027 $informeAula)
     {
+        $tiposSupresion = DotacionDocentesJustificados2027::TIPOS_SUPRESION;
         $filtros = $request->validate([
             'vista' => ['nullable', Rule::in(['contratas', 'vacantes', 'justificados', 'variacion-aula'])],
             'bloque' => ['nullable', Rule::in(array_keys(DotacionDisposicionDatos::BLOQUES))],
@@ -42,6 +43,7 @@ class DotacionRevision2027Controller extends Controller
             'asignatura' => ['nullable', 'string', 'max:255'],
             'matricula' => ['nullable', Rule::in(array_keys(DotacionMatriculaRevision2027::ETIQUETAS))],
             'area' => ['nullable', 'integer', 'min:1'],
+            'supresion' => ['nullable', Rule::in(array_keys($tiposSupresion))],
         ]);
         $vista = $filtros['vista'] ?? 'contratas';
         $bloque = $filtros['bloque'] ?? 'plan_estudio';
@@ -50,10 +52,12 @@ class DotacionRevision2027Controller extends Controller
             unset($filtros['asignatura']);
         }
         if ($vista !== 'justificados') {
-            unset($filtros['matricula'], $filtros['area']);
+            unset($filtros['matricula'], $filtros['area'], $filtros['supresion']);
         }
         $tendencia = $filtros['matricula'] ?? null;
         $area = isset($filtros['area']) ? (int) $filtros['area'] : null;
+        $supresion = $filtros['supresion'] ?? null;
+        $filtrarJustificados = $area !== null || $supresion !== null;
         $filtros['bloque'] = $bloque;
         $base = ($vista === 'variacion-aula' ? Establecimiento::query() : DocentesDisposicionService::establecimientos())->where('rbd', '>', 0);
         $establecimientos = (clone $base)->orderBy('comuna')->orderBy('nombre_establecimiento')->orderBy('id')
@@ -65,7 +69,7 @@ class DotacionRevision2027Controller extends Controller
             && (empty($filtros['establecimiento_id']) || (int) $ee->id === (int) $filtros['establecimiento_id'])
             && ($tendencia === null || $porRbd->get($ee->rbd)?->matricula === $tendencia));
         $ids = $seleccion->pluck('id');
-        $escuelas = $asignatura === '' && $area === null && in_array($vista, ['contratas', 'justificados'], true) ? $base->whereKey($ids->all())->orderBy('comuna')
+        $escuelas = $asignatura === '' && ! $filtrarJustificados && in_array($vista, ['contratas', 'justificados'], true) ? $base->whereKey($ids->all())->orderBy('comuna')
             ->orderBy('nombre_establecimiento')->orderBy('id')->paginate(8)->appends($filtros) : null;
         $variacionesAula = [];
         if ($vista === 'variacion-aula') {
@@ -101,8 +105,8 @@ class DotacionRevision2027Controller extends Controller
         $justificados = $areasJustificados = collect();
         if ($vista === 'justificados') {
             $filasFiltradas = null;
-            if ($area !== null) {
-                $filasFiltradas = DotacionLecturaCache::ejecutar(fn () => $justificaciones->filasEnBloque($ids->all(), $bloque, $area));
+            if ($filtrarJustificados) {
+                $filasFiltradas = DotacionLecturaCache::ejecutar(fn () => $justificaciones->filasEnBloque($ids->all(), $bloque, $area, $supresion));
                 $escuelas = $this->paginarEstablecimientos($seleccion->whereIn('id', $filasFiltradas->pluck('origen_id')), $request, $filtros);
             }
             $justificados = $justificaciones->listado($escuelas->getCollection(), $bloque, $filasFiltradas);
@@ -154,7 +158,7 @@ class DotacionRevision2027Controller extends Controller
             'vista', 'bloque', 'filtros', 'establecimientos', 'escuelas', 'contratas', 'vacantes', 'perfiles',
             'ensenanzaDisponible', 'cupoEditar', 'nivelesEnsenanza', 'opcionesAreas',
             'coberturaDisponible', 'coberturas', 'vacanteAsignar', 'ajuste', 'justificados', 'variacionesAula',
-            'contrataDisponible', 'contrataAsignar', 'cuposContrata', 'establecimientosPorMatricula', 'areasJustificados'
+            'contrataDisponible', 'contrataAsignar', 'cuposContrata', 'establecimientosPorMatricula', 'areasJustificados', 'tiposSupresion'
         ) + ['bloques' => DotacionDisposicionDatos::BLOQUES, 'matriculaDisponible' => DotacionMatriculaRevision2027::disponible()]);
     }
 

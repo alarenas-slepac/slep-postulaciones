@@ -6600,7 +6600,7 @@ return [
             'version' => '2026.12.10.761',
             'title' => 'Filtros y asignaturas en Contratas y vacantes',
             'summary' => 'Muestra las asignaturas y los cursos asociados a las horas a contrata mantenidas en cada bloque. Agrega un filtro por nombre de asignatura que se combina con la comuna y el establecimiento.',
-            'items' => ['Renombra la pestaña Docentes a Suprimir y permite filtrar la nómina por tendencia de matrícula y área de enseñanza.'],
+            'items' => ['Renombra la pestaña Docentes a Suprimir y permite filtrar la nómina por tendencia de matrícula, área de enseñanza y tipo de supresión.'],
             'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
             'published_at' => '2026-12-10',
         ],

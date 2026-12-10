@@ -910,7 +910,7 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         $this->fuentes = [
             $this->fila($alAlza),
             $this->fila(['tipo_horas' => 'contrata', 'horas' => 4, 'areas_ensenanza' => $areaLenguaje] + $alAlza),
-            $this->fila($fila($this->destino, 'Docente a la baja', $areaMatematica)),
+            $this->fila(['horas' => 44] + $fila($this->destino, 'Docente a la baja', $areaMatematica)),
             $this->fila($fila($estable, 'Docente que se mantiene', $areaLenguaje)),
             $this->fila(['bloque' => 'pie'] + $fila($estable, 'Docente que se mantiene', $areaMatematica)),
             $this->fila(['rut' => '99000002K', 'estado_justificacion' => 'Desactualizada'] + $fila($estable, 'Docente con área desactualizada', $areaMatematica)),
@@ -932,6 +932,16 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
             ->viewData('justificados')->sole()['nombre']);
         $coincidencia = $consulta(['matricula' => 'sube', 'area' => $matematica])->viewData('justificados')->sole();
         $this->assertSame(24.0, $coincidencia['horas']);
+
+        $total = $consulta(['supresion' => 'total', 'area' => $matematica])->assertSee('value="total" selected', false)
+            ->viewData('justificados')->sole();
+        $this->assertSame('Docente a la baja', $total['nombre']);
+        $this->assertSame(['Supresión total'], $total['tipos']);
+        $parcial = $consulta(['supresion' => 'parcial', 'matricula' => 'mantiene', 'area' => $lenguaje])->assertSee('value="parcial" selected', false)
+            ->viewData('justificados')->sole();
+        $this->assertSame('Docente que se mantiene', $parcial['nombre']);
+        $this->assertSame(['Supresión parcial'], $parcial['tipos']);
+        $this->assertEmpty($consulta(['supresion' => 'parcial', 'matricula' => 'baja'])->viewData('justificados'));
     }
 
     public function test_contratas_reparte_horas_entre_bloques_y_conserva_el_bloque_tras_reemplazar(): void

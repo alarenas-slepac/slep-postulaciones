@@ -12,6 +12,8 @@ use Illuminate\Support\Collection;
 
 class DotacionDocentesJustificados2027
 {
+    public const TIPOS_SUPRESION = ['total' => 'Supresión total', 'parcial' => 'Supresión parcial'];
+
     public function __construct(private DocentesDisposicionService $disposicion, private DotacionMatriculaRevision2027 $matricula) {}
 
     public function listado(Collection $establecimientos, string $bloque, ?Collection $filas = null): Collection
@@ -32,7 +34,7 @@ class DotacionDocentesJustificados2027
         });
     }
 
-    public function filasEnBloque(array $origenes, string $bloque, ?int $area = null): Collection
+    public function filasEnBloque(array $origenes, string $bloque, ?int $area = null, ?string $supresion = null): Collection
     {
         if ($origenes === []) {
             return collect();
@@ -42,7 +44,7 @@ class DotacionDocentesJustificados2027
         $porDocente = $this->disposicion->listado(2027, true, $origenes, soloFinalizados: false)
             ->groupBy(fn ($fila) => $fila['origen_id'].'|'.$fila['rut']);
 
-        return $porDocente->map(function (Collection $filas) use ($matriculas, $bloque, $area) {
+        return $porDocente->map(function (Collection $filas) use ($matriculas, $bloque, $area, $supresion) {
             $vigentes = $filas->where('estado_justificacion', 'Vigente')->reject(fn ($fila) => ! empty($fila['sin_origen']));
             $enBloque = $vigentes->where('bloque', $bloque);
             $docente = $enBloque->first();
@@ -73,12 +75,15 @@ class DotacionDocentesJustificados2027
             if ($porDesvincular['titular'] > 0) {
                 $tipos[] = match (true) {
                     $consideradas === null => 'Supresión sin clasificar',
-                    $desvincular->sum('horas') >= (float) $consideradas - 0.005 => 'Supresión total',
-                    default => 'Supresión parcial',
+                    $desvincular->sum('horas') >= (float) $consideradas - 0.005 => self::TIPOS_SUPRESION['total'],
+                    default => self::TIPOS_SUPRESION['parcial'],
                 };
             }
             if ($porDesvincular['contrata'] > 0) {
                 $tipos[] = 'No renovación';
+            }
+            if ($supresion !== null && ! in_array(self::TIPOS_SUPRESION[$supresion] ?? null, $tipos, true)) {
+                return null;
             }
 
             return [
