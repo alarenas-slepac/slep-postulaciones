@@ -57,11 +57,11 @@ document.addEventListener('DOMContentLoaded', () => {
         destinacion: 'Consultando justificaciones y horas disponibles…',
         baja: 'Consultando justificaciones y horas disponibles…',
         confianza_adp: 'Consultando las horas pendientes del cupo…',
-        nueva: 'Verificando si existe un docente que pueda cubrir la vacante…',
+        nueva: 'Consultando las horas pendientes del cupo…',
     };
     const coberturasSinDocente = {
         confianza_adp: 'Indica las horas que cubrirá el cargo de confianza del director ADP.',
-        nueva: 'Puedes registrar la vacante como nueva contratación 2027.',
+        nueva: 'La nueva contratación cubrirá todas las horas pendientes del cupo.',
     };
     let origen;
     let consulta;
@@ -132,8 +132,8 @@ document.addEventListener('DOMContentLoaded', () => {
             if (datos.horas_pendientes <= 0) {
                 mensaje.textContent = 'Las horas ya están cubiertas. Actualiza el listado para ver su estado.';
             } else if (!datos.opciones.length) {
-                mensaje.textContent = tipo === 'nueva'
-                    ? 'Hay docentes elegibles para cubrir las horas pendientes. Revisa las otras formas de cobertura.'
+                mensaje.textContent = mensajeCobertura
+                    ? 'La forma de cobertura seleccionada no está disponible. Actualiza el listado para revisar el cupo.'
                     : 'No se encontraron docentes con los filtros seleccionados. Puedes ajustar los filtros o elegir otra forma de cobertura.';
             } else {
                 datos.opciones.forEach(opcion => {

@@ -125,6 +125,11 @@ class DotacionVacanteCobertura2027
 
     public function opciones(object $vacante, int $saldo, string $grupo, bool $usarCache = true, array $filtros = []): Collection
     {
+        if (in_array($grupo, ['nueva', self::CONFIANZA_ADP], true)) {
+            return collect([['grupo' => $grupo, 'opcion' => $grupo, 'nombre' => self::GRUPOS[$grupo],
+                'detalle' => '', 'horas_maximas' => $saldo]]);
+        }
+
         return DotacionLecturaCache::ejecutar(function () use ($vacante, $saldo, $grupo, $usarCache, $filtros): Collection {
             if ($grupo === 'extension') {
                 $destino = DocentesDisposicionService::establecimientos()->findOrFail($vacante->establecimiento_id);
@@ -135,20 +140,7 @@ class DotacionVacanteCobertura2027
                 return $this->extensiones($destino, $vacante, $saldo, $usarCache, $filtros);
             }
 
-            if ($grupo !== 'nueva' && $grupo !== self::CONFIANZA_ADP) {
-                return $this->destinaciones($vacante, $grupo, $usarCache, $filtros);
-            }
-
-            if ($grupo === 'nueva') {
-                foreach (['extension', 'destinacion', 'baja'] as $alternativa) {
-                    if ($this->opciones($vacante, $saldo, $alternativa, $usarCache)->contains(fn ($opcion) => $opcion['horas_maximas'] >= $saldo)) {
-                        return collect();
-                    }
-                }
-            }
-
-            return collect([['grupo' => $grupo, 'opcion' => $grupo, 'nombre' => self::GRUPOS[$grupo],
-                'detalle' => '', 'horas_maximas' => $saldo]]);
+            return $this->destinaciones($vacante, $grupo, $usarCache, $filtros);
         });
     }
 
