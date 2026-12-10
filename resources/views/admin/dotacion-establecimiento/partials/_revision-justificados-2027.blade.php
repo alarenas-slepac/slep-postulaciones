@@ -21,6 +21,7 @@
             <th scope="col" class="w-auto">Horas justificadas en el bloque</th>
             <th scope="col" class="w-auto">Variación de funciones 2026–2027</th>
             <th scope="col" class="w-25">Destinaciones registradas</th>
+            <th scope="col" class="text-end">Acción</th>
         </tr></thead>
         <tbody>
         @forelse ($justificados as $docente)
@@ -106,21 +107,46 @@
                             $origen = array_intersect_key($registro->antecedente, array_flip(['anio', 'origen_id', 'rut', 'bloque', 'tipo_horas']));
                         @endphp
                         <div class="mb-2">
-                            <a href="{{ route('admin.dotacion-establecimiento.disposicion.gestionar', $origen) }}">
+                            <a href="{{ route('admin.dotacion-establecimiento.disposicion.gestionar', $origen + ['desde_supresiones' => 1]) }}">
                                 {{ $destino?->nombre_establecimiento ?? 'Establecimiento no disponible' }} · {{ $fmt($registro->horas) }} h {{ $tiposHoras[$registro->tipo_horas] ?? $tiposHoras['sin_tipo'] }}
                             </a>
                             <div class="small slep-listing__muted">
                                 {{ $motivo }}@if (! empty($vinculo['nombre'])) · {{ $vinculo['nombre'] }}@endif
                                 @if (isset($bloques[$vinculo['bloque'] ?? ''])) · {{ $bloques[$vinculo['bloque']] }}@endif
                             </div>
+                            @if ($registro->observacion)
+                                <div class="small text-break mt-1"><strong>Motivo</strong> · {{ $registro->observacion }}</div>
+                            @endif
                         </div>
                     @empty
                         <span class="slep-listing__muted">Sin destinaciones activas</span>
                     @endforelse
                 </td>
+                <td class="text-end" data-label="Acción">
+                    @if ($docente['origen_finalizado'])
+                        <div class="d-flex flex-column align-items-end gap-2">
+                            @forelse ($docente['saldos_para_destinar'] as $tipo => $horas)
+                                <div>
+                                    <a class="slep-listing__button slep-listing__button--primary slep-listing__button--compact"
+                                       href="{{ route('admin.dotacion-establecimiento.disposicion.gestionar', [
+                                           'anio' => 2027, 'origen_id' => $docente['origen_id'], 'rut' => $docente['rut'],
+                                           'bloque' => $bloque, 'tipo_horas' => $tipo, 'desde_supresiones' => 1,
+                                       ]) }}">
+                                        {{ $docente['saldos_para_destinar']->count() === 1 ? 'Destinar docente' : ($tipo === 'titular' ? 'Destinar horas titulares' : 'Destinar horas a contrata') }}
+                                    </a>
+                                    <div class="small slep-listing__muted mt-1">{{ $fmt($horas) }} h {{ $tiposHoras[$tipo] }} disponibles</div>
+                                </div>
+                            @empty
+                                <span class="small slep-listing__muted">Sin horas disponibles</span>
+                            @endforelse
+                        </div>
+                    @else
+                        <span class="small slep-listing__muted">Requiere revisión de origen finalizada</span>
+                    @endif
+                </td>
             </tr>
         @empty
-            <tr><td colspan="7" class="p-3">No hay docentes con justificación vigente en este bloque para la selección.</td></tr>
+            <tr><td colspan="8" class="p-3">No hay docentes con justificación vigente en este bloque para la selección.</td></tr>
         @endforelse
         </tbody>
     </table></div>

@@ -9,6 +9,7 @@ use App\Support\DotacionComparacionDocentes2027;
 use App\Support\DotacionEstablecimientoCalculator;
 use App\Support\DotacionLecturaCache;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 
 class DotacionDocentesJustificados2027
 {
@@ -31,11 +32,17 @@ class DotacionDocentesJustificados2027
             $ids = $establecimientos->pluck('id');
             $filas = $filas === null ? $this->filasEnBloque($ids->all(), $bloque) : $filas->whereIn('origen_id', $ids)->values();
             $porOrigen = $filas->groupBy('origen_id');
+            $finalizados = $porOrigen->isNotEmpty() && DotacionRevisionService::disponible() && Schema::hasTable('dotacion_docente_distribuciones')
+                ? DotacionRevisionService::vigentes(2027)->whereIn('establecimiento_id', $porOrigen->keys())->pluck('establecimiento_id')->flip()
+                : collect();
             $variaciones = $establecimientos->whereIn('id', $porOrigen->keys())->mapWithKeys(fn ($ee) => [
                 $ee->id => $this->variaciones($ee, $porOrigen->get($ee->id)),
             ]);
 
-            return $filas->map(fn ($fila) => $fila + ['variacion' => $variaciones[$fila['origen_id']][$fila['rut']] ?? null]);
+            return $filas->map(fn ($fila) => $fila + [
+                'variacion' => $variaciones[$fila['origen_id']][$fila['rut']] ?? null,
+                'origen_finalizado' => $finalizados->has($fila['origen_id']),
+            ]);
         });
     }
 
@@ -98,6 +105,7 @@ class DotacionDocentesJustificados2027
                 'contrato' => $total, 'consideradas' => $consideradas, 'mantenidas' => $mantenidas,
                 'horas' => $horas, 'tipos' => $tipos,
                 'por_destinar' => $porDestinar, 'por_desvincular' => $porDesvincular,
+                'saldos_para_destinar' => $enBloque->where('saldo', '>', 0)->pluck('saldo', 'tipo_horas'),
                 'destinos_propuestos' => $destinarEnBloque->whereNotNull('destino_propuesto')
                     ->map(fn ($fila) => ['nombre' => $fila['destino_propuesto'], 'horas' => $fila['horas'], 'tipo_horas' => $fila['tipo_horas']])->values(),
                 'horas_por_tipo' => [

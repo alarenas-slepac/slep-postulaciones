@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.10.762',
+    'current_version' => '2026.12.10.763',
     'entries' => [
+        [
+            'version' => '2026.12.10.763',
+            'title' => 'Destinación de docentes con o sin cupo',
+            'summary' => 'Desde Docentes a Suprimir se pueden destinar horas a un establecimiento, vincular un cupo de forma opcional y registrar el motivo en Observaciones. La nómina muestra las horas, el destino y el motivo registrado.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
+            'published_at' => '2026-12-10',
+        ],
         [
             'version' => '2026.12.10.762',
             'title' => 'Filtros de No renovación y Destinación en Docentes a Suprimir',

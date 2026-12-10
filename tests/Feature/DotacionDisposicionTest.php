@@ -960,6 +960,70 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         $this->assertEmpty($consulta(['supresion' => 'destinacion', 'matricula' => 'baja'])->viewData('justificados'));
     }
 
+    #[DataProvider('bloquesVacantes')]
+    public function test_docentes_a_suprimir_permite_destinar_sin_cupo_con_motivo(string $bloque): void
+    {
+        $this->prepararTablasCalculo();
+        foreach ([$this->origen, $this->destino] as $escuela) {
+            app(DotacionRevisionService::class)->finalizar($escuela->id, 2027, auth()->id());
+        }
+        $this->fuentes = [$this->fila(['anio' => 2027, 'bloque' => $bloque])];
+        unset($this->necesidades[$this->destino->id]);
+
+        $nomina = $this->url('revision-2027', ['vista' => 'justificados', 'bloque' => $bloque, 'establecimiento_id' => $this->origen->id]);
+        $origen = ['anio' => 2027, 'origen_id' => $this->origen->id, 'rut' => '99000001K', 'bloque' => $bloque,
+            'tipo_horas' => 'titular', 'desde_supresiones' => 1];
+        $formulario = $this->url('gestionar', $origen);
+        $this->get($nomina)->assertOk()->assertSee('Destinar docente')->assertSee($formulario);
+        $formularioRespuesta = $this->get($formulario)->assertOk()->assertSee('Destino sintético')
+            ->assertSee('Cupo de destino (opcional)')->assertSee('Observaciones *')->assertSee('Guardar destinación');
+        $this->assertEmpty($formularioRespuesta->viewData('destinos')->sole()['cupos_destino']);
+
+        $motivo = 'Apoyo pedagógico temporal solicitado por el establecimiento.';
+        $datos = $this->payload($origen + ['destino_cupo' => null, 'horas' => 20, 'observacion' => $motivo]);
+        $this->from($formulario)->post($this->url(), array_replace($datos, ['observacion' => '   ']))
+            ->assertRedirect($formulario)->assertSessionHasErrors('observacion');
+        $this->post($this->url(), array_replace($datos, ['horas' => 20.01]))->assertSessionHasErrors('horas');
+        $this->post($this->url(), $datos)->assertRedirect($nomina)->assertSessionHasNoErrors()
+            ->assertSessionHas('cobertura_guardada', 'Destinación registrada.');
+        $this->post($this->url(), $datos)->assertRedirect($nomina)->assertSessionHasNoErrors();
+        $this->post($this->url(), array_replace($datos, ['observacion' => 'Otro motivo.']))->assertConflict();
+
+        $registro = DotacionDocenteDistribucion::sole();
+        $this->assertSame($bloque, $registro->bloque);
+        $this->assertSame($this->destino->id, $registro->destino_id);
+        $this->assertSame('20.00', $registro->horas);
+        $this->assertSame($motivo, $registro->observacion);
+        $this->assertTrue($registro->antecedente['desde_supresiones']);
+        $this->assertArrayNotHasKey('destino_cupo', $registro->antecedente);
+        $this->get($nomina)->assertOk()->assertSee('Destino sintético')
+            ->assertSee('Destinación sin cupo vinculado')->assertSee($motivo)->assertSee('Sin horas disponibles')->assertDontSee('Destinar docente');
+    }
+
+    public function test_docentes_a_suprimir_permite_elegir_si_vincula_un_cupo_disponible(): void
+    {
+        $this->prepararTablasCalculo();
+        foreach ([$this->origen, $this->destino] as $escuela) {
+            app(DotacionRevisionService::class)->finalizar($escuela->id, 2027, auth()->id());
+        }
+        $this->fuentes = [$this->fila(['anio' => 2027])];
+
+        $datos = ['anio' => 2027, 'desde_supresiones' => 1, 'horas' => 5, 'observacion' => 'Apoyo a la nueva sección.'];
+        $this->guardar($datos + ['destino_cupo' => null]);
+        $this->guardar($datos);
+        $cupo = app(DocentesDisposicionService::class)->destinos(2027, 'plan_estudio', $this->origen->id)->sole()['cupos_destino'][0];
+        $this->assertEquals(5, $cupo['destinadas']);
+        $this->assertEquals(39, $cupo['disponibles']);
+
+        $registroSinCupo = DotacionDocenteDistribucion::orderBy('id')->firstOrFail();
+        $this->assertArrayNotHasKey('destino_cupo', $registroSinCupo->antecedente);
+        $this->get($this->url('gestionar', $this->payload(['anio' => 2027, 'corregir' => $registroSinCupo->id])))
+            ->assertOk()->assertSee('Cupo de destino (opcional)')->assertSee('Destinación sin cupo vinculado.');
+        $this->put($this->url('update', [$registroSinCupo->id]), $this->payload([
+            'anio' => 2027, 'horas' => 3, 'destino_cupo' => null, 'observacion' => null, 'motivo_correccion' => 'Ajuste de las horas destinadas.',
+        ]))->assertSessionHasErrors('observacion');
+    }
+
     public function test_contratas_reparte_horas_entre_bloques_y_conserva_el_bloque_tras_reemplazar(): void
     {
         $this->prepararTablasCalculo();
