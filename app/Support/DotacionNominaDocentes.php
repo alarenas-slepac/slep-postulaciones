@@ -117,6 +117,7 @@ class DotacionNominaDocentes
                         $registro = $porClave->get(DotacionSobredotacionJustificacion::clave($bloque, $rut, $tipo));
                         $texto = trim((string) ($registro?->justificacion ?? ''));
                         $fila['horas_'.$tipo] = $horas;
+                        $fila['destinacion_'.$tipo] = $registro?->esDestinacion() ?? false;
                         $fila['justificacion_'.$tipo] = $texto !== '' ? $registro->fundamentoCompleto() : ($horas > 0.01 ? 'Sin justificación' : 'No aplica');
                         $fila['estado_'.$tipo] = match (true) {
                             $horas <= 0.01 => 'Sin saldo actual',
@@ -151,7 +152,10 @@ class DotacionNominaDocentes
                     $vigente = $registro && trim((string) $registro->justificacion) !== '' && $registro->vigentePara($horas);
                     $revision[$rut] ??= ['con' => 0.0, 'sin' => 0.0, 'detalle' => []];
                     $revision[$rut][$vigente ? 'con' : 'sin'] += $horas;
-                    $descripcion = $nombreBloque.' · '.($tipo === 'titular' ? 'Supresión titular' : 'No renovación contrata').': '
+                    $decision = $registro?->esDestinacion()
+                        ? 'Destinación de horas '.($tipo === 'titular' ? 'titulares' : 'a contrata')
+                        : ($tipo === 'titular' ? 'Supresión titular' : 'No renovación contrata');
+                    $descripcion = $nombreBloque.' · '.$decision.': '
                         .DotacionEstablecimientoCalculator::formatHoras($horas).' h · '.($vigente ? 'Con justificación vigente' : 'Sin justificación vigente');
                     if ($registro && trim((string) $registro->justificacion) !== '') {
                         $descripcion .= $vigente ? ': '.$registro->fundamentoCompleto()

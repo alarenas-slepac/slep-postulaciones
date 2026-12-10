@@ -43,10 +43,10 @@ class DotacionSobredotacionExport
             'Horas contrato originales '.$anio, 'Horas contrato consideradas '.$anio, 'Horas aula asignadas',
             'Horas contrato asignadas', 'Horas reservadas', 'Horas sin asignar / pendientes del docente',
             'Horas contrato del bloque', 'Horas sin asignar del bloque (Etapa 7)',
-            'Horas titulares sujetas a supresión', 'Horas contrata sujetas a no renovación',
+            'Horas titulares sin asignación', 'Horas a contrata sin asignación',
             'Horas del bloque con justificación vigente', 'Horas del bloque sin justificación vigente',
-            'Justificación de supresión titular', 'Estado justificación titular',
-            'Justificación de no renovación contrata', 'Estado justificación contrata',
+            'Justificación de horas titulares', 'Estado justificación titular',
+            'Justificación de horas a contrata', 'Estado justificación contrata',
         ];
         foreach (self::BLOQUES as $key => $title) {
             $sheet = ($key === 'plan_estudio' ? $book->getActiveSheet() : $book->createSheet())->setTitle($title);
@@ -107,7 +107,7 @@ class DotacionSobredotacionExport
             ['Prelación', 'Se usa el orden del SGA por grupo de prelación, fecha de antigüedad y nombre. Las fechas no informadas quedan al final del grupo. Ordenar no modifica los cálculos del proceso.'],
             ['Contrato y asignación del docente', 'Son las cifras generales de la pestaña Docentes, con reservas separadas, conversión consolidada y redondeo NT. El saldo negativo indica sobreasignación; un valor no determinado queda vacío. El período contractual real de origen se indica en el encabezado.'],
             ['Contrato y saldo del bloque', 'Provienen de los saldos de Etapa 7 de Sobredotación, conservando su distribución entre bloques y calidades. Se excluye la fracción de Parvularia neteada por el SGA.'],
-            ['Supresión / no renovación', 'Horas titulares sujetas a supresión y horas a contrata sujetas a no renovación; son horas en revisión, no bajas ejecutadas.'],
+            ['Decisión de sobredotación', 'Los saldos se informan por tipo de contrato. La decisión de Destinación se incluye en el fundamento registrado y corresponde a una propuesta para trasladar horas.'],
             ['Justificación', 'Se informa por separado el texto registrado para titular y contrata, del mismo establecimiento, año, RUT y bloque. Si no tiene texto: Sin justificación. Sin horas de esa calidad y sin texto: No aplica.'],
             ['Vigencia', 'Vigente requiere texto y coincidencia con las horas actuales. Si cambió la cantidad, se conserva el texto y se indica Desactualizada con la cantidad anterior; todas esas horas permanecen pendientes. Sin saldo actual conserva el texto si existe, sin sumar horas justificadas.'],
             ['Registros fuera de nómina', 'No se agregan docentes o bloques sin saldo actual sólo porque conservan una justificación histórica. Pueden revisarse en la sección Justificaciones fuera de la nómina de saldos del SGA.'],

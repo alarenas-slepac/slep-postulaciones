@@ -3,11 +3,16 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
 
 class DotacionSobredotacionJustificacion extends Model
 {
+    public const AJUSTE = 'ajuste';
+    public const DESTINACION = 'destinacion';
+    public const ETIQUETA_DESTINACION = 'Destinación';
+
     public const NIVELES_ENSENANZA = [
         'basica' => 'Enseñanza Básica', 'media' => 'Enseñanza Media',
         'parvularia' => 'Educación de Párvulos', 'epja' => 'EPJA',
@@ -19,7 +24,7 @@ class DotacionSobredotacionJustificacion extends Model
     protected $fillable = [
         'establecimiento_id', 'anio', 'docente_rut_normalizado', 'bloque',
         'tipo_horas', 'horas_detectadas', 'justificacion', 'created_by', 'updated_by',
-        'nivel_ensenanza', 'areas_ensenanza',
+        'nivel_ensenanza', 'areas_ensenanza', 'decision', 'destino_id',
     ];
 
     protected $casts = [
@@ -33,6 +38,21 @@ class DotacionSobredotacionJustificacion extends Model
     {
         return Schema::hasTable('dotacion_sobredotacion_justificaciones')
             && Schema::hasColumns('dotacion_sobredotacion_justificaciones', ['nivel_ensenanza', 'areas_ensenanza']);
+    }
+
+    public static function decisionDisponible(): bool
+    {
+        return Schema::hasColumn('dotacion_sobredotacion_justificaciones', 'decision');
+    }
+
+    public static function destinoDisponible(): bool
+    {
+        return Schema::hasColumn('dotacion_sobredotacion_justificaciones', 'destino_id');
+    }
+
+    public function destino(): BelongsTo
+    {
+        return $this->belongsTo(Establecimiento::class, 'destino_id');
     }
 
     public static function areasDocentesActivas(): Collection
@@ -60,9 +80,23 @@ class DotacionSobredotacionJustificacion extends Model
     public function fundamentoCompleto(): string
     {
         $partes = [(string) $this->justificacion];
+        if ($this->esDestinacion()) { $partes[] = 'Decisión: '.self::ETIQUETA_DESTINACION; }
+        if ($destino = $this->destinoEtiqueta()) { $partes[] = 'Destino propuesto: '.$destino; }
         if ($nivel = $this->nivelEnsenanzaNombre()) { $partes[] = 'Nivel de enseñanza: '.$nivel; }
         if ($areas = $this->areasEnsenanzaNombres()) { $partes[] = 'Área de enseñanza: '.implode(', ', $areas); }
         return implode("\n", $partes);
+    }
+
+    public function esDestinacion(): bool
+    {
+        return $this->getAttribute('decision') === self::DESTINACION;
+    }
+
+    public function destinoEtiqueta(): ?string
+    {
+        $destino = $this->esDestinacion() && $this->getAttribute('destino_id') ? $this->destino : null;
+
+        return $destino ? $destino->rbd.' · '.$destino->nombre_establecimiento : null;
     }
 
     public static function clave(string $bloque, string $rut, string $tipo): string
@@ -81,7 +115,8 @@ class DotacionSobredotacionJustificacion extends Model
             return collect();
         }
 
-        return self::query()->where('establecimiento_id', $establecimientoId)->where('anio', $anio)->get();
+        return self::query()->with('destino:id,rbd,nombre_establecimiento')
+            ->where('establecimiento_id', $establecimientoId)->where('anio', $anio)->get();
     }
 
     /** Una justificación registrada retira al docente de otras funciones de ese año y establecimiento. */

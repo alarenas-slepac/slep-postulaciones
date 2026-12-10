@@ -3,6 +3,7 @@
 namespace App\Services\Dotacion;
 
 use App\Models\DotacionDocenteDistribucion;
+use App\Models\DotacionSobredotacionJustificacion;
 use App\Models\Establecimiento;
 use App\Support\DotacionDisposicionCupos;
 use App\Support\DotacionDisposicionDatos;
@@ -197,7 +198,9 @@ class DotacionVacanteCobertura2027
     {
         return $fuente['bloque'] === $vacante->bloque
             || ($especial && $vacante->bloque === 'plan_estudio' && $fuente['bloque'] === 'pie'
-                && $fuente['tipo'] === 'Supresión total'
+                && ($fuente['tipo'] === 'Supresión total'
+                    || (($fuente['saldo_total_contrato'] ?? false) && (($fuente['tipo_horas'] ?? null) === 'titular'
+                        || $fuente['tipo'] === DotacionSobredotacionJustificacion::ETIQUETA_DESTINACION)))
                 && DotacionProfesionDocenteResolver::perfilTitulo($fuente)['es_educacion_diferencial']);
     }
 

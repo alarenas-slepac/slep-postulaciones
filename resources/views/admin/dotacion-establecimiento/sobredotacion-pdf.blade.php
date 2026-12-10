@@ -96,7 +96,7 @@
         </tbody></table>
     @endif
     <h3>Contrato sin asignación registrada - {{ $bloque['filas']->count() }} docente(s)</h3>
-    <p class="secondary keep-next">Saldos del bloque en orden de prelación. Titular corresponde a horas sujetas a supresión; contrata a horas sujetas a no renovación. Los contratos con fuero maternal u horas gremiales se informan por separado.</p>
+    <p class="secondary keep-next">Saldos del bloque en orden de prelación y por tipo de contrato. Los contratos con fuero maternal u horas gremiales se informan por separado.</p>
     <table>
         <thead><tr><th style="width:22%">{{ $bloque['titulo'] }} - Docente</th><th style="width:25%">Antecedentes y prelación</th><th style="width:23%">Contrato individual (h)</th><th style="width:8%" class="num">Contrato del bloque (h)</th><th style="width:8%" class="num">Saldo del bloque (h)</th><th style="width:7%" class="num">Titular (h)</th><th style="width:7%" class="num">Contrata (h)</th></tr></thead>
         <tbody>
@@ -122,6 +122,9 @@
     @forelse($bloque['filas'] as $fila)
         @foreach(['titular' => 'Supresión de horas titulares', 'contrata' => 'No renovación de horas a contrata'] as $tipo => $label)
             @if($fila['horas_'.$tipo] > 0.01)
+                @if ($fila['destinacion_'.$tipo] ?? false)
+                    @php($label = 'Destinación de horas '.($tipo === 'titular' ? 'titulares' : 'a contrata'))
+                @endif
                 <p class="detail-title {{ $fila['estado_'.$tipo] !== 'Sin justificación' ? 'keep-next' : '' }}">{{ $fila['nombre'] }} - {{ $fila['rut'] }} - {{ $label }}: {{ $fmt($fila['horas_'.$tipo]) }} h - {{ str_starts_with($fila['estado_'.$tipo], 'Desactualizada') ? 'Desactualizada' : $fila['estado_'.$tipo] }}</p>
                 @if($fila['horas_registradas_'.$tipo] !== null || $fila['actualizada_'.$tipo])
                 <p class="secondary keep-next">

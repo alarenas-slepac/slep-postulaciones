@@ -28,6 +28,7 @@ class DotacionSobredotacionJustificacionTest extends TestCase
         $registro = new DotacionSobredotacionJustificacion([
             'bloque' => 'plan_estudio', 'docente_rut_normalizado' => '111111111',
             'tipo_horas' => 'titular', 'horas_detectadas' => 3,
+            'decision' => DotacionSobredotacionJustificacion::DESTINACION,
             'justificacion' => 'Fundamento registrado para la prueba.',
         ]);
 
@@ -39,6 +40,8 @@ class DotacionSobredotacionJustificacionTest extends TestCase
             ],
             'sobredotacionTipo' => 'aula', 'establecimiento' => $establecimiento, 'anio' => 2027,
             'justificacionesSobredotacionTableReady' => true,
+            'decisionJustificacionDisponible' => true,
+            'destinoJustificacionDisponible' => true,
             'justificacionesSobredotacion' => collect([
                 DotacionSobredotacionJustificacion::clave('plan_estudio', $fila['rut'], 'titular') => $registro,
             ]),
@@ -46,6 +49,9 @@ class DotacionSobredotacionJustificacionTest extends TestCase
         ])->render();
 
         $this->assertSame(6, substr_count($html, 'name="justificacion"'));
+        $this->assertSame(6, substr_count($html, 'name="decision"'));
+        $this->assertSame(6, substr_count($html, 'name="destino_id"'));
+        $this->assertSame(1, substr_count($html, 'value="destinacion" selected'));
         $this->assertSame(3, substr_count($html, 'Supresión de horas titulares'));
         $this->assertSame(3, substr_count($html, 'No renovación de horas a contrata'));
         $this->assertStringContainsString('Fundamento registrado para la prueba.', $html);

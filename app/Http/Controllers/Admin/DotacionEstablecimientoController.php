@@ -12,6 +12,7 @@ use App\Services\Dotacion\NoRenovacionService;
 use App\Models\DotacionProporcionExcepcion;
 use App\Models\DotacionSobredotacionJustificacion;
 use App\Models\Establecimiento;
+use App\Services\Dotacion\DocentesDisposicionService;
 use App\Support\DotacionAsignaturaResumenCalculator;
 use App\Support\DotacionEstablecimientoAvanceCalculator;
 use App\Support\DotacionEstablecimientoCalculator;
@@ -332,11 +333,12 @@ class DotacionEstablecimientoController extends Controller
         $justificacionesSobredotacionTableReady = Schema::hasTable('dotacion_sobredotacion_justificaciones');
         $ensenanzaJustificacionDisponible = $justificacionesSobredotacionTableReady && $tab === 'sobredotacion'
             && DotacionSobredotacionJustificacion::ensenanzaDisponible();
+        $decisionJustificacionDisponible = $justificacionesSobredotacionTableReady && $tab === 'sobredotacion'
+            && DotacionSobredotacionJustificacion::decisionDisponible();
+        $destinoJustificacionDisponible = $decisionJustificacionDisponible && DotacionSobredotacionJustificacion::destinoDisponible();
+        $canManageJustificacionesSobredotacion = in_array($activeRole, ['admin', 'funcionario_directivo_estab', 'supervisor_plani'], true);
         $justificacionesSobredotacion = $justificacionesSobredotacionTableReady && $canViewSobredotacion
-            ? DotacionSobredotacionJustificacion::query()
-                ->where('establecimiento_id', $establecimiento->id)
-                ->where('anio', $anio)
-                ->get()
+            ? DotacionSobredotacionJustificacion::registrosPara((int) $establecimiento->id, $anio)
                 ->keyBy(fn (DotacionSobredotacionJustificacion $item) => DotacionSobredotacionJustificacion::clave(
                     $item->bloque, $item->docente_rut_normalizado, $item->tipo_horas
                 ))
@@ -398,8 +400,14 @@ class DotacionEstablecimientoController extends Controller
             'justificacionesSobredotacion' => $justificacionesSobredotacion,
             'justificacionesSobredotacionTableReady' => $justificacionesSobredotacionTableReady,
             'ensenanzaJustificacionDisponible' => $ensenanzaJustificacionDisponible,
+            'decisionJustificacionDisponible' => $decisionJustificacionDisponible,
+            'destinoJustificacionDisponible' => $destinoJustificacionDisponible,
+            'destinosJustificacion' => $destinoJustificacionDisponible && $canManageJustificacionesSobredotacion
+                ? DocentesDisposicionService::establecimientos()->whereKeyNot($establecimiento->id)
+                    ->orderBy('nombre_establecimiento')->orderBy('rbd')->get(['id', 'nombre_establecimiento', 'rbd', 'comuna'])
+                : collect(),
             'areasDocentesJustificacion' => $ensenanzaJustificacionDisponible ? DotacionSobredotacionJustificacion::areasDocentesActivas() : collect(),
-            'canManageJustificacionesSobredotacion' => in_array($activeRole, ['admin', 'funcionario_directivo_estab', 'supervisor_plani'], true),
+            'canManageJustificacionesSobredotacion' => $canManageJustificacionesSobredotacion,
             'asignacion' => $data['asignacion'] ?? [],
             'subsectoresEpja2026' => $anio === 2026 && $tab === 'asignacion'
                 ? DotacionDocentesSubsector::resumenEpja2026($establecimiento, $data) : null,
