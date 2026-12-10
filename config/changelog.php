@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.10.763',
+    'current_version' => '2026.12.10.764',
     'entries' => [
+        [
+            'version' => '2026.12.10.764',
+            'title' => 'Nueva contratación 2027 con docentes disponibles',
+            'summary' => 'Permite registrar la cobertura de las horas pendientes de una vacante como Nueva contratación 2027, aunque existan docentes con horas disponibles para cubrirla.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
+            'published_at' => '2026-12-10',
+        ],
         [
             'version' => '2026.12.10.763',
             'title' => 'Destinación de docentes con o sin cupo',

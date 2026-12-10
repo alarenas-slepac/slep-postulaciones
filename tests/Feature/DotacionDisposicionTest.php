@@ -402,6 +402,8 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
             ->assertOk()->assertJsonPath('horas_pendientes', 1200)->assertJsonCount(3, 'opciones');
         $this->assertEqualsCanonicalizing(['Titular disponible', 'Contrata disponible', 'Supera el máximo'], array_column($extension->json('opciones'), 'nombre'));
         $this->assertStringContainsString('44 h con extensión', implode(' ', array_column($extension->json('opciones'), 'detalle')));
+        $this->getJson($this->url('vacantes.cobertura.opciones', ['cupo' => $id, 'grupo' => 'nueva']))
+            ->assertOk()->assertJsonCount(1, 'opciones')->assertJsonPath('opciones.0.horas_maximas', 1200);
         $this->getJson($this->url('vacantes.cobertura.opciones', ['cupo' => $id, 'grupo' => 'confianza_adp']))
             ->assertOk()->assertJsonCount(1, 'opciones')->assertJsonPath('opciones.0.opcion', 'confianza_adp');
         $this->getJson($this->url('vacantes.cobertura.opciones', ['cupo' => $id, 'grupo' => 'extension', 'area' => $area]))
@@ -483,7 +485,8 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         $this->assertSame(['Titular antigua', 'Docente de matrícula que sube'], array_column($filtrado->json('opciones'), 'nombre'));
         $this->getJson($url('destinacion', ['nivel' => 'media', 'area' => $area]))->assertOk()->assertJsonCount(0, 'opciones');
         $this->getJson($url('baja'))->assertOk()->assertJsonCount(1, 'opciones')->assertJsonPath('opciones.0.nombre', 'Docente de matrícula a la baja');
-        $this->getJson($url('nueva', ['comunas' => ['Comuna inexistente']]))->assertOk()->assertJsonCount(0, 'opciones');
+        $this->getJson($url('nueva', ['comunas' => ['Comuna inexistente']]))->assertOk()
+            ->assertJsonCount(1, 'opciones')->assertJsonPath('opciones.0.opcion', 'nueva');
         $opcion = hash('sha256', 'destino|'.DocentesDisposicionService::clave($this->fuentes[0]));
         $this->postJson($this->url('vacantes.cobertura.store', [$id]), ['grupo' => 'baja', 'opcion' => $opcion, 'horas_pendientes' => 1200])
             ->assertUnprocessable()->assertJsonValidationErrors('opcion');
@@ -537,7 +540,7 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         $this->assertSame(3500, $elegibles['Docente con 35 horas']['horas_maximas']);
         $this->assertStringContainsString('Horas de origen: PIE', $elegibles['Docente diferencial disponible']['detalle']);
         $this->getJson($this->url('vacantes.cobertura.opciones', ['cupo' => $id, 'grupo' => 'nueva']))
-            ->assertOk()->assertJsonCount(0, 'opciones');
+            ->assertOk()->assertJsonCount(1, 'opciones')->assertJsonPath('opciones.0.opcion', 'nueva');
 
         $this->destino->update(['especial' => false]);
         $this->getJson($url)->assertOk()->assertJsonCount(0, 'opciones');
@@ -558,22 +561,41 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         $this->assertEquals(2, $restante['saldo']);
     }
 
-    public function test_nueva_contratacion_se_registra_cuando_no_hay_alternativas_y_puede_liberarse(): void
+    #[DataProvider('bloquesVacantes')]
+    public function test_nueva_contratacion_se_puede_registrar_y_liberar_con_docentes_disponibles(string $bloque): void
     {
         $this->habilitarCoberturaVacantes();
-        $id = $this->vacanteParaCobertura(30, 'pie');
-        $this->get($this->url('revision-2027', ['vista' => 'vacantes', 'bloque' => 'pie', 'asignar' => $id]))
+        $id = $this->vacanteParaCobertura(30, $bloque);
+        $this->get($this->url('revision-2027', ['vista' => 'vacantes', 'bloque' => $bloque, 'asignar' => $id]))
             ->assertOk()->assertSee('Nueva contratación 2027');
         $guardar = $this->url('vacantes.cobertura.store', [$id]);
         $opciones = $this->url('vacantes.cobertura.opciones', ['cupo' => $id, 'grupo' => 'nueva']);
         $this->getJson($opciones)->assertOk()->assertJsonPath('opciones.0.opcion', 'nueva');
+
+        foreach ([$this->origen, $this->destino] as $escuela) {
+            app(DotacionRevisionService::class)->finalizar($escuela->id, 2027, auth()->id());
+        }
+        DB::table('dotacion_matricula_revision_2027')->insert([
+            'rbd' => $this->origen->rbd, 'comuna' => 'Comuna sintética', 'equipo' => 'UATP', 'matricula' => 'sube',
+        ]);
+        $this->fuentes = [$this->fila(['anio' => 2027, 'bloque' => $bloque, 'horas' => 35])];
+        $destinacion = $this->url('vacantes.cobertura.opciones', ['cupo' => $id, 'grupo' => 'destinacion']);
+        $this->getJson($destinacion)->assertOk()->assertJsonPath('opciones.0.horas_maximas', 3500);
+        $this->getJson($opciones)->assertOk()->assertJsonCount(1, 'opciones')
+            ->assertJsonPath('opciones.0.opcion', 'nueva')->assertJsonPath('opciones.0.horas_maximas', 3000);
         $this->postJson($guardar, ['opcion' => 'nueva', 'horas_pendientes' => 2900])->assertUnprocessable();
-        $this->post($guardar, ['opcion' => 'nueva', 'horas_pendientes' => 3000])->assertSessionHasNoErrors()->assertRedirect();
+        $datos = ['grupo' => 'nueva', 'opcion' => 'nueva', 'horas_pendientes' => 3000];
+        $this->postJson($guardar, $datos + ['horas' => 29])->assertUnprocessable()->assertJsonValidationErrors('horas');
+        $this->post($guardar, $datos)->assertSessionHasNoErrors()->assertRedirect();
         $plan = json_decode(DB::table('dotacion_contrata_habilitaciones')->where('id', $id)->value('cobertura_2027'), true);
         $this->assertSame('nueva', $plan['tipo']);
+        $this->assertEquals(30, $plan['horas']);
+        $this->assertNull($plan['rut']);
+        $this->assertDatabaseCount('dotacion_docente_distribuciones', 0);
         $this->getJson($opciones)->assertOk()->assertJsonPath('horas_pendientes', 0)->assertJsonCount(0, 'opciones');
         $this->delete($this->url('vacantes.cobertura.destroy', [$id]), ['cobertura' => $plan['id']])->assertRedirect();
         $this->assertDatabaseHas('dotacion_contrata_habilitaciones', ['id' => $id, 'cobertura_2027' => null]);
+        $this->getJson($destinacion)->assertOk()->assertJsonPath('opciones.0.horas_maximas', 3500);
     }
 
     public function test_cargo_de_confianza_adp_cubre_solo_el_saldo_y_puede_liberarse(): void
