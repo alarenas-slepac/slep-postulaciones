@@ -64,6 +64,28 @@ class DotacionSobredotacionMigrationTest extends TestCase
                 'dotacion_sobredotacion_justificaciones', 'dsj_est_anio_docente_bloque_tipo_unique'
             ));
             $this->assertCount(1, Schema::getForeignKeys('dotacion_sobredotacion_justificaciones'));
+
+            $decision = require database_path('migrations/2026_12_10_120000_add_decision_to_dotacion_sobredotacion_justificaciones.php');
+            $decision->up();
+            $fila = DB::table('dotacion_sobredotacion_justificaciones')->first();
+            $this->assertNull($fila->decision);
+            $this->assertSame('Dato de prueba conservado', $fila->justificacion);
+            DB::table('dotacion_sobredotacion_justificaciones')->where('id', $fila->id)->update(['decision' => 'destinacion']);
+            $decision->up();
+            $this->assertSame('destinacion', DB::table('dotacion_sobredotacion_justificaciones')->value('decision'));
+            $this->assertTrue(Schema::hasIndex('dotacion_sobredotacion_justificaciones', 'dsj_est_anio_docente_bloque_tipo_unique'));
+
+            // Simula una migración interrumpida después de agregar la columna.
+            Schema::table('dotacion_sobredotacion_justificaciones', fn (Blueprint $table) => $table->foreignId('destino_id')->nullable());
+            $destino = require database_path('migrations/2026_12_10_130000_add_destino_to_dotacion_sobredotacion_justificaciones.php');
+            $destino->up();
+            $destino->up();
+            $this->assertTrue(Schema::hasIndex('dotacion_sobredotacion_justificaciones', 'dsj_destino_idx'));
+            $claves = collect(Schema::getForeignKeys('dotacion_sobredotacion_justificaciones'))->where('columns', ['destino_id']);
+            $this->assertCount(1, $claves);
+            $this->assertSame('set null', $claves->sole()['on_delete']);
+            $this->assertNull(DB::table('dotacion_sobredotacion_justificaciones')->value('destino_id'));
+            $this->assertSame('destinacion', DB::table('dotacion_sobredotacion_justificaciones')->value('decision'));
         } finally {
             Schema::dropIfExists('dotacion_sobredotacion_justificaciones');
             Schema::dropIfExists('establecimientos');

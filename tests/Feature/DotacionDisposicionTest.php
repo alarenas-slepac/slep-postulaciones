@@ -861,6 +861,29 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         $this->assertSame(['Supresión parcial'], $pie['tipos']);
     }
 
+    public function test_justificados_separa_las_horas_a_destinar_de_las_horas_a_desvincular(): void
+    {
+        $this->prepararTablasCalculo();
+        $this->fuentes = [
+            $this->fila(['anio' => 2027, 'horas' => 40, 'decision' => 'destinacion', 'tipo' => 'Destinación',
+                'destino_propuesto_id' => $this->destino->id, 'destino_propuesto' => '99991 · Destino sintético']),
+            $this->fila(['anio' => 2027, 'horas' => 4, 'tipo_horas' => 'contrata', 'decision' => 'ajuste', 'tipo' => 'No renovación']),
+        ];
+
+        $respuesta = $this->get($this->url('revision-2027', ['vista' => 'justificados']))->assertOk()
+            ->assertSeeInOrder(['A destinar', '40 h titulares (planta)', 'A suprimir o no renovar', '4 h a contrata'])
+            ->assertSee('Destino propuesto · 99991 · Destino sintético');
+        $fila = $respuesta->viewData('justificados')->sole();
+        $this->assertSame(['Destinación', 'No renovación'], $fila['tipos']);
+        $this->assertSame(['titular' => 40.0, 'contrata' => 0.0], $fila['por_destinar']);
+        $this->assertSame(['titular' => 0.0, 'contrata' => 4.0], $fila['por_desvincular']);
+
+        $this->fuentes[1] = array_replace($this->fuentes[1], ['decision' => 'destinacion', 'tipo' => 'Destinación']);
+        $respuesta = $this->get($this->url('revision-2027', ['vista' => 'justificados']))->assertOk()
+            ->assertDontSee('A suprimir o no renovar');
+        $this->assertSame(['Destinación'], $respuesta->viewData('justificados')->sole()['tipos']);
+    }
+
     public function test_contratas_reparte_horas_entre_bloques_y_conserva_el_bloque_tras_reemplazar(): void
     {
         $this->prepararTablasCalculo();
@@ -1145,13 +1168,23 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
             $this->fila(['rut' => '99000001K', 'nombre' => 'Parcial sintética']),
             $this->fila(['rut' => '99000002K', 'nombre' => 'Total sintética', 'tipo' => 'Supresión total', 'horas' => 44]),
             $this->fila(['rut' => '99000003K', 'nombre' => 'Contrata sintética', 'tipo_horas' => 'contrata', 'tipo' => 'No renovación']),
+            $this->fila(['rut' => '99000004K', 'nombre' => 'Destinación sintética', 'tipo_horas' => 'contrata', 'tipo' => 'Destinación',
+                'destino_propuesto_id' => $this->destino->id, 'destino_propuesto' => '99991 · Destino sintético']),
         ];
-        foreach (['supresion_parcial' => 'Parcial sintética', 'supresion_total' => 'Total sintética', 'contrata' => 'Contrata sintética'] as $tipo => $nombre) {
+        foreach (['supresion_parcial' => 'Parcial sintética', 'supresion_total' => 'Total sintética', 'contrata' => 'Contrata sintética',
+            'destinacion' => 'Destinación sintética'] as $tipo => $nombre) {
             $response = $this->get($this->url('index', ['anio' => 2028, 'tipo' => $tipo]))->assertOk();
             $this->assertSame([$nombre], $response->viewData('items')->pluck('nombre')->all());
             $response->assertDontSee('Supresión total o parcial');
         }
         $this->assertCount(2, $this->get($this->url('index', ['anio' => 2028, 'tipo' => 'titular']))->viewData('items'));
+
+        $origen = array_intersect_key($this->fuentes[3], array_flip(['anio', 'origen_id', 'rut', 'bloque', 'tipo_horas']));
+        $gestion = $this->get($this->url('gestionar', $origen))->assertOk();
+        $documento = new \DOMDocument();
+        @$documento->loadHTML($gestion->getContent());
+        $selector = new \DOMXPath($documento);
+        $this->assertSame((string) $this->destino->id, $selector->evaluate('string(//select[@id="dis-destino"]/option[@selected]/@value)'));
     }
 
     public function test_filtros_de_titulo_nivel_y_area_se_combinan_y_no_inventan_antecedentes(): void

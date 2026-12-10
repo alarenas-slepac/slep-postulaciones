@@ -125,7 +125,10 @@
         @if (! ($justificacionesSobredotacionTableReady ?? false))
             <div class="alert alert-warning rounded-4 mx-3 mt-3 mb-0" role="alert">El registro de justificaciones estará disponible después de ejecutar la migración de esta actualización.</div>
         @else
-            <div class="px-3 py-2 small text-muted">El establecimiento debe fundamentar por separado la supresión de horas titulares y la no renovación de horas a contrata de cada docente con saldo. Si el saldo cambia, actualice su justificación.</div>
+            <div class="px-3 py-2 small text-muted">Registre la decisión y el fundamento para cada saldo de horas titulares y a contrata. Para proponer el traslado de las horas y conservar el vínculo contractual, seleccione <strong>Destinación</strong> e indique el establecimiento. Si el saldo cambia, actualice su justificación.</div>
+            @if (! ($destinoJustificacionDisponible ?? false) && ($canManageJustificacionesSobredotacion ?? false))
+                <div class="alert alert-warning rounded-4 mx-3 mt-2 mb-3" role="alert">La opción Destinación estará disponible al aplicar las migraciones de esta actualización.</div>
+            @endif
             @if(! ($ensenanzaJustificacionDisponible ?? false))
                 <div class="alert alert-warning rounded-4 mx-3 mt-2 mb-3" role="alert">Para guardar nivel y áreas de enseñanza, aplique la migración de esta actualización. Las justificaciones existentes permanecen disponibles para consulta.</div>
             @endif
@@ -149,12 +152,15 @@
                                     $antecedentesPrelacion = $antecedentesVacantesPorRut->get($rutNormalizado, []);
                                     $idJustificacion = 'justificacion-'.$claveBloque.'-'.$rutNormalizado;
                                     $tiposHoras = [
-                                        'titular' => ['horas' => (float) $docente['horas_sobredotacion_planta'], 'titulo' => 'Supresión de horas titulares'],
-                                        'contrata' => ['horas' => (float) $docente['horas_sobredotacion_contrata'], 'titulo' => 'No renovación de horas a contrata'],
+                                        'titular' => ['horas' => (float) $docente['horas_sobredotacion_planta'], 'titulo' => 'Horas titulares', 'ajuste' => 'Supresión de horas titulares'],
+                                        'contrata' => ['horas' => (float) $docente['horas_sobredotacion_contrata'], 'titulo' => 'Horas a contrata', 'ajuste' => 'No renovación de horas a contrata'],
                                     ];
-                                    $pendientes = collect($tiposHoras)->filter(function ($tipo, $calidad) use ($justificacionesSobredotacion, $claveBloque, $docente) {
+                                    $registrosCalidad = collect(array_keys($tiposHoras))->mapWithKeys(fn ($calidad) => [
+                                        $calidad => $justificacionesSobredotacion->get(\App\Models\DotacionSobredotacionJustificacion::clave($claveBloque, $docente['rut'], $calidad)),
+                                    ]);
+                                    $pendientes = collect($tiposHoras)->filter(function ($tipo, $calidad) use ($registrosCalidad) {
                                         if ($tipo['horas'] <= 0.01) return false;
-                                        $registro = ($justificacionesSobredotacion ?? collect())->get(\App\Models\DotacionSobredotacionJustificacion::clave($claveBloque, $docente['rut'], $calidad));
+                                        $registro = $registrosCalidad->get($calidad);
                                         return ! $registro || ! $registro->vigentePara($tipo['horas']);
                                     })->count();
                                     $mostrarErrores = $errors->any() && (int) old('anio') === (int) $anio
@@ -175,6 +181,9 @@
                                         <a class="btn btn-sm btn-outline-secondary rounded-pill mb-1" data-dotacion-contexto-salida href="{{ route('admin.dotacion-establecimiento.show', [$establecimiento, 'anio' => $anio, 'tab' => 'docentes', 'revision_docentes_q' => $docente['rut']]) }}" aria-label="Ver contrato de {{ $docente['nombre'] }}">Ver contrato</a>
                                         @if (($justificacionesSobredotacionTableReady ?? false))
                                             <span class="badge rounded-pill {{ $pendientes ? 'text-bg-warning' : 'text-bg-success' }}">{{ $pendientes ? $pendientes.' pendiente(s)' : 'Completa' }}</span>
+                                            @if ($registrosCalidad->contains(fn ($registro) => $registro?->esDestinacion()))
+                                                <span class="badge rounded-pill text-bg-info">Destinación</span>
+                                            @endif
                                             <button type="button" class="btn btn-sm btn-outline-primary rounded-pill ms-1" data-bs-toggle="collapse" data-bs-target="#{{ $idJustificacion }}" aria-expanded="{{ $mostrarErrores ? 'true' : 'false' }}" aria-controls="{{ $idJustificacion }}">{{ ($canManageJustificacionesSobredotacion ?? false) ? 'Justificar' : 'Ver motivos' }}</button>
                                         @else
                                             <span class="badge rounded-pill text-bg-secondary">No disponible</span>
@@ -189,7 +198,7 @@
                                                     @foreach ($tiposHoras as $calidad => $tipo)
                                                         @if ($tipo['horas'] > 0.01)
                                                             @php
-                                                                $registro = ($justificacionesSobredotacion ?? collect())->get(\App\Models\DotacionSobredotacionJustificacion::clave($claveBloque, $docente['rut'], $calidad));
+                                                                $registro = $registrosCalidad->get($calidad);
                                                                 $vigente = $registro?->vigentePara($tipo['horas']) ?? false;
                                                                 $idCampo = $idJustificacion.'-'.$calidad;
                                                                 $esFormularioActivo = $mostrarErrores && old('tipo_horas') === $calidad;
@@ -201,6 +210,12 @@
                                                                             <div><h4 class="h6 fw-bold mb-1">{{ $tipo['titulo'] }}</h4><div class="small text-muted">{{ $fmt($tipo['horas']) }} h sin asignación · {{ $tituloBloque }}</div></div>
                                                                             <span class="badge rounded-pill {{ $vigente ? 'text-bg-success' : 'text-bg-warning' }}">{{ $vigente ? 'Registrada' : ($registro ? 'Actualizar' : 'Pendiente') }}</span>
                                                                         </div>
+                                                                        @if ($registro?->esDestinacion())
+                                                                            <span class="badge rounded-pill text-bg-info mb-2">Destinación</span>
+                                                                            <p class="small mb-2">Destino propuesto · {{ $registro->destinoEtiqueta() ?? 'Por definir' }}</p>
+                                                                        @elseif ($registro && ! ($canManageJustificacionesSobredotacion ?? false))
+                                                                            <p class="small mb-2">{{ $tipo['ajuste'] }}</p>
+                                                                        @endif
                                                                         @if ($registro && ! $vigente)
                                                                             <div class="small text-warning-emphasis mb-2">La justificación anterior correspondía a {{ $fmt($registro->horas_detectadas) }} h. Revísela para el saldo actual.</div>
                                                                         @endif
@@ -211,6 +226,44 @@
                                                                                 <input type="hidden" name="bloque" value="{{ $claveBloque }}">
                                                                                 <input type="hidden" name="tipo_horas" value="{{ $calidad }}">
                                                                                 <input type="hidden" name="docente_rut" value="{{ $docente['rut'] }}">
+                                                                                @if ($decisionJustificacionDisponible ?? false)
+                                                                                    @php
+                                                                                        $decision = $registro?->getAttribute('decision') ?? \App\Models\DotacionSobredotacionJustificacion::AJUSTE;
+                                                                                        $decision = $esFormularioActivo ? old('decision', $decision) : $decision;
+                                                                                        $errorDecision = $esFormularioActivo && $errors->has('decision');
+                                                                                        $destinoSeleccionado = $esFormularioActivo ? old('destino_id') : $registro?->getAttribute('destino_id');
+                                                                                        $errorDestino = $esFormularioActivo && $errors->has('destino_id');
+                                                                                    @endphp
+                                                                                    <div class="slep-listing mb-3" data-slep-listing>
+                                                                                        <div>
+                                                                                            <label class="form-label fw-semibold" for="{{ $idCampo }}-decision">Decisión para estas horas <span class="text-danger" aria-hidden="true">*</span></label>
+                                                                                            <select class="form-select {{ $errorDecision ? 'is-invalid' : '' }}" id="{{ $idCampo }}-decision" name="decision" data-slep-area required
+                                                                                                    @if ($errorDecision) aria-invalid="true" aria-describedby="{{ $idCampo }}-decision-error" @endif>
+                                                                                                <option value="{{ \App\Models\DotacionSobredotacionJustificacion::AJUSTE }}" @selected($decision === \App\Models\DotacionSobredotacionJustificacion::AJUSTE)>{{ $tipo['ajuste'] }}</option>
+                                                                                                <option value="{{ \App\Models\DotacionSobredotacionJustificacion::DESTINACION }}" @selected($decision === \App\Models\DotacionSobredotacionJustificacion::DESTINACION) @disabled(! ($destinoJustificacionDisponible ?? false)) data-destino="1">Destinación</option>
+                                                                                            </select>
+                                                                                            @if ($errorDecision)
+                                                                                                <div class="invalid-feedback" id="{{ $idCampo }}-decision-error">{{ $errors->first('decision') }}</div>
+                                                                                            @endif
+                                                                                        </div>
+                                                                                        @if ($destinoJustificacionDisponible ?? false)
+                                                                                            <div class="mt-3" data-slep-conditional="destino">
+                                                                                                <label class="form-label fw-semibold" for="{{ $idCampo }}-destino">Establecimiento de destino</label>
+                                                                                                <select class="form-select {{ $errorDestino ? 'is-invalid' : '' }}" id="{{ $idCampo }}-destino" name="destino_id" data-slep-select="search" data-slep-dropdown-parent="body"
+                                                                                                        aria-describedby="{{ $idCampo }}-destino-ayuda{{ $errorDestino ? ' '.$idCampo.'-destino-error' : '' }}" @if ($errorDestino) aria-invalid="true" @endif>
+                                                                                                    <option value="">Seleccione un establecimiento</option>
+                                                                                                    @foreach ($destinosJustificacion ?? [] as $destino)
+                                                                                                        <option value="{{ $destino->id }}" @selected($destino->id == $destinoSeleccionado)>{{ $destino->rbd }} · {{ $destino->nombre_establecimiento }}@if ($destino->comuna) · {{ $destino->comuna }}@endif</option>
+                                                                                                    @endforeach
+                                                                                                </select>
+                                                                                                <p class="form-text mb-0" id="{{ $idCampo }}-destino-ayuda">Obligatorio al elegir Destinación. El cupo se asigna en Docentes a disposición.</p>
+                                                                                                @if ($errorDestino)
+                                                                                                    <div class="invalid-feedback" id="{{ $idCampo }}-destino-error">{{ $errors->first('destino_id') }}</div>
+                                                                                                @endif
+                                                                                            </div>
+                                                                                        @endif
+                                                                                    </div>
+                                                                                @endif
                                                                                 @include('admin.dotacion-establecimiento.partials._sobredotacion_ensenanza_form')
                                                                                 <label class="form-label fw-semibold" for="{{ $idCampo }}">Fundamento <span class="text-danger">*</span></label>
                                                                                 <textarea class="form-control rounded-3 {{ $esFormularioActivo && $errors->any() ? 'is-invalid' : '' }}" id="{{ $idCampo }}" name="justificacion" rows="3" minlength="10" maxlength="3000" required>{{ $esFormularioActivo ? old('justificacion') : $registro?->justificacion }}</textarea>

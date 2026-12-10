@@ -256,7 +256,17 @@ class DotacionDisposicionDatos
                         'contrato' => $contrato, 'contrato_total' => $fila['contrato_original'] ?? $contrato, 'horas' => $horas,
                         'contrato_por_tipo' => $fila['contrato_por_tipo'] ?? [],
                         'contrato_considerado_por_tipo' => $fila['contrato_considerado_por_tipo'] ?? [],
-                        'tipo' => $tipo === 'contrata' ? 'No renovación' : ($contrato === null ? 'Supresión sin clasificar' : ($total ? 'Supresión total' : 'Supresión parcial')),
+                        'decision' => $registro?->getAttribute('decision'),
+                        'destino_propuesto_id' => $registro?->esDestinacion() ? $registro->getAttribute('destino_id') : null,
+                        'destino_propuesto' => $registro?->destinoEtiqueta(),
+                        'saldo_total_contrato' => $total,
+                        'tipo' => match (true) {
+                            $registro?->esDestinacion() => DotacionSobredotacionJustificacion::ETIQUETA_DESTINACION,
+                            $tipo === 'contrata' => 'No renovación',
+                            $contrato === null => 'Supresión sin clasificar',
+                            $total => 'Supresión total',
+                            default => 'Supresión parcial',
+                        },
                         'situacion' => 'Propuesta en revisión', 'fuente' => 'sobredotacion', 'fuente_id' => $registro?->id,
                         'justificacion' => $registro?->fundamentoCompleto() ?: 'Sin justificación',
                         'estado_justificacion' => $fila['estado_'.$tipo] ?? 'Sin justificación',
@@ -266,6 +276,15 @@ class DotacionDisposicionDatos
                 }
             }
         }
+        $ajustesPorRut = $filas->where('tipo', '!=', DotacionSobredotacionJustificacion::ETIQUETA_DESTINACION)
+            ->groupBy('rut')->map->sum('horas');
+        $filas = $filas->map(function (array $fila) use ($ajustesPorRut): array {
+            if ($fila['tipo'] === 'Supresión total' && $ajustesPorRut->get($fila['rut'], 0) < $fila['contrato'] - 0.005) {
+                $fila['tipo'] = 'Supresión parcial';
+            }
+
+            return $fila;
+        });
         foreach ($retirados as $r) {
             $persona = $antecedentesRetirados->get(DotacionEstablecimientoCalculator::normalizeRut($r->docente_rut_normalizado), []);
             $prelacion = DotacionProceso2027Calculator::docentesPriorizados(collect([array_replace($persona,

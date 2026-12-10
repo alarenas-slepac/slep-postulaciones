@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.10.759',
+    'current_version' => '2026.12.10.760',
     'entries' => [
+        [
+            'version' => '2026.12.10.760',
+            'title' => 'Destinación en el detalle de Sobredotación',
+            'summary' => 'Permite justificar horas titulares o a contrata para destinación, elegir el establecimiento propuesto y conservar el vínculo contractual. Las horas y el destino se muestran en las nóminas y los informes de Sobredotación.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani', 'funcionario_directivo_estab'],
+            'published_at' => '2026-12-10',
+        ],
         [
             'version' => '2026.12.10.759',
             'title' => 'Extensión horaria para titulares destinados a un cupo',

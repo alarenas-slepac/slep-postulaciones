@@ -45,7 +45,7 @@
                                     $resumenDestino = collect($destino['bloques'])->map(fn ($b) => array_intersect_key($b, array_flip(['cupos', 'contrata', 'personas_cupos', 'personas_contrata'])))->all();
                                     $detalleDestino = collect($destino['bloques'])->flatMap(fn ($b) => $b['detalles'] ?? []);
                                 @endphp
-                                <option value="{{ $destino['id'] }}" data-nombre="{{ $destino['rbd'].' · '.$destino['nombre'] }}" data-resumen="{{ json_encode($resumenDestino) }}" data-cupos="{{ json_encode($destino['cupos_destino']) }}" @selected(old('destino_id', $corregir?->destino_id) == $destino['id'])>
+                                <option value="{{ $destino['id'] }}" data-nombre="{{ $destino['rbd'].' · '.$destino['nombre'] }}" data-resumen="{{ json_encode($resumenDestino) }}" data-cupos="{{ json_encode($destino['cupos_destino']) }}" @selected(old('destino_id', $corregir?->destino_id ?? $fila['destino_propuesto_id'] ?? null) == $destino['id'])>
                                     {{ $destino['rbd'] }} · {{ $destino['nombre'] }}
                                     · Por contratar: {{ $fmt(collect($destino['bloques'])->sum('cupos')) }} h asignadas
                                     · Contratas: {{ $detalleDestino->where('tipo', 'contrata')->unique('persona')->count() }}

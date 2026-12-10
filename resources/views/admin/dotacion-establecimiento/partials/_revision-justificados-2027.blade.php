@@ -2,8 +2,7 @@
     $tiposHoras = ['titular' => 'titulares (planta)', 'contrata' => 'a contrata', 'sin_tipo' => 'sin tipo informado'];
     $columnasHoras = [
         'contrato' => 'Contrato total por tipo (anual)',
-        'mantenidas' => 'Horas que se mantienen (total anual)',
-        'horas' => 'Horas a suprimir o destinar en el bloque',
+        'mantenidas' => 'Horas que se mantienen en el origen (total anual)',
     ];
 @endphp
 <section class="slep-listing__panel" aria-labelledby="justificados-2027">
@@ -19,6 +18,7 @@
             @foreach ($columnasHoras as $etiqueta)
                 <th scope="col" class="w-auto">{{ $etiqueta }}</th>
             @endforeach
+            <th scope="col" class="w-auto">Horas justificadas en el bloque</th>
             <th scope="col" class="w-auto">Variación de funciones 2026–2027</th>
             <th scope="col" class="w-25">Destinaciones registradas</th>
         </tr></thead>
@@ -36,7 +36,7 @@
                 </td>
                 @foreach ($columnasHoras as $campo => $etiqueta)
                     <td data-label="{{ $etiqueta }}">
-                        <span @class(['fw-bold' => $campo === 'horas'])>{{ $docente[$campo] === null ? 'Sin informar' : $fmt($docente[$campo]).' h' }}</span>
+                        <span>{{ $docente[$campo] === null ? 'Sin informar' : $fmt($docente[$campo]).' h' }}</span>
                         @foreach ($docente['horas_por_tipo'][$campo] as $tipo => $horas)
                             @if ($horas > 0)
                                 <div class="small slep-listing__muted">{{ $fmt($horas) }} h {{ $tiposHoras[$tipo] }}</div>
@@ -47,6 +47,19 @@
                         @endif
                     </td>
                 @endforeach
+                <td data-label="Horas justificadas en el bloque">
+                    <strong>{{ $fmt($docente['horas']) }} h</strong>
+                    @foreach (['por_destinar' => 'A destinar', 'por_desvincular' => 'A suprimir o no renovar'] as $grupo => $accion)
+                        @if (array_sum($docente[$grupo]) > 0)
+                            <div class="small fw-semibold mt-1">{{ $accion }}</div>
+                            @foreach ($docente[$grupo] as $tipo => $horas)
+                                @if ($horas > 0)
+                                    <div class="small slep-listing__muted">{{ $fmt($horas) }} h {{ $tiposHoras[$tipo] }}</div>
+                                @endif
+                            @endforeach
+                        @endif
+                    @endforeach
+                </td>
                 <td data-label="Variación de funciones 2026–2027">
                     @if ($variacion = $docente['variacion'])
                         @php
@@ -72,6 +85,9 @@
                     @endif
                 </td>
                 <td class="w-25" data-label="Destinaciones registradas">
+                    @foreach ($docente['destinos_propuestos'] as $propuesta)
+                        <div class="small mb-2">Destino propuesto · {{ $propuesta['nombre'] }}<br>{{ $fmt($propuesta['horas']) }} h {{ $tiposHoras[$propuesta['tipo_horas']] }}</div>
+                    @endforeach
                     @forelse ($docente['destinaciones'] as $registro)
                         @php
                             $vinculo = $registro->antecedente['destino_cupo'] ?? [];

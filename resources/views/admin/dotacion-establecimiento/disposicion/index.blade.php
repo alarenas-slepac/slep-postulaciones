@@ -6,7 +6,7 @@
 @php($fmt = fn ($v) => \App\Support\DotacionEstablecimientoCalculator::formatHoras($v))
 <div class="slep-listing" data-slep-listing>
     <header class="slep-listing__header">
-        <div class="slep-listing__heading"><span class="slep-listing__icon"><i class="bi bi-person-workspace" aria-hidden="true"></i></span><div><p class="slep-listing__eyebrow">Dotación establecimiento · {{ $anio }}</p><h1>Docentes a disposición</h1><p class="mb-0 slep-listing__muted">Distribuya horas sujetas a supresión o no renovación y consulte sus destinos.</p></div></div>
+        <div class="slep-listing__heading"><span class="slep-listing__icon"><i class="bi bi-person-workspace" aria-hidden="true"></i></span><div><p class="slep-listing__eyebrow">Dotación establecimiento · {{ $anio }}</p><h1>Docentes a disposición</h1><p class="mb-0 slep-listing__muted">Distribuya las horas disponibles y consulte las decisiones de sobredotación y sus destinos.</p></div></div>
         <a class="slep-listing__button slep-listing__button--secondary" href="{{ route('admin.dotacion-establecimiento.index', ['anio' => $anio]) }}">Volver a dotación</a>
     </header>
     @if (session('matricula_importada'))
@@ -56,6 +56,7 @@
                     @endif
                 </td>
                 <td data-label="Tipo y justificación"><strong>{{ $fila['tipo'] }}</strong><div class="small mb-2">{{ $fila['situacion'] }}</div>
+                    @if (! empty($fila['destino_propuesto']))<div class="small mb-2">Destino propuesto · {{ $fila['destino_propuesto'] }}</div>@endif
                     @if ($anio === 2027)<div class="small mb-2">{{ $niveles[$fila['nivel_ensenanza'] ?? ''] ?? 'Sin nivel informado' }} · {{ collect($fila['areas_ensenanza'] ?? [])->pluck('nombre')->filter()->implode(', ') ?: 'Sin área informada' }}</div>@endif
                     <span class="slep-status-pill slep-status-pill--{{ $fila['estado_justificacion'] === 'Vigente' ? 'success' : 'warning' }}">{{ $fila['estado_justificacion'] }}</span><details class="mt-2"><summary>Ver justificación</summary><p class="mt-2 text-break" style="white-space: pre-line">{{ $fila['justificacion'] }}</p></details></td>
                 <td data-label="Horas"><div>Contrato: {{ $fila['contrato'] === null ? 'Sin información' : $fmt($fila['contrato']).' h' }}</div><div>A justificar: <strong>{{ $fmt($fila['horas']) }} h</strong></div><div>Distribuidas: {{ $fmt($fila['distribuidas']) }} h</div><div>Disponible: <strong>{{ $fmt($fila['saldo']) }} h</strong></div>@if($fila['exceso'] > 0)<div class="text-danger">Exceso: {{ $fmt($fila['exceso']) }} h</div>@endif</td>

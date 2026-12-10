@@ -3,6 +3,7 @@
 namespace App\Services\Dotacion;
 
 use App\Models\Establecimiento;
+use App\Models\DotacionSobredotacionJustificacion;
 use App\Support\DotacionAsignacionCalculator;
 use App\Support\DotacionComparacionDocentes2027;
 use App\Support\DotacionEstablecimientoCalculator;
@@ -46,23 +47,28 @@ class DotacionDocentesJustificados2027
             $tendencia = $matriculas->get($docente['rbd'])?->matricula;
             $total = $docente['contrato_total'] ?? $docente['contrato'];
             $consideradas = $docente['contrato'] ?? $total;
-            $porSuprimir = $this->horasJustificadas($enBloque);
-            $porSuprimirAnual = $this->horasJustificadas($vigentes);
-            $horas = round(array_sum($porSuprimir), 2);
-            $totalJustificado = round(array_sum($porSuprimirAnual), 2);
+            [$destinar, $desvincular] = $vigentes->partition(fn ($fila) =>
+                ($fila['tipo'] ?? null) === DotacionSobredotacionJustificacion::ETIQUETA_DESTINACION
+                || ($tendencia === 'sube' && $fila['tipo_horas'] === 'titular' && empty($fila['decision'])));
+            $destinarEnBloque = $destinar->where('bloque', $bloque);
+            $porDestinar = $this->horasJustificadas($destinarEnBloque);
+            $porDesvincular = $this->horasJustificadas($desvincular->where('bloque', $bloque));
+            $saldoBloque = $this->horasJustificadas($enBloque);
+            $saldoAnual = $this->horasJustificadas($vigentes);
+            $horas = round(array_sum($saldoBloque), 2);
+            $totalJustificado = round(array_sum($saldoAnual), 2);
             $mantenidas = $consideradas === null ? null : max(0, round((float) $consideradas - $totalJustificado, 2));
             $jornadas = $docente['contrato_por_tipo'] ?? [];
             $jornadasConsideradas = ($docente['contrato_considerado_por_tipo'] ?? []) ?: $jornadas;
-            $tipos = [];
-            if ($porSuprimir['titular'] > 0) {
+            $tipos = array_sum($porDestinar) > 0 ? [DotacionSobredotacionJustificacion::ETIQUETA_DESTINACION] : [];
+            if ($porDesvincular['titular'] > 0) {
                 $tipos[] = match (true) {
-                    $tendencia === 'sube' => 'Destinación',
                     $consideradas === null => 'Supresión sin clasificar',
-                    $totalJustificado >= (float) $consideradas - 0.005 => 'Supresión total',
+                    $desvincular->sum('horas') >= (float) $consideradas - 0.005 => 'Supresión total',
                     default => 'Supresión parcial',
                 };
             }
-            if ($porSuprimir['contrata'] > 0) {
+            if ($porDesvincular['contrata'] > 0) {
                 $tipos[] = 'No renovación';
             }
 
@@ -71,10 +77,13 @@ class DotacionDocentesJustificados2027
                 'origen_id' => $docente['origen_id'], 'rut' => $docente['rut'], 'titulo' => $docente['titulo'] ?? '',
                 'contrato' => $total, 'consideradas' => $consideradas, 'mantenidas' => $mantenidas,
                 'horas' => $horas, 'tipos' => $tipos,
+                'por_destinar' => $porDestinar, 'por_desvincular' => $porDesvincular,
+                'destinos_propuestos' => $destinarEnBloque->whereNotNull('destino_propuesto')
+                    ->map(fn ($fila) => ['nombre' => $fila['destino_propuesto'], 'horas' => $fila['horas'], 'tipo_horas' => $fila['tipo_horas']])->values(),
                 'horas_por_tipo' => [
                     'contrato' => $this->desglosarContrato($total, $jornadas),
-                    'mantenidas' => $this->desglosarMantenidas($mantenidas, $consideradas, $jornadasConsideradas, $porSuprimirAnual),
-                    'horas' => $porSuprimir,
+                    'mantenidas' => $this->desglosarMantenidas($mantenidas, $consideradas, $jornadasConsideradas, $saldoAnual),
+                    'horas' => $saldoBloque,
                 ],
                 'destinaciones' => $filas->where('bloque', $bloque)->flatMap(fn ($fila) => $fila['historial'])
                     ->whereNull('anulada_at')->sortBy('id')->values(),

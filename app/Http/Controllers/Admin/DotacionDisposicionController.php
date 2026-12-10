@@ -19,7 +19,8 @@ class DotacionDisposicionController extends Controller
 {
     private const ESTADOS = ['pendiente' => 'Pendiente', 'parcial' => 'Parcialmente distribuido', 'asignado' => 'Distribuido', 'regularizar' => 'Requiere regularizar'];
     private const TIPOS = ['supresion_parcial' => 'Supresión parcial', 'supresion_total' => 'Supresión total',
-        'contrata' => 'No renovación', 'supresion_sin_clasificar' => 'Supresión sin clasificar'];
+        'contrata' => 'No renovación', 'supresion_sin_clasificar' => 'Supresión sin clasificar',
+        'destinacion' => DotacionSobredotacionJustificacion::ETIQUETA_DESTINACION];
 
     public function __construct(private DocentesDisposicionService $servicio) {}
 
@@ -79,8 +80,9 @@ class DotacionDisposicionController extends Controller
                     'destinacion' => in_array($f['matricula'] ?? null, ['sube', 'mantiene'], true),
                     default => ($f['matricula'] ?? null) === $filtros['matricula'],
                 }
-                && (empty($filtros['tipo']) || (in_array($filtros['tipo'], ['titular', 'contrata'], true)
-                    ? $f['tipo_horas'] === $filtros['tipo'] : $f['tipo'] === self::TIPOS[$filtros['tipo']]))
+                && (empty($filtros['tipo']) || ($filtros['tipo'] === 'titular'
+                    ? $f['tipo_horas'] === 'titular' && $f['tipo'] !== DotacionSobredotacionJustificacion::ETIQUETA_DESTINACION
+                    : $f['tipo'] === self::TIPOS[$filtros['tipo']]))
                 && (empty($filtros['titulo']) || Str::lower(Str::ascii(trim((string) ($f['titulo'] ?? '')))) === Str::lower(Str::ascii(trim($filtros['titulo']))))
                 && (empty($filtros['nivel']) || ($filtros['nivel'] === 'sin_informar'
                     ? empty($f['nivel_ensenanza']) : ($f['nivel_ensenanza'] ?? null) === $filtros['nivel']))

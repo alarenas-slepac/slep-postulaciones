@@ -43,8 +43,8 @@
     };
     $camposGenerales = ['contrato_original' => 'Contrato original', 'contrato_considerado' => 'Contrato considerado',
         'aula_asignada' => 'Aula asignada', 'contrato_asignado' => 'Contrato asignado', 'reservadas' => 'Reservadas', 'pendientes' => 'Saldo general'];
-    $camposBloque = ['contrato_bloque' => 'Contrato del bloque', 'saldo_bloque' => 'Saldo del bloque', 'horas_titular' => 'Titular: supresión',
-        'horas_contrata' => 'Contrata: no renovación', 'con_justificacion' => 'Con justificación vigente', 'sin_justificacion' => 'Sin justificación vigente'];
+    $camposBloque = ['contrato_bloque' => 'Contrato del bloque', 'saldo_bloque' => 'Saldo del bloque', 'horas_titular' => 'Horas titulares',
+        'horas_contrata' => 'Horas a contrata', 'con_justificacion' => 'Con justificación vigente', 'sin_justificacion' => 'Sin justificación vigente'];
 @endphp
 <header class="header">
     <h1>Horas contractuales vacantes - Dotación {{ $anio }}</h1>
@@ -76,6 +76,9 @@
             @php
                 $texto = (string) ($fila['justificacion_'.$tipo] ?? 'Sin justificación');
                 $detalle = !in_array($texto, ['Sin justificación', 'No aplica', ''], true);
+                if ($fila['destinacion_'.$tipo] ?? false) {
+                    $etiqueta = 'Destinación de horas '.($tipo === 'titular' ? 'titulares' : 'a contrata');
+                }
             @endphp
             <p class="justification-title {{ $detalle ? 'keep-next' : '' }}">{{ $etiqueta }}: {{ $fmt($fila['horas_'.$tipo]) }} h - {{ $fila['estado_'.$tipo] }}@if(!$detalle && $texto === 'No aplica') - No aplica @endif</p>
             @if($detalle)<p class="text">{{ $texto }}</p>@endif
@@ -96,7 +99,7 @@
 <div class="definitions">
     <p><strong>Lectura del informe.</strong> Contrato original y considerado, asignaciones, reservas y saldo general corresponden al docente. Contrato y saldo del bloque mantienen la distribución de Etapa 7. Los datos generales pueden repetirse entre bloques; no se suman entre secciones. Un valor no determinado y su total se muestran como «-».</p>
     <p><strong>Justificaciones.</strong> Vigente requiere texto y coincidencia con las horas actuales. Desactualizada conserva el fundamento y la cantidad anterior, pero no suma horas justificadas. Sin saldo actual conserva el texto anterior si existe; de lo contrario, indica No aplica. Sin texto para horas actuales: Sin justificación.</p>
-    <p><strong>Alcance.</strong> Se excluyen cupos virtuales, asistentes, contratos protegidos, funciones declaradas ya asignadas y personas sin saldo. Se conserva la prelación del SGA y el neteo de la fracción NT. Las horas sujetas a supresión o no renovación son propuestas en revisión.</p>
+    <p><strong>Alcance.</strong> Se excluyen cupos virtuales, asistentes, contratos protegidos, funciones declaradas ya asignadas y personas sin saldo. Se conserva la prelación del SGA y el neteo de la fracción NT. Las decisiones de sobredotación son propuestas en revisión.</p>
 </div>
 </body>
 </html>

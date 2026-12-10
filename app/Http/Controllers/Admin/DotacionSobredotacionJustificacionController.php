@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\DotacionSobredotacionJustificacion;
 use App\Models\Establecimiento;
+use App\Services\Dotacion\DocentesDisposicionService;
 use App\Support\DotacionEstablecimientoCalculator;
 use App\Support\DotacionProceso2027Calculator;
 use App\Support\DotacionSobredotacionCalculator;
@@ -26,11 +27,17 @@ class DotacionSobredotacionJustificacionController extends Controller
             'bloque' => ['required', Rule::in(['plan_estudio', 'parvularia', 'pie'])],
             'tipo_horas' => ['required', Rule::in(['titular', 'contrata'])],
             'docente_rut' => ['required', 'string', 'max:32'],
+            'decision' => ['sometimes', 'required', Rule::in([DotacionSobredotacionJustificacion::AJUSTE, DotacionSobredotacionJustificacion::DESTINACION])],
+            'destino_id' => ['exclude_unless:decision,'.DotacionSobredotacionJustificacion::DESTINACION,
+                'required', 'integer', 'min:1'],
             'justificacion' => ['required', 'string', 'min:10', 'max:3000'],
             'nivel_ensenanza' => ['required', Rule::in(array_keys(DotacionSobredotacionJustificacion::NIVELES_ENSENANZA))],
             'areas_desempeno_ids' => ['required', 'array', 'min:1'],
             'areas_desempeno_ids.*' => ['required', 'integer', 'min:1', 'distinct'],
         ], [
+            'decision.required' => 'Seleccione una decisión para estas horas.',
+            'decision.in' => 'Seleccione una decisión disponible para estas horas.',
+            'destino_id.required' => 'Seleccione el establecimiento de destino.',
             'nivel_ensenanza.required' => 'Seleccione el nivel de enseñanza.',
             'nivel_ensenanza.in' => 'Seleccione uno de los niveles de enseñanza disponibles.',
             'areas_desempeno_ids.required' => 'Seleccione una o más áreas de enseñanza docente.',
@@ -39,6 +46,19 @@ class DotacionSobredotacionJustificacionController extends Controller
 
         abort_unless(DotacionSobredotacionJustificacion::ensenanzaDisponible(), 503,
             'Ejecute la migración de nivel y áreas de enseñanza antes de guardar justificaciones.');
+        if (isset($datos['decision'])) {
+            abort_unless(DotacionSobredotacionJustificacion::decisionDisponible(), 503,
+                'Ejecute la migración de decisiones de Sobredotación antes de guardar la decisión.');
+        }
+        $destinoId = null;
+        $destinoDisponible = isset($datos['decision']) && DotacionSobredotacionJustificacion::destinoDisponible();
+        if (($datos['decision'] ?? null) === DotacionSobredotacionJustificacion::DESTINACION) {
+            abort_unless($destinoDisponible, 503, 'Ejecute la migración de destinos de Sobredotación antes de guardar una destinación.');
+            $destinoId = (int) $datos['destino_id'];
+            if (! DocentesDisposicionService::establecimientos()->whereKeyNot($establecimiento->id)->whereKey($destinoId)->exists()) {
+                throw ValidationException::withMessages(['destino_id' => 'Seleccione otro establecimiento del catálogo de Dotación.']);
+            }
+        }
         $ids = array_map('intval', $datos['areas_desempeno_ids']);
         $areas = DotacionSobredotacionJustificacion::areasDocentesActivas()->whereIn('id', $ids)->values();
         if ($areas->count() !== count($ids)) {
@@ -83,7 +103,14 @@ class DotacionSobredotacionJustificacionController extends Controller
             'nivel_ensenanza' => $datos['nivel_ensenanza'],
             'areas_ensenanza' => $areas->map(fn ($area) => ['id' => (int) $area->id, 'nombre' => $area->nombre])->all(),
             'updated_by' => $usuario->id,
-        ])->save();
+        ]);
+        if (isset($datos['decision'])) {
+            $justificacion->decision = $datos['decision'];
+            if ($destinoDisponible) {
+                $justificacion->destino_id = $destinoId;
+            }
+        }
+        $justificacion->save();
 
         return redirect()->to(route('admin.dotacion-establecimiento.show', [
             $establecimiento, 'anio' => $anio, 'tab' => 'sobredotacion',

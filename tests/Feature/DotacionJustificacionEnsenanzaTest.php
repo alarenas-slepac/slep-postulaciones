@@ -111,6 +111,7 @@ class DotacionJustificacionEnsenanzaTest extends IsolatedSecurityTestCase
     public static function entradasInvalidas(): array
     {
         return ['nivel ausente' => [['nivel_ensenanza' => null], 'nivel_ensenanza'],
+            'decisión no permitida' => [['decision' => 'desconocida'], 'decision'],
             'nivel inexistente' => [['nivel_ensenanza' => 'otro'], 'nivel_ensenanza'],
             'nivel como arreglo' => [['nivel_ensenanza' => ['basica']], 'nivel_ensenanza'],
             'sin areas' => [['areas_desempeno_ids' => []], 'areas_desempeno_ids'],
@@ -162,6 +163,61 @@ class DotacionJustificacionEnsenanzaTest extends IsolatedSecurityTestCase
         $fuentes = (new DotacionDisposicionDatos)->datos($this->ee, 2026)['filas'];
         $this->assertSame(Justificacion::sole()->fundamentoCompleto(), $fuentes->where('tipo_horas', 'titular')->sole()['justificacion']);
         $this->assertEquals(40, $fuentes->where('tipo_horas', 'titular')->sole()['horas']);
+    }
+
+    public function test_destinacion_se_guarda_por_tipo_de_horas_y_conserva_el_contrato(): void
+    {
+        (require database_path('migrations/2026_12_10_120000_add_decision_to_dotacion_sobredotacion_justificaciones.php'))->up();
+        (require database_path('migrations/2026_12_10_130000_add_destino_to_dotacion_sobredotacion_justificaciones.php'))->up();
+        $destino = Establecimiento::create(['rbd' => 99991, 'cod_estab' => 'DESTINO-SINTETICO',
+            'nombre_establecimiento' => 'Escuela de destino sintética', 'comuna' => 'Comuna sintética']);
+        $salaCuna = Establecimiento::create(['rbd' => 99992, 'cod_estab' => 'SALA-SINTETICA',
+            'nombre_establecimiento' => 'Sala cuna sintética', 'sala_cuna' => true]);
+        $decision = ['decision' => Justificacion::DESTINACION];
+        foreach ([null, $this->ee->id, $salaCuna->id, 123456] as $idInvalido) {
+            try {
+                $this->guardar($decision + ['destino_id' => $idInvalido]);
+                $this->fail('Debía rechazarse el establecimiento de destino.');
+            } catch (ValidationException $exception) {
+                $this->assertArrayHasKey('destino_id', $exception->errors());
+            }
+        }
+        $this->assertSame(0, Justificacion::count());
+
+        $this->guardar($decision + ['destino_id' => $destino->id]);
+        $this->guardar(['tipo_horas' => 'contrata', 'decision' => Justificacion::AJUSTE]);
+        $this->guardar(['justificacion' => 'Actualización sin enviar la decisión.']);
+
+        $fuentes = (new DotacionDisposicionDatos)->datos($this->ee, 2026)['filas']->keyBy('tipo_horas');
+        $this->assertSame('Destinación', $fuentes['titular']['tipo']);
+        $this->assertSame('No renovación', $fuentes['contrata']['tipo']);
+        $this->assertSame($destino->id, $fuentes['titular']['destino_propuesto_id']);
+        $this->assertSame('99991 · Escuela de destino sintética', $fuentes['titular']['destino_propuesto']);
+        $this->assertTrue($fuentes['titular']['saldo_total_contrato']);
+        $this->assertEquals(44, $fuentes['titular']['contrato_total']);
+        $this->assertSame(44, (int) DB::table('reemplazos_personal')->sum('jornada'));
+        $this->assertDatabaseCount('dotacion_docente_asignaciones', 0);
+
+        $fila = (new DotacionNominaDocentes)->datosSobredotacion($this->ee, 2026)['bloques']['plan_estudio']->sole();
+        $this->assertTrue($fila['destinacion_titular']);
+        $this->assertFalse($fila['destinacion_contrata']);
+        $this->assertStringContainsString('Decisión: Destinación', $fila['justificacion_titular']);
+        $this->assertStringContainsString('Destino propuesto: 99991 · Escuela de destino sintética', $fila['justificacion_titular']);
+        $this->assertStringContainsString('Destinación de horas titulares', $fila['detalle_justificaciones']);
+        $this->assertStringNotContainsString('Supresión titular', $fila['detalle_justificaciones']);
+
+        $this->prepararVistaCompleta();
+        $this->get(route('admin.dotacion-establecimiento.show', [$this->ee, 'anio' => 2026, 'tab' => 'sobredotacion']))
+            ->assertOk()->assertViewHas('destinoJustificacionDisponible', true)
+            ->assertViewHas('destinosJustificacion', fn ($catalogo) => $catalogo->pluck('id')->all() === [$destino->id])
+            ->assertSee('data-slep-conditional="destino"', false)
+            ->assertSee('value="'.$destino->id.'" selected', false);
+
+        $this->guardar(['tipo_horas' => 'contrata', 'destino_id' => $destino->id] + $decision);
+        $fuentes = (new DotacionDisposicionDatos)->datos($this->ee, 2026)['filas'];
+        $this->assertSame(['Destinación'], $fuentes->pluck('tipo')->unique()->values()->all());
+        $this->guardar(['tipo_horas' => 'contrata', 'decision' => Justificacion::AJUSTE, 'destino_id' => $destino->id]);
+        $this->assertNull(Justificacion::where('tipo_horas', 'contrata')->sole()->destino_id);
     }
 
     public function test_permisos_y_establecimiento_se_conservan(): void
