@@ -882,6 +882,12 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         $respuesta = $this->get($this->url('revision-2027', ['vista' => 'justificados']))->assertOk()
             ->assertDontSee('A suprimir o no renovar');
         $this->assertSame(['Destinación'], $respuesta->viewData('justificados')->sole()['tipos']);
+        $filtrada = $this->get($this->url('revision-2027', ['vista' => 'justificados', 'supresion' => 'no_renovacion']))->assertOk();
+        $this->assertEmpty($filtrada->viewData('justificados'));
+        $destinacion = $this->get($this->url('revision-2027', ['vista' => 'justificados', 'supresion' => 'destinacion']))
+            ->assertOk()->assertSee('value="destinacion" selected', false)->viewData('justificados')->sole();
+        $this->assertSame(['Destinación'], $destinacion['tipos']);
+        $this->assertSame(['titular' => 40.0, 'contrata' => 4.0], $destinacion['por_destinar']);
     }
 
     public function test_docentes_a_suprimir_filtra_matricula_y_area_vigente_del_bloque(): void
@@ -942,6 +948,16 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         $this->assertSame('Docente que se mantiene', $parcial['nombre']);
         $this->assertSame(['Supresión parcial'], $parcial['tipos']);
         $this->assertEmpty($consulta(['supresion' => 'parcial', 'matricula' => 'baja'])->viewData('justificados'));
+        $noRenovacion = $consulta(['supresion' => 'no_renovacion', 'matricula' => 'sube', 'area' => $lenguaje])
+            ->assertSee('value="no_renovacion" selected', false)->viewData('justificados')->sole();
+        $this->assertSame('Docente al alza', $noRenovacion['nombre']);
+        $this->assertSame(['Destinación', 'No renovación'], $noRenovacion['tipos']);
+        $this->assertEmpty($consulta(['supresion' => 'no_renovacion', 'matricula' => 'baja'])->viewData('justificados'));
+        $destinacion = $consulta(['supresion' => 'destinacion', 'matricula' => 'sube', 'area' => $matematica])
+            ->viewData('justificados')->sole();
+        $this->assertSame('Docente al alza', $destinacion['nombre']);
+        $this->assertSame(['Destinación', 'No renovación'], $destinacion['tipos']);
+        $this->assertEmpty($consulta(['supresion' => 'destinacion', 'matricula' => 'baja'])->viewData('justificados'));
     }
 
     public function test_contratas_reparte_horas_entre_bloques_y_conserva_el_bloque_tras_reemplazar(): void
