@@ -12,6 +12,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 class FiniquitosRendimientoTest extends TestCase
@@ -178,6 +179,46 @@ class FiniquitosRendimientoTest extends TestCase
         $this->assertEmpty(array_filter($queries, fn ($sql) => str_starts_with($sql, 'select "padron_personal_snapshot"')));
     }
 
+    public function test_manual_cutoff_is_inclusive_and_shared_by_listing_and_excel(): void
+    {
+        DB::table('solicitudes_reemplazo')->where('id', 13)->update(['fecha_termino' => '2026-10-02']);
+        DB::table('solicitudes_reemplazo')->where('id', 23)->update(['fecha_termino' => '2026-10-03']);
+
+        $default = $this->listing(['fecha_corte' => '']);
+        $this->assertSame('2026-09-26', $default['cutoff']->toDateString());
+        $this->assertSame(30, $default['finiquitos']->total());
+        $this->assertSame(0, $this->listing(['fecha_corte' => '2026-08-30'])['finiquitos']->total());
+
+        $selected = $this->listing(['fecha_corte' => '2026-10-02']);
+        $this->assertSame('2026-10-02', $selected['cutoff']->toDateString());
+        $this->assertSame(31, $selected['finiquitos']->total());
+        $this->assertSame(13, $selected['finiquitos']->getCollection()->first()->id);
+        $this->assertStringContainsString('fecha_corte=2026-10-02', $selected['finiquitos']->url(2));
+
+        $request = Request::create('/gestion/solicitudes-reemplazo/finiquitos/exportar-excel', 'GET', ['fecha_corte' => '2026-10-02']);
+        $request->setUserResolver(fn () => new class {
+            public function hasAnyRole(array $roles): bool { return true; }
+        });
+        $response = app(SolicitudReemplazoGestionController::class)->exportarFiniquitosExcel($request);
+
+        $this->assertStringContainsString('Fecha de corte: 02-10-2026', $response->getContent());
+        $this->assertStringContainsString('<td>PRUEBA-13</td>', $response->getContent());
+        $this->assertStringNotContainsString('<td>PRUEBA-23</td>', $response->getContent());
+    }
+
+    public function test_invalid_cutoffs_return_to_the_listing_with_the_other_filters(): void
+    {
+        foreach (['2026-09-31', '2026-10-03', ['2026-10-02']] as $fechaCorte) {
+            try {
+                $this->listing(['fecha_corte' => $fechaCorte, 'categoria' => 'junji', 'page' => 2]);
+                $this->fail('La fecha de corte debía ser rechazada.');
+            } catch (ValidationException $exception) {
+                $this->assertArrayHasKey('fecha_corte', $exception->errors());
+                $this->assertSame(route('gestion.solicitudes-reemplazo.finiquitos.index', ['categoria' => 'junji']), $exception->redirectTo);
+            }
+        }
+    }
+
     public function test_calendar_continuity_handles_month_year_and_santiago_clock_changes(): void
     {
         $controller = app(SolicitudReemplazoGestionController::class);
@@ -203,6 +244,7 @@ class FiniquitosRendimientoTest extends TestCase
     {
         Storage::fake('public');
         $controller = app(SolicitudReemplazoGestionController::class);
+        DB::table('solicitudes_reemplazo')->where('id', 13)->update(['fecha_termino' => '2026-10-02']);
         Schema::create('funcionarios_ac_autorizados', function (Blueprint $table) {
             $table->id();
             foreach (['run', 'dv', 'nombres', 'apellido_paterno', 'apellido_materno'] as $column) { $table->text($column)->nullable(); }
@@ -216,7 +258,7 @@ class FiniquitosRendimientoTest extends TestCase
         Pdf::shouldReceive('loadView')->once()->withArgs(function ($view, $data) {
             $this->assertSame('pdf.finiquito-reemplazo', $view);
             $this->assertSame('2026-06-01', $data['periodoInicioFiniquito']->format('Y-m-d'));
-            $this->assertSame('2026-08-31', $data['periodoTerminoFiniquito']->format('Y-m-d'));
+            $this->assertSame('2026-10-02', $data['periodoTerminoFiniquito']->format('Y-m-d'));
             $this->assertSame([11, 12, 13], $data['solicitudesCadenaFiniquito']->pluck('id')->all());
             $this->assertSame('Titular histórico de prueba', $data['s']->funcionarioTitular->nombre);
             return true;
@@ -224,18 +266,22 @@ class FiniquitosRendimientoTest extends TestCase
         Pdf::shouldReceive('setPaper')->once()->andReturnSelf();
         Pdf::shouldReceive('output')->once()->andReturn("%PDF-1.4\nDocumento de prueba");
 
-        $request = $this->documentRequest(['finiquito_fecha_emision' => '2026-10-02', 'finiquito_monto' => 123456, 'firmante_key' => 'director_1']);
+        $fechaCorte = ['fecha_corte' => '2026-10-02'];
+        $request = $this->documentRequest(['finiquito_fecha_emision' => '2026-10-02', 'finiquito_monto' => 123456, 'firmante_key' => 'director_1'], $fechaCorte);
         $response = $controller->generarFiniquitoPdf($request, SolicitudReemplazo::findOrFail(13));
         $this->assertSame(302, $response->getStatusCode());
+        $this->assertStringContainsString('fecha_corte=2026-10-02', $response->getTargetUrl());
         $solicitud = SolicitudReemplazo::findOrFail(13);
         $this->assertSame('generado', $solicitud->finiquito_estado);
         $this->assertSame(123456.0, (float) $solicitud->finiquito_monto);
         Storage::disk('public')->assertExists($solicitud->finiquito_pdf_path);
         $this->assertSame(200, $controller->descargarFiniquitoPdf($request, $solicitud)->getStatusCode());
 
-        $request = $this->documentRequest();
+        $request = $this->documentRequest([], $fechaCorte);
         $request->files->set('finiquito_firmado_pdf', UploadedFile::fake()->create('firmado.pdf', 20, 'application/pdf'));
-        $this->assertSame(302, $controller->cargarFiniquitoFirmado($request, $solicitud)->getStatusCode());
+        $response = $controller->cargarFiniquitoFirmado($request, $solicitud);
+        $this->assertSame(302, $response->getStatusCode());
+        $this->assertStringContainsString('fecha_corte=2026-10-02', $response->getTargetUrl());
         $solicitud->refresh();
         $this->assertSame('completado', $solicitud->finiquito_estado);
         $signedPath = $solicitud->finiquito_firmado_pdf_path;
@@ -249,9 +295,9 @@ class FiniquitosRendimientoTest extends TestCase
         Storage::disk('public')->assertExists($solicitud->finiquito_pdf_path);
     }
 
-    private function documentRequest(array $data = []): Request
+    private function documentRequest(array $data, array $filters): Request
     {
-        $request = Request::create('/gestion/solicitudes-reemplazo/finiquitos', 'POST', $data);
+        $request = Request::create('/gestion/solicitudes-reemplazo/finiquitos?' . http_build_query($filters), 'POST', $data);
         $this->app->instance('request', $request);
         $request->setUserResolver(fn () => new class {
             public int $id = 1;

@@ -522,7 +522,7 @@
                         <div class="cf-page-header__eyebrow">Gestión de reemplazos · Finiquitos</div>
                         <h1 class="cf-page-header__title">Finiquitos de reemplazos terminados</h1>
                         <p class="cf-page-header__subtitle">
-                            Bandeja para funcionario SLEP que lista reemplazos con período laboral completo, continuidad revisada por RUT del reemplazante y término superior a 6 días.
+                            Gestiona los finiquitos de reemplazos con período laboral completo y continuidad revisada por RUT.
                         </p>
                     </div>
                 </div>
@@ -550,7 +550,7 @@
                 <div class="cf-summary-card">
                     <div class="cf-summary-card__label"><i class="bi bi-calendar2-check"></i> Fecha de corte</div>
                     <div class="cf-summary-card__value" style="font-size:1.25rem;">{{ $cutoff->format('d-m-Y') }}</div>
-                    <p class="cf-summary-card__help">Más de 6 días desde fecha_termino.</p>
+                    <p class="cf-summary-card__help">Incluye reemplazos terminados hasta esta fecha.</p>
                 </div>
             </div>
         </div>
@@ -560,7 +560,7 @@
         @endif
 
         @if ($errors->any())
-            <div class="alert alert-danger shadow-sm border-0">
+            <div class="alert alert-danger shadow-sm border-0" role="alert" tabindex="-1">
                 <div class="fw-semibold mb-1">Revisa lo siguiente:</div>
                 <ul class="mb-0">
                     @foreach ($errors->all() as $e)
@@ -601,7 +601,7 @@
             <div class="cf-panel__header">
                 <div class="cf-panel__eyebrow">Filtros</div>
                 <div class="cf-panel__title"><i class="bi bi-funnel me-1"></i> Búsqueda de reemplazos</div>
-                <p class="cf-panel__subtitle">Filtra por solicitud, comuna, establecimiento, titular, reemplazante, período laboral y estado de finiquito.</p>
+                <p class="cf-panel__subtitle" id="fecha-corte-ayuda">Si dejas la fecha de corte vacía, se usa la fecha de hoy menos 6 días.</p>
             </div>
             <div class="cf-filter-body">
                 <form method="GET" action="{{ route('gestion.solicitudes-reemplazo.finiquitos.index') }}" class="row g-3 align-items-end">
@@ -651,13 +651,23 @@
                         <label class="cf-form-label" for="reemplazante">Reemplazante</label>
                         <input id="reemplazante" type="text" name="reemplazante" value="{{ request('reemplazante') }}" class="form-control" placeholder="RUT o nombre">
                     </div>
-                    <div class="col-xl-3 col-lg-4 col-md-6">
+                    <div class="col-xl-2 col-lg-4 col-md-6">
                         <label class="cf-form-label" for="desde">Desde</label>
                         <input id="desde" type="date" name="desde" value="{{ request('desde') }}" class="form-control">
                     </div>
-                    <div class="col-xl-3 col-lg-4 col-md-6">
+                    <div class="col-xl-2 col-lg-4 col-md-6">
                         <label class="cf-form-label" for="hasta">Hasta</label>
                         <input id="hasta" type="date" name="hasta" value="{{ request('hasta') }}" class="form-control">
+                    </div>
+                    <div class="col-xl-2 col-lg-4 col-md-6">
+                        <label class="cf-form-label" for="fecha_corte">Fecha de corte</label>
+                        <input id="fecha_corte" type="date" name="fecha_corte" value="{{ request()->query('fecha_corte') }}"
+                               max="{{ today()->toDateString() }}" class="form-control @error('fecha_corte') is-invalid @enderror"
+                               aria-describedby="fecha-corte-ayuda{{ $errors->has('fecha_corte') ? ' fecha-corte-error' : '' }}"
+                               @error('fecha_corte') aria-invalid="true" @enderror>
+                        @error('fecha_corte')
+                            <div class="invalid-feedback" id="fecha-corte-error">{{ $message }}</div>
+                        @enderror
                     </div>
                 </form>
             </div>
@@ -931,7 +941,7 @@
                                         <div class="cf-empty-state">
                                             <div class="cf-empty-state__icon"><i class="bi bi-inbox"></i></div>
                                             <div class="fw-bold text-dark mb-1">No hay reemplazos para finiquito</div>
-                                            <div>No existen registros que cumplan la regla de período laboral completo, continuidad por RUT y más de 6 días desde el término.</div>
+                                            <div>No hay períodos completos que cumplan el corte del {{ $cutoff->format('d-m-Y') }} y los filtros aplicados.</div>
                                         </div>
                                     </td>
                                 </tr>
