@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.11.766',
+    'current_version' => '2026.12.11.767',
     'entries' => [
+        [
+            'version' => '2026.12.11.767',
+            'title' => 'Trabajo colaborativo PIE en cupos de Educación Parvularia',
+            'summary' => 'Corrige el selector de asignaciones para que los cupos de Educación Parvularia con saldo aparezcan al asignar Trabajo Colaborativo PIE en NT1 y NT2, también en cursos independientes.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani', 'funcionario_directivo_estab'],
+            'published_at' => '2026-12-11',
+        ],
         [
             'version' => '2026.12.11.766',
             'title' => 'Descarga de la lámina ejecutiva de contratas y vacantes',

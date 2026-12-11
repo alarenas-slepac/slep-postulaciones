@@ -9,6 +9,7 @@ use App\Models\DotacionProceso2027Configuracion;
 use App\Models\Establecimiento;
 use App\Models\EstablecimientoCurso;
 use App\Models\PlanEstudio;
+use App\Services\Dotacion\ContratacionHabilitacionService;
 use App\Support\DocenteHorasNoLectivasCalculator;
 use App\Support\DotacionAsignacionCalculator;
 use App\Support\DotacionContratoParvulariaCalculator;
@@ -19,6 +20,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\ViewErrorBag;
 use Illuminate\Validation\ValidationException;
 use ReflectionProperty;
 use Tests\Support\IsolatedSecurityTestCase;
@@ -196,6 +198,56 @@ class DotacionParvulariaCupoInstitucionalTest extends IsolatedSecurityTestCase
             'tipo_asignacion' => 'pie_colaborativo', 'necesidad_key' => $need['key'],
             'establecimiento_curso_id' => $need['establecimiento_curso_id'], 'horas_contrato' => 1,
         ]), $this->ee);
+    }
+
+    public function test_cupo_parvularia_aparece_y_cubre_trabajo_colaborativo_en_nt1_independiente(): void
+    {
+        (require database_path('migrations/2026_09_28_140000_create_dotacion_contrata_habilitaciones_table.php'))->up();
+        $nt1 = $this->needs['Lenguaje Verbal']['establecimiento_curso_id'];
+        DotacionDocenteAsignacion::where('tipo_asignacion', 'pie_colaborativo')->where('establecimiento_curso_id', $nt1)->delete();
+        foreach (['parvularia', 'plan_estudio'] as $bloque) {
+            DB::table('dotacion_contrata_habilitaciones')->insert([
+                'establecimiento_id' => $this->ee->id, 'anio' => 2027, 'bloque' => $bloque, 'horas' => 3,
+            ]);
+        }
+        $contratacion = app(ContratacionHabilitacionService::class);
+        $cupos = $contratacion->docentesVirtuales($this->ee, 2027);
+        $parvularia = $cupos->firstWhere('cupo_bloque', 'parvularia');
+        $general = $cupos->firstWhere('cupo_bloque', 'plan_estudio');
+        $datos = DotacionEstablecimientoCalculator::build($this->ee, 2027);
+        $necesidad = collect($datos['asignacion']['necesidades']['pie_colaborativo'])
+            ->firstWhere('establecimiento_curso_id', $nt1);
+
+        $this->withoutVite();
+        $this->app['request']->setLaravelSession($this->app['session.store']);
+        $html = view('admin.dotacion-establecimiento.partials._asignacion', [
+            'establecimiento' => $this->ee, 'anio' => 2027, 'docentes' => $datos['docentes'],
+            'asignacion' => $datos['asignacion'], 'proceso2027' => $this->process(),
+            'activeRole' => 'admin', 'errors' => new ViewErrorBag,
+        ])->render();
+        $doc = new \DOMDocument;
+        @$doc->loadHTML('<?xml encoding="UTF-8">'.$html);
+        $xpath = new \DOMXPath($doc);
+        $grupo = $xpath->query('//form[input[@name="necesidad_key" and @value="'.$necesidad['key'].'"]]'
+            .'//select[@name="docente_rut"]/optgroup[@data-personal-catalogo]')->item(0);
+        $this->assertNotNull($grupo);
+        $opciones = $xpath->query('//template[@id="'.$grupo->getAttribute('data-personal-catalogo').'"]//option');
+        $ruts = array_map(fn ($opcion) => $opcion->getAttribute('value'), iterator_to_array($opciones));
+        $this->assertContains($parvularia['rut'], $ruts);
+        $this->assertNotContains($general['rut'], $ruts);
+
+        app(DotacionAsignacionController::class)->store($this->request([
+            'anio' => 2027, 'docente_rut' => $parvularia['rut'], 'estamento_cobertura' => 'docente',
+            'tipo_asignacion' => $necesidad['tipo_asignacion'], 'subtipo_asignacion' => $necesidad['subtipo_asignacion'],
+            'necesidad_key' => $necesidad['key'], 'establecimiento_curso_id' => $nt1,
+            'asignatura_nombre' => $necesidad['titulo'], 'horas_contrato' => 3,
+        ]), $this->ee);
+
+        $this->assertDatabaseHas('dotacion_docente_asignaciones', [
+            'docente_rut_normalizado' => $parvularia['rut_normalizado'], 'establecimiento_curso_id' => $nt1,
+            'tipo_asignacion' => 'pie_colaborativo', 'horas_contrato' => 3, 'subvencion' => 'PIE',
+        ]);
+        $this->assertSame(0.0, $contratacion->docenteVirtual($this->ee, 2027, $parvularia['rut'])['diferencia']);
     }
 
     public function test_consultar_y_eliminar_conserva_las_asignaciones_y_restituye_el_saldo_individual(): void

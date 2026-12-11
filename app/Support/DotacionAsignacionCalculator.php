@@ -549,13 +549,15 @@ class DotacionAsignacionCalculator
 
     public static function necesidades(Establecimiento $establecimiento, int $anio, array $cursos, array $bloques, Collection $asignaciones): array
     {
+        $plan = self::necesidadesPlanEstudio($establecimiento, $anio, $asignaciones);
         $needs = [
-            'plan_estudio' => self::necesidadesPlanEstudio($establecimiento, $anio, $asignaciones),
+            'plan_estudio' => $plan,
             'pie_colaborativo' => self::necesidadesTrabajoColaborativo(
                 $cursos,
                 $asignaciones,
                 $establecimiento,
-                $anio
+                $anio,
+                $plan->pluck('curso')->filter()->keyBy('id'),
             ),
             'pie_educadora_diferencial' => self::necesidadesEducadorasDiferenciales($bloques, $asignaciones),
             'funciones' => self::necesidadesFunciones($bloques, $asignaciones),
@@ -1013,28 +1015,35 @@ class DotacionAsignacionCalculator
         array $cursos,
         Collection $asignaciones,
         Establecimiento $establecimiento,
-        int $anio
+        int $anio,
+        Collection $cursosPorId,
     ): Collection
     {
-        $items = collect();
-        foreach (($cursos['rows'] ?? []) as $row) {
-            foreach (($row['detalles'] ?? []) as $detalle) {
-                if (! ($detalle['tiene_nee'] ?? false)) {
-                    continue;
-                }
-                $key = self::key('pie_colab', [$detalle['establecimiento_curso_id'] ?? null]);
-                $items->push(self::needRow($key, 'pie_colaborativo', 'trabajo_colaborativo', [
-                    'titulo' => 'Trabajo colaborativo PIE',
-                    'curso_label' => $detalle['nombre_seccion'] ?? 'Curso',
-                    'horas_contrato' => 3.0,
-                    'horas_plan' => null,
-                    'subvencion' => 'PIE',
-                    'establecimiento_curso_id' => $detalle['establecimiento_curso_id'] ?? null,
-                    'asignatura_nombre' => 'Trabajo colaborativo PIE',
-                    'fuente' => '3 horas por curso con estudiantes NEE',
-                ], $asignaciones));
-            }
+        $detalles = collect($cursos['rows'] ?? [])->flatMap(fn ($row) => $row['detalles'] ?? [])
+            ->filter(fn ($detalle) => $detalle['tiene_nee'] ?? false);
+        $idsSinPlan = $detalles->pluck('establecimiento_curso_id')->filter()->unique()->diff($cursosPorId->keys());
+        if ($idsSinPlan->isNotEmpty()) {
+            $cursosPorId = $cursosPorId->union(EstablecimientoCurso::query()->with(['curso', 'planEstudio'])
+                ->where('establecimiento_id', $establecimiento->id)->where('anio', $anio)
+                ->whereKey($idsSinPlan->values()->all())->get()->keyBy('id'));
         }
+
+        $items = $detalles->map(function ($detalle) use ($asignaciones, $cursosPorId): array {
+            $id = $detalle['establecimiento_curso_id'] ?? null;
+
+            return self::needRow(self::key('pie_colab', [$id]), 'pie_colaborativo', 'trabajo_colaborativo', [
+                'titulo' => 'Trabajo colaborativo PIE',
+                'curso_label' => $detalle['nombre_seccion'] ?? 'Curso',
+                'horas_contrato' => 3.0,
+                'horas_plan' => null,
+                'subvencion' => 'PIE',
+                'establecimiento_curso_id' => $id,
+                'curso' => $cursosPorId->get($id),
+                'asignatura_nombre' => 'Trabajo colaborativo PIE',
+                'fuente' => '3 horas por curso con estudiantes NEE',
+            ], $asignaciones);
+        });
+
         return DotacionCursoCombinadoCalculator::applyCollaborativePie(
             $items->values(),
             $asignaciones,
