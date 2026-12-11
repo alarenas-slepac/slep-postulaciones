@@ -115,16 +115,17 @@ class DotacionPieCombinadoCupoParvulariaTest extends IsolatedSecurityTestCase
         $opciones = $this->opciones($need, $docentes, $anio);
         $this->assertContains($parvularia['rut'], $opciones);
         $this->assertNotContains($docentes->firstWhere('cupo_bloque', 'plan_estudio')['rut'], $opciones);
-        $this->assertNotContains($docentes->firstWhere('cupo_bloque', 'pie')['rut'], $opciones);
+        $cupoPie = $docentes->firstWhere('cupo_bloque', 'pie')['rut'];
+        $this->assertSame($jec === 'Con JEC', in_array($cupoPie, $opciones, true));
     }
 
-    public function test_el_grupo_basico_conserva_el_cupo_de_plan_general(): void
+    public function test_el_grupo_basico_admite_cupos_de_plan_general_y_pie(): void
     {
         [$need, $docentes] = $this->preparar('basica');
         $opciones = $this->opciones($need, $docentes, 2027);
         $this->assertContains($docentes->firstWhere('cupo_bloque', 'plan_estudio')['rut'], $opciones);
         $this->assertNotContains($docentes->firstWhere('cupo_bloque', 'parvularia')['rut'], $opciones);
-        $this->assertNotContains($docentes->firstWhere('cupo_bloque', 'pie')['rut'], $opciones);
+        $this->assertContains($docentes->firstWhere('cupo_bloque', 'pie')['rut'], $opciones);
     }
 
     public function test_payload_y_validacion_del_servidor_admiten_parvularia_y_respetan_el_saldo(): void

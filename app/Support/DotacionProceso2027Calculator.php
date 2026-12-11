@@ -859,9 +859,8 @@ class DotacionProceso2027Calculator
     }
 
     /**
-     * Las necesidades de trabajo colaborativo guardan el identificador del curso,
-     * no su relación Eloquent. Se conserva este índice desde la estructura ya
-     * calculada de cursos para no consultar cada fila y clasificar NT1/NT2 bien.
+     * Usa el resumen de cursos para clasificar NT1/NT2 incluso si una fila
+     * de trabajo colaborativo sólo contiene el identificador del curso.
      *
      * @return array<int, bool>
      */

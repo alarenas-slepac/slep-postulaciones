@@ -281,7 +281,7 @@ class DotacionCursoCombinadoCalculator
             ), 2);
             $representante = $itemsGrupo->first();
             // El selector de cupos clasifica por el curso real, no por el nombre del grupo.
-            // PIE sólo conserva el ID en sus filas originales; reutilizar la relación ya cargada.
+            // Reutilizar la relación del grupo si la fila original sólo trae el ID.
             $miembroRepresentante = collect(data_get($grupo, 'miembros', []))->first(fn ($miembro) =>
                 (int) (data_get($miembro, 'establecimiento_curso_id') ?? data_get($miembro, 'id', 0))
                     === (int) data_get($representante, 'establecimiento_curso_id', 0));
