@@ -11,6 +11,7 @@
         'contratas' => 'Horas a contrata que se mantienen',
         'vacantes' => 'Vacantes y docentes por contratar',
         'justificados' => 'Docentes a Suprimir',
+        'informe-dotacion' => 'Informe de contratas y vacantes',
         'variacion-aula' => 'Informe de variación de aula',
     ];
     $fmt = fn ($horas) => \App\Support\DotacionEstablecimientoCalculator::formatHoras($horas);
@@ -103,10 +104,11 @@
             @endif
             <input type="hidden" name="bloque" value="{{ $bloque }}">
             <div class="slep-listing__filter-actions justify-content-end">
-                @if ($vista === 'variacion-aula')
+                @if (in_array($vista, ['variacion-aula', 'informe-dotacion'], true))
                     <a class="slep-listing__button slep-listing__button--secondary"
                        href="{{ route($ruta, ['vista' => $vista, 'descargar' => 1] + \Illuminate\Support\Arr::only($filtros, ['comuna', 'establecimiento_id'])) }}">
-                        <i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Descargar nómina Excel
+                        <i class="bi bi-file-earmark-excel" aria-hidden="true"></i>
+                        {{ $vista === 'informe-dotacion' ? 'Descargar informe Excel' : 'Descargar nómina Excel' }}
                     </a>
                 @endif
                 <a class="slep-listing__button slep-listing__button--secondary" href="{{ route($ruta, ['vista' => $vista, 'bloque' => $bloque]) }}">Limpiar</a>
@@ -115,7 +117,7 @@
         </form>
     </section>
 
-    @if ($vista !== 'variacion-aula')
+    @if (! in_array($vista, ['variacion-aula', 'informe-dotacion'], true))
         <nav class="slep-listing__actions mb-3" aria-label="Bloques de {{ $nombresVistas[$vista] }}">
             @foreach ($bloques as $clave => $nombre)
                 <a class="slep-listing__button slep-listing__button--{{ $bloque === $clave ? 'primary' : 'secondary' }}"
@@ -134,6 +136,8 @@
         @include('admin.dotacion-establecimiento.partials._revision-justificados-2027')
     @elseif ($vista === 'variacion-aula')
         @include('admin.dotacion-establecimiento.partials._revision-variacion-aula-2027')
+    @elseif ($vista === 'informe-dotacion')
+        @include('admin.dotacion-establecimiento.partials._revision-informe-contratas-vacantes-2027')
     @else
         @php
             $filtrosVacantes = $filtrosVista;
@@ -256,7 +260,7 @@
         @include('admin.dotacion-establecimiento.partials._vacante-cobertura-2027')
     @endif
 
-    @if ($matriculaDisponible && $vista !== 'variacion-aula')
+    @if ($matriculaDisponible && ! in_array($vista, ['variacion-aula', 'informe-dotacion'], true))
         <section class="slep-listing__panel" aria-labelledby="revision-2027-matricula">
             <div class="slep-listing__panel-header"><h2 id="revision-2027-matricula">Matrícula para docentes a disposición</h2></div>
             <form class="slep-listing__filters" method="POST" action="{{ route('admin.dotacion-establecimiento.disposicion.matricula.importar') }}" enctype="multipart/form-data">

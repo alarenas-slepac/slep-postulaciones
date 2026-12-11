@@ -21,6 +21,8 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\Str;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -1159,6 +1161,135 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
             ->assertSee('No hay contratas que coincidan')->assertDontSee('Docente de la contrata sintética');
         $this->get($this->url('revision-2027', $filtros + ['asignatura' => 'matematica', 'bloque' => 'pie']))->assertOk()
             ->assertSee('No hay contratas que coincidan');
+    }
+
+    public function test_informe_por_bloque_concilia_cupos_ajustes_y_renovaciones_con_sus_detalles(): void
+    {
+        $this->habilitarCoberturaVacantes();
+        $comuna = 'Comuna sintética del informe';
+        foreach ([$this->origen, $this->destino] as $escuela) {
+            $escuela->update(['comuna' => $comuna]);
+        }
+        $mixto = $this->vacanteParaCobertura(12);
+        $concurso = $this->vacanteParaCobertura(9);
+        $pendiente = $this->vacanteParaCobertura(5);
+        $pie = $this->vacanteParaCobertura(20, 'pie');
+        $this->vacanteParaCobertura(7, 'parvularia');
+        $fueraDeComuna = Establecimiento::create(['rbd' => 99996, 'cod_estab' => 'INFORME-FUERA',
+            'nombre_establecimiento' => 'Escuela fuera del informe', 'comuna' => 'Otra comuna']);
+        DB::table('dotacion_contrata_habilitaciones')->insert([
+            'establecimiento_id' => $fueraDeComuna->id, 'anio' => 2027, 'bloque' => 'pie', 'horas' => 5,
+        ]);
+        foreach ([
+            $mixto => [['tipo' => 'extension', 'horas' => 2, 'nombre' => 'Docente de extensión sintético'], ['tipo' => 'confianza_adp', 'horas' => 3]],
+            $concurso => ['id' => 'plan-anterior', 'tipo' => 'nueva', 'horas' => 9],
+            $pendiente => [['tipo' => 'confianza_adp', 'horas' => 2]],
+            $pie => [['tipo' => 'confianza_adp', 'horas' => 10]],
+        ] as $id => $planes) {
+            DB::table('dotacion_contrata_habilitaciones')->where('id', $id)->update(['cobertura_2027' => json_encode($planes)]);
+        }
+        $this->fuentes = [
+            $this->fila(['anio' => 2027, 'nombre' => 'Docente destinado al cupo sintético', 'horas' => 10, 'contrato' => 10, 'decision' => 'ajuste']),
+            $this->fila(['anio' => 2027, 'nombre' => 'Docente en supresión total', 'rut' => '99000002K', 'horas' => 9, 'contrato' => 9]),
+            $this->fila(['anio' => 2027, 'nombre' => 'Docente de no renovación', 'rut' => '99000003K', 'tipo_horas' => 'contrata', 'horas' => 6]),
+            $this->fila(['anio' => 2027, 'nombre' => 'Docente de reemplazo sintético', 'rut' => '99000004K', 'horas' => 4, 'contrato' => 10]),
+            $this->fila(['anio' => 2027, 'nombre' => '=1+1', 'rut' => '99000005K', 'bloque' => 'pie', 'horas' => 5,
+                'tipo' => 'Destinación', 'destino_propuesto' => 'Destino propuesto sintético']),
+            $this->fila(['anio' => 2027, 'nombre' => 'Docente en ajuste parvulario', 'rut' => '99000006K', 'bloque' => 'parvularia', 'horas' => 6]),
+        ];
+        foreach ([
+            [0, 8, ['tipo' => 'cupos', 'clave' => $this->claveCupo('plan_estudio', 'VACANTE_'.$mixto)]],
+            [3, 4, ['tipo' => 'contrata', 'persona' => '99000020K', 'reemplazo_contrata' => true]],
+        ] as [$indice, $horas, $cupo]) {
+            $fuente = $this->fuentes[$indice];
+            DotacionDocenteDistribucion::create([
+                'solicitud_uuid' => (string) Str::uuid(), 'anio' => 2027, 'origen_id' => $this->origen->id,
+                'destino_id' => $this->destino->id, 'docente_rut_normalizado' => $fuente['rut'],
+                'bloque' => 'plan_estudio', 'tipo_horas' => 'titular', 'horas' => $horas,
+                'antecedente' => $fuente + ['destino_cupo' => $cupo + ['bloque' => 'plan_estudio']],
+                'observacion' => 'Motivo sintético para el informe.', 'created_by' => auth()->id(),
+            ]);
+        }
+        foreach (['PLANTA' => 6, 'CONTRATA' => 20] as $tipo => $horas) {
+            DB::table('reemplazos_personal')->insert([
+                'establecimiento_id' => $this->destino->id, 'rbd' => $this->destino->rbd, 'rut' => '99000020-K',
+                'nombre' => 'Contrata sintética a renovar', 'anio' => 2026, 'mes' => 11, 'jornada' => $horas, 'tipocontrato' => $tipo,
+                'estatuto' => 'DOCENTE', 'escalafon' => 'DOCENTE', 'row_hash' => 'informe-renovacion-'.$tipo,
+            ]);
+        }
+        DotacionDocenteAsignacion::create([
+            'establecimiento_id' => $this->destino->id, 'anio' => 2027, 'docente_rut' => '99000020-K',
+            'docente_rut_normalizado' => '99000020K', 'tipo_asignacion' => 'plan_estudio', 'estado' => 'activa',
+            'asignatura_nombre' => 'Matemática sintética', 'horas_contrato' => 18,
+        ]);
+
+        $filtros = ['vista' => 'informe-dotacion', 'comuna' => $comuna];
+        $respuesta = $this->get($this->url('revision-2027', $filtros))->assertOk()
+            ->assertSee('Total de cupos y horas')->assertSee('Horas registradas sobre lo requerido')
+            ->assertSee('Docente destinado al cupo sintético')->assertSee('Contrata sintética a renovar')
+            ->assertSee('Motivo sintético para el informe.');
+        $informe = $respuesta->viewData('informeDotacion');
+        $vacantes = $informe['plan_estudio']['vacantes'];
+        $this->assertSame([
+            'horas' => [3, 26.0], 'nueva' => [1, 9.0], 'confianza_adp' => [2, 5.0], 'extension' => [1, 2.0],
+            'otras' => [0, 0.0], 'destinacion' => [1, 7.0], 'sin_cobertura' => [1, 3.0],
+        ], array_map('array_values', $vacantes['resumen']));
+        $this->assertSame(1.0, $vacantes['exceso']);
+        $this->assertSame(10.0, $informe['pie']['vacantes']['resumen']['sin_cobertura']['horas']);
+        $this->assertSame(7.0, $informe['parvularia']['vacantes']['resumen']['sin_cobertura']['horas']);
+        $docentes = $informe['plan_estudio']['docentes'];
+        $this->assertSame([
+            'horas' => [4, 29.0], 'destinacion' => [2, 12.0], 'pendiente_destinacion' => [0, 0.0], 'total' => [1, 9.0], 'parcial' => [1, 2.0],
+            'renovar' => [1, 8.0], 'no_renovacion' => [1, 6.0], 'sin_clasificar' => [0, 0.0],
+        ], array_map('array_values', $docentes['resumen']));
+        $this->assertCount(2, $docentes['destinaciones']);
+        $this->assertSame(6.0, $informe['parvularia']['docentes']['resumen']['parcial']['horas']);
+        $this->assertSame(5.0, $informe['pie']['docentes']['resumen']['destinacion']['horas']);
+        $this->assertSame(5.0, $informe['pie']['docentes']['resumen']['pendiente_destinacion']['horas']);
+        $this->assertCount(0, $informe['pie']['docentes']['destinaciones']);
+
+        $this->get($this->url('revision-2027', $filtros + ['bloque' => 'pie']))->assertOk()
+            ->assertSee('Detalle de cupos · PIE')->assertSee('Destino propuesto sintético')->assertDontSee('Docente de no renovación');
+        $filtrosOrigen = $filtros + ['establecimiento_id' => $this->origen->id];
+        $urlExcel = $this->url('revision-2027', ['vista' => 'informe-dotacion', 'descargar' => 1] + $filtrosOrigen);
+        $origen = $this->get($this->url('revision-2027', $filtrosOrigen))->assertOk()
+            ->assertSee('Descargar informe Excel')->assertSee('href="'.e($urlExcel).'"', false);
+        $this->assertSame(0, $origen->viewData('detalleDotacion')['vacantes']->total());
+        $this->assertSame(4, $origen->viewData('detalleDotacion')['docentes']->total());
+        $vacio = $this->get($this->url('revision-2027', ['vista' => 'informe-dotacion', 'comuna' => 'Comuna sin coincidencias']))->assertOk();
+        $this->assertSame(0, $vacio->viewData('detalleDotacion')['docentes']->total());
+
+        $descarga = $this->get($this->url('revision-2027', $filtros + ['descargar' => 1, 'bloque' => 'pie', 'pagina_vacantes' => 99]))
+            ->assertOk()->assertDownload('informe_contratas_y_vacantes_2027.xlsx')->assertHeader('X-Content-Type-Options', 'nosniff');
+        $this->assertStringContainsString('no-store', $descarga->headers->get('Cache-Control'));
+        $archivo = 'informe-contratas-vacantes.xlsx';
+        Storage::disk('local')->put($archivo, $descarga->streamedContent());
+        $libro = IOFactory::load(Storage::disk('local')->path($archivo));
+        try {
+            $this->assertSame(['Resumen', 'Vacantes', 'Docentes'], $libro->getSheetNames());
+            $resumen = $libro->getSheet(0);
+            $this->assertStringContainsString($comuna, $resumen->getCell('A2')->getValue());
+            $this->assertEquals(3, $resumen->getCell('D5')->getValue());
+            $this->assertEquals(26, $resumen->getCell('F5')->getValue());
+
+            $cupos = $libro->getSheet(1);
+            $this->assertSame(9, $cupos->getHighestDataRow());
+            $this->assertEquals($mixto, $cupos->getCell('A5')->getValue());
+            $this->assertEquals(7, $cupos->getCell('K5')->getValue());
+            $this->assertEquals(1, $cupos->getCell('M5')->getValue());
+            $this->assertSame('Educación Parvularia', $cupos->getCell('D8')->getValue());
+            $this->assertSame('PIE', $cupos->getCell('D9')->getValue());
+
+            $hojaDocentes = $libro->getSheet(2);
+            $docentesExcel = collect($hojaDocentes->toArray(null, false, false))->keyBy(fn ($fila) => $fila[1]);
+            $this->assertEquals(8, $docentesExcel['99000020K'][10]);
+            $this->assertStringContainsString('Motivo sintético para el informe.', $docentesExcel['99000001K'][15]);
+            $ultimaDocente = $hojaDocentes->getHighestDataRow();
+            $this->assertSame('=1+1', $hojaDocentes->getCell('A'.$ultimaDocente)->getValue());
+            $this->assertSame(DataType::TYPE_STRING, $hojaDocentes->getCell('A'.$ultimaDocente)->getDataType());
+        } finally {
+            $libro->disconnectWorksheets();
+        }
     }
 
     public function test_justificados_compara_aula_2026_y_2027_aunque_se_quiten_las_asignaciones(): void

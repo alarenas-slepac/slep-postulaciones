@@ -6,6 +6,7 @@ use App\Models\Establecimiento;
 use App\Models\DotacionSobredotacionJustificacion;
 use App\Support\DotacionAsignacionCalculator;
 use App\Support\DotacionComparacionDocentes2027;
+use App\Support\DotacionDisposicionDatos;
 use App\Support\DotacionEstablecimientoCalculator;
 use App\Support\DotacionLecturaCache;
 use Illuminate\Support\Collection;
@@ -52,11 +53,31 @@ class DotacionDocentesJustificados2027
             return collect();
         }
 
-        $matriculas = $this->matricula->porRbd();
-        $porDocente = $this->disposicion->listado(2027, true, $origenes, soloFinalizados: false)
-            ->groupBy(fn ($fila) => $fila['origen_id'].'|'.$fila['rut']);
+        return $this->resumirBloque($this->fuentesPorDocente($origenes), $this->matricula->porRbd(), $bloque, $area, $supresion);
+    }
 
-        return $porDocente->map(function (Collection $filas) use ($matriculas, $bloque, $area, $supresion) {
+    public function filasInforme(array $origenes): array
+    {
+        $porDocente = $this->fuentesPorDocente($origenes);
+        $matriculas = $this->matricula->porRbd();
+        $bloques = [];
+        foreach (array_keys(DotacionDisposicionDatos::BLOQUES) as $bloque) {
+            $bloques[$bloque] = $this->resumirBloque($porDocente, $matriculas, $bloque, descontarDestinadas: true);
+        }
+
+        return $bloques;
+    }
+
+    private function fuentesPorDocente(array $origenes): Collection
+    {
+        return $origenes === [] ? collect() : $this->disposicion->listado(2027, true, $origenes, soloFinalizados: false)
+            ->groupBy(fn ($fila) => $fila['origen_id'].'|'.$fila['rut']);
+    }
+
+    private function resumirBloque(Collection $porDocente, Collection $matriculas, string $bloque, ?int $area = null,
+        ?string $supresion = null, bool $descontarDestinadas = false): Collection
+    {
+        return $porDocente->map(function (Collection $filas) use ($matriculas, $bloque, $area, $supresion, $descontarDestinadas) {
             $vigentes = $filas->where('estado_justificacion', 'Vigente')->reject(fn ($fila) => ! empty($fila['sin_origen']));
             $enBloque = $vigentes->where('bloque', $bloque);
             $docente = $enBloque->first();
@@ -73,6 +94,15 @@ class DotacionDocentesJustificados2027
             [$destinar, $desvincular] = $vigentes->partition(fn ($fila) =>
                 ($fila['tipo'] ?? null) === DotacionSobredotacionJustificacion::ETIQUETA_DESTINACION
                 || ($tendencia === 'sube' && $fila['tipo_horas'] === 'titular' && empty($fila['decision'])));
+            if ($descontarDestinadas) {
+                foreach ($desvincular as $clave => $fila) {
+                    $destinadas = min((float) $fila['horas'], $fila['distribuidas']);
+                    if ($destinadas > 0) {
+                        $destinar->push(array_replace($fila, ['horas' => $destinadas]));
+                        $desvincular->put($clave, array_replace($fila, ['horas' => round($fila['horas'] - $destinadas, 2)]));
+                    }
+                }
+            }
             $destinarEnBloque = $destinar->where('bloque', $bloque);
             $porDestinar = $this->horasJustificadas($destinarEnBloque);
             $porDesvincular = $this->horasJustificadas($desvincular->where('bloque', $bloque));
@@ -113,7 +143,7 @@ class DotacionDocentesJustificados2027
                     'mantenidas' => $this->desglosarMantenidas($mantenidas, $consideradas, $jornadasConsideradas, $saldoAnual),
                     'horas' => $saldoBloque,
                 ],
-                'destinaciones' => $filas->where('bloque', $bloque)->flatMap(fn ($fila) => $fila['historial'])
+                'destinaciones' => ($descontarDestinadas ? $enBloque : $filas->where('bloque', $bloque))->flatMap(fn ($fila) => $fila['historial'])
                     ->whereNull('anulada_at')->sortBy('id')->values(),
             ];
         })->filter()->sortBy([['establecimiento', 'asc'], ['nombre', 'asc']])->values();
