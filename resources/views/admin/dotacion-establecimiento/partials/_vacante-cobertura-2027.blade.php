@@ -37,8 +37,8 @@
                     @if ($esContrata)
                         El reemplazo utiliza horas titulares justificadas entre establecimientos con revisión finalizada.
                     @else
-                        La destinación utiliza horas justificadas entre establecimientos con revisión finalizada. La opción a contrata muestra a quienes pueden cubrir todas las horas pendientes del cupo.
-                        Si quedan horas pendientes, puedes asignar una extensión al mismo titular, hasta completar 44 horas en el SLEP.
+                        En extensión horaria puedes elegir docentes del establecimiento, titulares ya destinados al cupo y docentes a contrata de otros establecimientos, con o sin justificación. La jornada total con extensión puede llegar a 44 horas en el SLEP.
+                        Para destinar horas de un contrato existente se usa la justificación y la revisión finalizada de ambos establecimientos.
                     @endif
                 </div>
 
