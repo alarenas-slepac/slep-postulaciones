@@ -220,6 +220,63 @@ class DotacionJustificacionEnsenanzaTest extends IsolatedSecurityTestCase
         $this->assertNull(Justificacion::where('tipo_horas', 'contrata')->sole()->destino_id);
     }
 
+    public function test_edita_una_destinacion_historica_y_guarda_las_horas_de_cada_establecimiento(): void
+    {
+        (require database_path('migrations/2026_12_10_120000_add_decision_to_dotacion_sobredotacion_justificaciones.php'))->up();
+        (require database_path('migrations/2026_12_10_130000_add_destino_to_dotacion_sobredotacion_justificaciones.php'))->up();
+        $primero = Establecimiento::create(['rbd' => 99991, 'cod_estab' => 'SYNTHETIC-D1', 'nombre_establecimiento' => 'Destino sintético uno']);
+        $segundo = Establecimiento::create(['rbd' => 99992, 'cod_estab' => 'SYNTHETIC-D2', 'nombre_establecimiento' => 'Destino sintético dos']);
+        $decision = ['decision' => Justificacion::DESTINACION];
+        $this->guardar($decision + ['destino_id' => $primero->id]);
+
+        $migracion = require database_path('migrations/2026_12_11_160000_add_destinos_propuestos_to_dotacion_justificaciones.php');
+        $migracion->up();
+        $migracion->up();
+        $this->assertSame([['id' => $primero->id, 'nombre' => '99991 · Destino sintético uno', 'horas' => null]], Justificacion::sole()->destinosPropuestos());
+
+        $destinos = [['id' => $primero->id, 'horas' => '12,25'], ['id' => $segundo->id, 'horas' => '10.75']];
+        $this->guardar($decision + ['destinos' => $destinos]);
+        $registro = Justificacion::sole();
+        $propuestas = $registro->destinosPropuestos();
+        $this->assertSame([$primero->id, $segundo->id], array_column($propuestas, 'id'));
+        $this->assertSame([12.25, 10.75], array_column($propuestas, 'horas'));
+        $this->assertEquals(40, $registro->horas_detectadas);
+        $fuente = (new DotacionDisposicionDatos)->datos($this->ee, 2026)['filas']->where('tipo_horas', 'titular')->sole();
+        $this->assertSame($propuestas, $fuente['destinos_propuestos']);
+        $this->assertNull($fuente['destino_propuesto_id']);
+        $this->assertStringContainsString('99991 · Destino sintético uno · 12,25 h', $fuente['justificacion']);
+        $this->assertStringContainsString('99992 · Destino sintético dos · 10,75 h', $fuente['justificacion']);
+
+        foreach ([
+            [[], 'destinos'],
+            [[['id' => $primero->id]], 'destinos.0.horas'],
+            [[['id' => $primero->id, 'horas' => '0']], 'destinos.0.horas'],
+            [[['id' => $primero->id, 'horas' => '0.001']], 'destinos.0.horas'],
+            [[['id' => $primero->id, 'horas' => '30'], ['id' => $segundo->id, 'horas' => '10.01']], 'destinos'],
+            [[['id' => $primero->id, 'horas' => '2'], ['id' => $primero->id, 'horas' => '3']], 'destinos.0.id'],
+            [[['id' => $this->ee->id, 'horas' => '1']], 'destinos.0.id'],
+            [[['id' => 999, 'horas' => '1']], 'destinos.0.id'],
+        ] as [$entrada, $campo]) {
+            try {
+                $this->guardar($decision + ['destinos' => $entrada]);
+                $this->fail('La propuesta inválida debía rechazarse.');
+            } catch (ValidationException $e) {
+                $this->assertArrayHasKey($campo, $e->errors());
+            }
+        }
+        $this->assertSame($propuestas, Justificacion::sole()->destinosPropuestos());
+
+        $this->prepararVistaCompleta();
+        $this->get(route('admin.dotacion-establecimiento.show', [$this->ee, 'anio' => 2026, 'tab' => 'sobredotacion']))
+            ->assertOk()->assertViewHas('variosDestinosJustificacion', true)
+            ->assertSee('name="destinos[0][id]"', false)->assertSee('name="destinos[1][horas]"', false)
+            ->assertSee('value="'.$segundo->id.'" selected', false)->assertSee('value="10.75"', false);
+
+        $this->guardar(['decision' => Justificacion::AJUSTE]);
+        $this->assertSame([], Justificacion::sole()->destinosPropuestos());
+        $this->assertNull(Justificacion::sole()->getAttribute('destinos_propuestos'));
+    }
+
     public function test_permisos_y_establecimiento_se_conservan(): void
     {
         foreach (['coordinador_gdp', 'coordinador_uatp', 'postulante'] as $rol) {

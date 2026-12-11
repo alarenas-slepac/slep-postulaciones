@@ -137,7 +137,9 @@ class DotacionDocentesJustificados2027
                 'por_destinar' => $porDestinar, 'por_desvincular' => $porDesvincular,
                 'saldos_para_destinar' => $enBloque->where('saldo', '>', 0)->pluck('saldo', 'tipo_horas'),
                 'destinos_propuestos' => $destinarEnBloque->whereNotNull('destino_propuesto')
-                    ->map(fn ($fila) => ['nombre' => $fila['destino_propuesto'], 'horas' => $fila['horas'], 'tipo_horas' => $fila['tipo_horas']])->values(),
+                    ->flatMap(fn ($fila) => collect($fila['destinos_propuestos'] ?? [
+                        ['nombre' => $fila['destino_propuesto'], 'horas' => $fila['horas']],
+                    ])->map(fn ($propuesta) => $propuesta + ['tipo_horas' => $fila['tipo_horas']]))->values(),
                 'horas_por_tipo' => [
                     'contrato' => $this->desglosarContrato($total, $jornadas),
                     'mantenidas' => $this->desglosarMantenidas($mantenidas, $consideradas, $jornadasConsideradas, $saldoAnual),

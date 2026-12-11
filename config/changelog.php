@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.11.767',
+    'current_version' => '2026.12.11.768',
     'entries' => [
+        [
+            'version' => '2026.12.11.768',
+            'title' => 'Varios establecimientos en una justificación de destinación',
+            'summary' => 'Permite proponer varios establecimientos con sus propias horas en Sobredotación. El total propuesto se valida contra el saldo y el detalle se muestra en las justificaciones y el informe de Contratas y vacantes.',
+            'roles' => ['admin', 'supervisor_plani', 'funcionario_directivo_estab'],
+            'published_at' => '2026-12-11',
+        ],
         [
             'version' => '2026.12.11.767',
             'title' => 'Trabajo colaborativo PIE en cupos de Educación Parvularia',

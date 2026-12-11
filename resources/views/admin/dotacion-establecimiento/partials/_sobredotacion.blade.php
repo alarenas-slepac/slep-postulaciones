@@ -26,6 +26,9 @@
 @endphp
 
 @push('styles')
+    @if (($variosDestinosJustificacion ?? false) && ($canManageJustificacionesSobredotacion ?? false))
+        @vite('resources/js/dotacion-justificacion-destinos.js')
+    @endif
     <noscript><style>.dotacion-workspace .dotacion-vacantes-table .collapse { display: block; } .dotacion-workspace .dotacion-vacantes-table button[data-bs-toggle="collapse"] { display: none; }</style></noscript>
 @endpush
 
@@ -125,7 +128,7 @@
         @if (! ($justificacionesSobredotacionTableReady ?? false))
             <div class="alert alert-warning rounded-4 mx-3 mt-3 mb-0" role="alert">El registro de justificaciones estará disponible después de ejecutar la migración de esta actualización.</div>
         @else
-            <div class="px-3 py-2 small text-muted">Registre la decisión y el fundamento para cada saldo de horas titulares y a contrata. Para proponer el traslado de las horas y conservar el vínculo contractual, seleccione <strong>Destinación</strong> e indique el establecimiento. Si el saldo cambia, actualice su justificación.</div>
+            <div class="px-3 py-2 small text-muted">Registre la decisión y el fundamento para el saldo de horas titulares o a contrata. Seleccione <strong>Destinación</strong> para proponer el traslado a otro establecimiento. Si el saldo cambia, actualice la justificación.</div>
             @if (! ($destinoJustificacionDisponible ?? false) && ($canManageJustificacionesSobredotacion ?? false))
                 <div class="alert alert-warning rounded-4 mx-3 mt-2 mb-3" role="alert">La opción Destinación estará disponible al aplicar las migraciones de esta actualización.</div>
             @endif
@@ -212,7 +215,11 @@
                                                                         </div>
                                                                         @if ($registro?->esDestinacion())
                                                                             <span class="badge rounded-pill text-bg-info mb-2">Destinación</span>
-                                                                            <p class="small mb-2">Destino propuesto · {{ $registro->destinoEtiqueta() ?? 'Por definir' }}</p>
+                                                                            @forelse ($registro->destinosPropuestos() as $propuesta)
+                                                                                <div class="small text-break mb-1">{{ $propuesta['nombre'] }}@if ($propuesta['horas'] !== null) · {{ $fmt($propuesta['horas']) }} h @endif</div>
+                                                                            @empty
+                                                                                <p class="small mb-2">Destino por definir</p>
+                                                                            @endforelse
                                                                         @elseif ($registro && ! ($canManageJustificacionesSobredotacion ?? false))
                                                                             <p class="small mb-2">{{ $tipo['ajuste'] }}</p>
                                                                         @endif
@@ -237,7 +244,7 @@
                                                                                     <div class="slep-listing mb-3" data-slep-listing>
                                                                                         <div>
                                                                                             <label class="form-label fw-semibold" for="{{ $idCampo }}-decision">Decisión para estas horas <span class="text-danger" aria-hidden="true">*</span></label>
-                                                                                            <select class="form-select {{ $errorDecision ? 'is-invalid' : '' }}" id="{{ $idCampo }}-decision" name="decision" data-slep-area required
+                                                                                            <select class="form-select {{ $errorDecision ? 'is-invalid' : '' }}" id="{{ $idCampo }}-decision" name="decision" @unless($variosDestinosJustificacion ?? false) data-slep-area @endunless required
                                                                                                     @if ($errorDecision) aria-invalid="true" aria-describedby="{{ $idCampo }}-decision-error" @endif>
                                                                                                 <option value="{{ \App\Models\DotacionSobredotacionJustificacion::AJUSTE }}" @selected($decision === \App\Models\DotacionSobredotacionJustificacion::AJUSTE)>{{ $tipo['ajuste'] }}</option>
                                                                                                 <option value="{{ \App\Models\DotacionSobredotacionJustificacion::DESTINACION }}" @selected($decision === \App\Models\DotacionSobredotacionJustificacion::DESTINACION) @disabled(! ($destinoJustificacionDisponible ?? false)) data-destino="1">Destinación</option>
@@ -246,7 +253,9 @@
                                                                                                 <div class="invalid-feedback" id="{{ $idCampo }}-decision-error">{{ $errors->first('decision') }}</div>
                                                                                             @endif
                                                                                         </div>
-                                                                                        @if ($destinoJustificacionDisponible ?? false)
+                                                                                        @if ($variosDestinosJustificacion ?? false)
+                                                                                            @include('admin.dotacion-establecimiento.partials._justificacion-destinos')
+                                                                                        @elseif ($destinoJustificacionDisponible ?? false)
                                                                                             <div class="mt-3" data-slep-conditional="destino">
                                                                                                 <label class="form-label fw-semibold" for="{{ $idCampo }}-destino">Establecimiento de destino</label>
                                                                                                 <select class="form-select {{ $errorDestino ? 'is-invalid' : '' }}" id="{{ $idCampo }}-destino" name="destino_id" data-slep-select="search" data-slep-dropdown-parent="body"

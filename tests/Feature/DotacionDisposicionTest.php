@@ -1195,7 +1195,11 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
             $this->fila(['anio' => 2027, 'nombre' => 'Docente de no renovación', 'rut' => '99000003K', 'tipo_horas' => 'contrata', 'horas' => 6]),
             $this->fila(['anio' => 2027, 'nombre' => 'Docente de reemplazo sintético', 'rut' => '99000004K', 'horas' => 4, 'contrato' => 10]),
             $this->fila(['anio' => 2027, 'nombre' => '=1+1', 'rut' => '99000005K', 'bloque' => 'pie', 'horas' => 5,
-                'tipo' => 'Destinación', 'destino_propuesto' => 'Destino propuesto sintético']),
+                'tipo' => 'Destinación', 'destino_propuesto' => 'Destinos propuestos',
+                'destinos_propuestos' => [
+                    ['id' => 91, 'nombre' => 'Destino propuesto sintético', 'horas' => 2.25],
+                    ['id' => 92, 'nombre' => 'Segundo destino propuesto', 'horas' => 2.75],
+                ]]),
             $this->fila(['anio' => 2027, 'nombre' => 'Docente en ajuste parvulario', 'rut' => '99000006K', 'bloque' => 'parvularia', 'horas' => 6]),
         ];
         foreach ([
@@ -1250,7 +1254,8 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         $this->assertCount(0, $informe['pie']['docentes']['destinaciones']);
 
         $this->get($this->url('revision-2027', $filtros + ['bloque' => 'pie']))->assertOk()
-            ->assertSee('Detalle de cupos · PIE')->assertSee('Destino propuesto sintético')->assertDontSee('Docente de no renovación');
+            ->assertSee('Detalle de cupos · PIE')->assertSee('Destino propuesto sintético · 2,25 h propuestas')
+            ->assertSee('Segundo destino propuesto · 2,75 h propuestas')->assertDontSee('Docente de no renovación');
         $filtrosOrigen = $filtros + ['establecimiento_id' => $this->origen->id];
         $urlExcel = $this->url('revision-2027', ['vista' => 'informe-dotacion', 'descargar' => 1] + $filtrosOrigen);
         $urlLaminaOrigen = $this->url('revision-2027', ['vista' => 'informe-dotacion', 'descargar_lamina' => 1] + $filtrosOrigen);
@@ -1287,6 +1292,8 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
             $docentesExcel = collect($hojaDocentes->toArray(null, false, false))->keyBy(fn ($fila) => $fila[1]);
             $this->assertEquals(8, $docentesExcel['99000020K'][10]);
             $this->assertStringContainsString('Motivo sintético para el informe.', $docentesExcel['99000001K'][15]);
+            $this->assertStringContainsString('Destino propuesto sintético · 2,25 h propuestas', $docentesExcel['99000005K'][15]);
+            $this->assertStringContainsString('Segundo destino propuesto · 2,75 h propuestas', $docentesExcel['99000005K'][15]);
             $ultimaDocente = $hojaDocentes->getHighestDataRow();
             $this->assertSame('=1+1', $hojaDocentes->getCell('A'.$ultimaDocente)->getValue());
             $this->assertSame(DataType::TYPE_STRING, $hojaDocentes->getCell('A'.$ultimaDocente)->getDataType());

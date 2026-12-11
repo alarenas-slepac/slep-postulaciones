@@ -264,6 +264,7 @@ class DotacionDisposicionDatos
                         'decision' => $registro?->getAttribute('decision'),
                         'destino_propuesto_id' => $registro?->esDestinacion() ? $registro->getAttribute('destino_id') : null,
                         'destino_propuesto' => $registro?->destinoEtiqueta(),
+                        'destinos_propuestos' => $registro?->destinosPropuestos() ?? [],
                         'saldo_total_contrato' => $total,
                         'tipo' => match (true) {
                             $registro?->esDestinacion() => DotacionSobredotacionJustificacion::ETIQUETA_DESTINACION,

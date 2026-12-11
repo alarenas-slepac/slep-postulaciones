@@ -94,7 +94,8 @@ class DotacionInformeContratasVacantes2027Export
     {
         foreach (DotacionDisposicionDatos::BLOQUES as $bloque => $nombre) {
             foreach ($informe[$bloque]['docentes']['filas'] as $docente) {
-                $destinos = $docente['propuestas']->map(fn ($propuesta) => $propuesta['nombre'].' · '.$this->horas($propuesta['horas']).' propuestas')
+                $destinos = $docente['propuestas']->map(fn ($propuesta) => $propuesta['nombre'].' · '.($propuesta['horas'] === null
+                    ? 'Horas por definir' : $this->horas($propuesta['horas']).' propuestas'))
                     ->concat($docente['destinos']->map(fn ($destino) => $this->nombreEstablecimiento($establecimientos, $destino->destino_id)
                         .' · '.$this->horas($destino->horas).' registradas'.($destino->observacion ? ' · '.$destino->observacion : '')));
                 yield [

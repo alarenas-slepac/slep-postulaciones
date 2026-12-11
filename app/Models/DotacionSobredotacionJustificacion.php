@@ -24,12 +24,13 @@ class DotacionSobredotacionJustificacion extends Model
     protected $fillable = [
         'establecimiento_id', 'anio', 'docente_rut_normalizado', 'bloque',
         'tipo_horas', 'horas_detectadas', 'justificacion', 'created_by', 'updated_by',
-        'nivel_ensenanza', 'areas_ensenanza', 'decision', 'destino_id',
+        'nivel_ensenanza', 'areas_ensenanza', 'decision', 'destino_id', 'destinos_propuestos',
     ];
 
     protected $casts = [
         'horas_detectadas' => 'decimal:2',
         'areas_ensenanza' => 'array',
+        'destinos_propuestos' => 'array',
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
     ];
@@ -53,6 +54,11 @@ class DotacionSobredotacionJustificacion extends Model
     public function destino(): BelongsTo
     {
         return $this->belongsTo(Establecimiento::class, 'destino_id');
+    }
+
+    public static function variosDestinosDisponibles(): bool
+    {
+        return Schema::hasColumn('dotacion_sobredotacion_justificaciones', 'destinos_propuestos');
     }
 
     public static function areasDocentesActivas(): Collection
@@ -81,7 +87,9 @@ class DotacionSobredotacionJustificacion extends Model
     {
         $partes = [(string) $this->justificacion];
         if ($this->esDestinacion()) { $partes[] = 'Decisión: '.self::ETIQUETA_DESTINACION; }
-        if ($destino = $this->destinoEtiqueta()) { $partes[] = 'Destino propuesto: '.$destino; }
+        if ($destino = $this->destinoEtiqueta()) {
+            $partes[] = (count($this->destinosPropuestos()) > 1 ? 'Destinos propuestos: ' : 'Destino propuesto: ').$destino;
+        }
         if ($nivel = $this->nivelEnsenanzaNombre()) { $partes[] = 'Nivel de enseñanza: '.$nivel; }
         if ($areas = $this->areasEnsenanzaNombres()) { $partes[] = 'Área de enseñanza: '.implode(', ', $areas); }
         return implode("\n", $partes);
@@ -92,11 +100,36 @@ class DotacionSobredotacionJustificacion extends Model
         return $this->getAttribute('decision') === self::DESTINACION;
     }
 
+    /** @return list<array{id: int, nombre: string, horas: float|null}> */
+    public function destinosPropuestos(): array
+    {
+        if (! $this->esDestinacion()) {
+            return [];
+        }
+
+        $propuestas = $this->getAttribute('destinos_propuestos');
+        if ($propuestas !== null) {
+            return $propuestas;
+        }
+
+        $destino = $this->getAttribute('destino_id') ? $this->destino : null;
+
+        return $destino ? [[
+            'id' => (int) $destino->id,
+            'nombre' => $destino->rbd.' · '.$destino->nombre_establecimiento,
+            'horas' => null,
+        ]] : [];
+    }
+
     public function destinoEtiqueta(): ?string
     {
-        $destino = $this->esDestinacion() && $this->getAttribute('destino_id') ? $this->destino : null;
+        $propuestas = $this->destinosPropuestos();
+        if ($propuestas === []) {
+            return null;
+        }
 
-        return $destino ? $destino->rbd.' · '.$destino->nombre_establecimiento : null;
+        return collect($propuestas)->map(fn (array $destino) => $destino['nombre'].($destino['horas'] === null
+            ? '' : ' · '.\App\Support\DotacionEstablecimientoCalculator::formatHoras($destino['horas']).' h'))->implode(' | ');
     }
 
     public static function clave(string $bloque, string $rut, string $tipo): string

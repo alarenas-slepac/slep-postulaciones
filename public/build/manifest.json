@@ -2434,6 +2434,16 @@
       "assets/dotacion-docente-asignaciones-WnRkXQQJ.css"
     ]
   },
+  "resources/js/dotacion-justificacion-destinos.js": {
+    "file": "assets/dotacion-justificacion-destinos-3c79d0d085.js",
+    "name": "dotacion-justificacion-destinos",
+    "src": "resources/js/dotacion-justificacion-destinos.js",
+    "isEntry": true,
+    "imports": [
+      "resources/js/slep-listados.js",
+      "__commonjsHelpers-92s3wAHG.js"
+    ]
+  },
   "resources/js/dotacion-vacante-cobertura.js": {
     "file": "assets/dotacion-vacante-cobertura-DJuja80x.js",
     "name": "dotacion-vacante-cobertura",
