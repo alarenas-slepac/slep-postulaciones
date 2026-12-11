@@ -90,9 +90,10 @@ class DotacionAsignacionController extends Controller
         }
 
         $this->validatePlanHoursAvailable($establecimiento, $data);
-        $payload = $this->buildPayload($request, $establecimiento, $persona, $data);
-        DB::transaction(function () use ($establecimiento, $persona, $payload): void {
+        DB::transaction(function () use ($request, $establecimiento, $persona, $data): void {
             Establecimiento::query()->whereKey($establecimiento->id)->lockForUpdate()->firstOrFail();
+            // Calcular el contrato incremental con las horas vigentes bajo el bloqueo.
+            $payload = $this->buildPayload($request, $establecimiento, $persona, $data);
             $this->validatePlanHoursAvailable($establecimiento, $payload);
             $payload = $this->ajustarCierreParvularia($establecimiento, $persona, $payload);
             $this->validateAcompanamientoParvularia($establecimiento, $payload);
@@ -159,21 +160,19 @@ class DotacionAsignacionController extends Controller
             'dotacion_funcion_regla_id' => $asignacion->dotacion_funcion_regla_id,
             'estamento_cobertura' => $estamentoCobertura,
         ]);
-        $payload = $this->buildPayload($request, $establecimiento, $persona, array_merge($asignacion->toArray(), $data), $asignacion);
-        if (DotacionReservaNoNormativa::esVinculacionTitularParvularia($asignacion)
-            && DotacionEstablecimientoCalculator::normalizeRut((string) $asignacion->docente_rut_normalizado)
-                === $payload['docente_rut_normalizado']) {
-            $payload['fuente_calculo'] = DotacionReservaNoNormativa::FUENTE_VINCULACION_TITULAR_PARVULARIA;
-        }
-        $payload['updated_by'] = $request->user()?->id;
-        DB::transaction(function () use ($establecimiento, $persona, $payload, $asignacion): void {
+        DB::transaction(function () use ($request, $establecimiento, $persona, $data, $asignacion): void {
             Establecimiento::query()->whereKey($establecimiento->id)->lockForUpdate()->firstOrFail();
-            $rutAnterior = $asignacion->docente_rut_normalizado;
+            $rutAnterior = (string) $asignacion->docente_rut_normalizado;
             $asignacion->refresh();
-            if ($asignacion->docente_rut_normalizado !== $rutAnterior || $asignacion->estado !== 'activa') {
+            if ((string) $asignacion->docente_rut_normalizado !== $rutAnterior || $asignacion->estado !== 'activa') {
                 throw ValidationException::withMessages(['docente_rut' => 'La asignación cambió de docente o dejó de estar activa. Actualice la página antes de editarla.']);
             }
-            $rutAnterior = (string) $asignacion->docente_rut_normalizado;
+            $payload = $this->buildPayload($request, $establecimiento, $persona, array_merge($asignacion->toArray(), $data), $asignacion);
+            if (DotacionReservaNoNormativa::esVinculacionTitularParvularia($asignacion)
+                && DotacionEstablecimientoCalculator::normalizeRut($rutAnterior) === $payload['docente_rut_normalizado']) {
+                $payload['fuente_calculo'] = DotacionReservaNoNormativa::FUENTE_VINCULACION_TITULAR_PARVULARIA;
+            }
+            $payload['updated_by'] = $request->user()?->id;
             $this->validatePlanHoursAvailable($establecimiento, $payload, $asignacion);
             $payload = $this->ajustarCierreParvularia($establecimiento, $persona, $payload, $asignacion);
             $this->validateAcompanamientoParvularia($establecimiento, $payload, $asignacion);
@@ -1455,7 +1454,10 @@ class DotacionAsignacionController extends Controller
         }
 
         $disponibles = max(0.0, (float) ($persona['horas_contrato'] ?? 0) - $asignadasPersona);
-        if (($seleccionLibreParvularia || $seleccionLibreReligion) && $disponibles < 1.0) {
+        if (($seleccionLibreParvularia || $seleccionLibreReligion) && $disponibles < 1.0
+            && ! DotacionAsignacionElegibilidad2027::cupoGeneralAdmiteSaldoFraccionario(
+                $persona, $necesidadPlan, round((float) ($persona['horas_contrato'] ?? 0) - $asignadasPersona, 2)
+            )) {
             throw ValidationException::withMessages([
                 'docente_rut' => 'Seleccione un docente con al menos 1 h de contrato disponible.',
             ]);
@@ -1635,26 +1637,35 @@ class DotacionAsignacionController extends Controller
         if (! $cupo) {
             throw ValidationException::withMessages(['docente_rut' => 'El docente por contratar ya no está habilitado.']);
         }
-        if ((float) ($payload['horas_contrato'] ?? 0) <= 0) {
-            throw ValidationException::withMessages(['horas_contrato' => 'Asigne horas mayores que cero al docente por contratar.']);
-        }
-
+        $horasContrato = (float) ($payload['horas_contrato'] ?? 0);
         $curso = (int) ($payload['establecimiento_curso_id'] ?? 0) > 0
             ? EstablecimientoCurso::query()->with('curso')->find((int) $payload['establecimiento_curso_id'])
             : null;
         $bloqueAsignacion = NoRenovacionService::bloqueAsignacion([...$payload, 'establecimientoCurso' => $curso], $persona);
         // Las excepciones usan la necesidad y el curso vigentes; los datos del
         // formulario no pueden habilitar otra asignatura ni otro establecimiento.
-        $excepcionPlan = false;
-        if ($bloqueAsignacion !== $cupo->bloque && ($payload['tipo_asignacion'] ?? '') === 'plan_estudio') {
+        $necesidad = null;
+        if (($payload['tipo_asignacion'] ?? '') === 'plan_estudio'
+            && ($bloqueAsignacion !== $cupo->bloque || ($cupo->bloque === 'plan_estudio' && $horasContrato === 0.0))) {
             $necesidad = DotacionAsignacionCalculator::planNeedForKey(
                 $establecimiento, (int) $payload['anio'], (string) ($payload['necesidad_key'] ?? '')
             );
-            $excepcionPlan = $necesidad !== null
-                && (int) $necesidad['establecimiento_curso_id'] === (int) ($payload['establecimiento_curso_id'] ?? 0)
-                && (DotacionAsignacionElegibilidad2027::cupoDiferencialPuedeImpartirOrientacion($persona, $necesidad)
-                    || DotacionAsignacionElegibilidad2027::cupoGeneralPuedeImpartirParvularia($persona, $necesidad, (int) $payload['anio']));
+            if ($necesidad !== null
+                && (int) $necesidad['establecimiento_curso_id'] !== (int) ($payload['establecimiento_curso_id'] ?? 0)) {
+                $necesidad = null;
+            }
         }
+        // Una fracción de aula puede quedar cubierta por el contrato ya asignado.
+        if ($horasContrato < 0 || ($horasContrato === 0.0 && (
+            $necesidad === null
+            || (float) ($payload['horas_plan_pedagogicas'] ?? 0) <= 0
+            || ! DotacionAsignacionElegibilidad2027::cupoGeneralPuedeImpartirLibreDisposicion($persona, $necesidad)
+        ))) {
+            throw ValidationException::withMessages(['horas_contrato' => 'Asigne horas mayores que cero al docente por contratar.']);
+        }
+        $excepcionPlan = $necesidad !== null
+            && (DotacionAsignacionElegibilidad2027::cupoDiferencialPuedeImpartirOrientacion($persona, $necesidad)
+                || DotacionAsignacionElegibilidad2027::cupoGeneralPuedeImpartirParvularia($persona, $necesidad, (int) $payload['anio']));
         if ($bloqueAsignacion !== $cupo->bloque && ! $excepcionPlan
             && ! DotacionAsignacionElegibilidad2027::cupoDiferencialPuedeCubrirTrabajoColaborativo($persona, $payload)) {
             throw ValidationException::withMessages([
@@ -1670,7 +1681,7 @@ class DotacionAsignacionController extends Controller
             ->where('estado', 'activa')
             ->when($current, fn ($query) => $query->whereKeyNot($current->id))
             ->get())->sum('horas_contrato');
-        if ($asignadas + (float) ($payload['horas_contrato'] ?? 0) > (float) $cupo->horas + 0.01) {
+        if ($asignadas + $horasContrato > (float) $cupo->horas + 0.01) {
             throw ValidationException::withMessages([
                 'horas_contrato' => 'Las horas asignadas al docente por contratar superan el cupo de '.$cupo->horas.' horas.',
             ]);

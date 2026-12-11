@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.11.772',
+    'current_version' => '2026.12.11.773',
     'entries' => [
+        [
+            'version' => '2026.12.11.773',
+            'title' => 'Fracciones de Libre Disposición para docentes por contratar',
+            'summary' => 'Permite asignar 0,5 horas de aula a cupos de Planes de Estudio cuando su contrato admite la fracción, incluso si queda cubierta por el tramo ya asignado. Conserva la prelación y los límites de cada cupo.',
+            'roles' => ['admin', 'funcionario_directivo_estab', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
+            'published_at' => '2026-12-11',
+        ],
         [
             'version' => '2026.12.11.772',
             'title' => 'Horas requeridas y pendientes de cobertura en los cupos',

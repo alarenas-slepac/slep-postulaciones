@@ -56,6 +56,7 @@
                 'es_parvularia' => \App\Support\DotacionProfesionDocenteResolver::perfilTitulo($persona)['es_educacion_parvulos'],
                 'elegible_bolsa_diferencial' => \App\Support\DotacionAsignacionElegibilidad2027::puedeRecibirBolsaDiferencial($persona),
                 'saldo' => $saldo,
+                'horas_aula' => (float) ($persona['horas_aula'] ?? 0),
                 'prioridad' => $prioridad,
                 'prioridad_label' => $prioridadLabel,
                 'antiguedad' => $antiguedad,
@@ -63,7 +64,7 @@
                 'contrata_disponible' => $contrataDisponible,
                 'sobredotacion_justificada' => (bool) ($persona['sobredotacion_justificada'] ?? false),
             ];
-        })->filter(fn ($persona) => $estamento !== 'docente' || $persona['saldo'] > 0.01)->values();
+        })->values();
     };
     // Un mismo nombre de campo se repite por necesidad. Restaurar solo el formulario fallido.
     $esFormularioFallido = fn (array $item, ?string $tipo = null): bool => $errors->any()
@@ -72,7 +73,9 @@
         && old('tipo_asignacion') === ($tipo ?? $item['tipo_asignacion'] ?? null);
     $valorFormulario = fn (array $item, string $campo, $defecto = null, ?string $tipo = null) =>
         $esFormularioFallido($item, $tipo) ? old($campo, $defecto) : $defecto;
-    $docenteOptions = $buildPersonalOptions($docentesAsignacion, 'docente');
+    $docentesCatalogo = $buildPersonalOptions($docentesAsignacion, 'docente');
+    $docenteOptions = $docentesCatalogo->where('saldo', '>', 0.01)->values();
+    $cuposPlanConSaldoMinimo = $docentesCatalogo->where('cupo_bloque', 'plan_estudio')->whereBetween('saldo', [0, 0.01]);
     $asistenteOptions = $buildPersonalOptions($asistentesAsignacion, 'asistente');
     // Cada conjunto autorizado se emite una vez, sin repetir el padrón por formulario.
     $catalogosPersonal = [];
@@ -372,7 +375,12 @@
                                             $seleccionLibreParvularia = \App\Support\DotacionPlanTitularPrimero::permiteSeleccionLibre($item);
                                             $seleccionLibreReligion = $anio === 2027 && \App\Support\DotacionAsignacionElegibilidad2027::esReligion($item);
                                             $seleccionLibrePlan = $seleccionLibreParvularia || $seleccionLibreReligion;
-                                            $opcionesDocentesPlan = $docenteOptions;
+                                            $esLibreDisposicion = \App\Support\DotacionAsignacionElegibilidad2027::esLibreDisposicion($item);
+                                            $opcionesDocentesPlan = $esLibreDisposicion
+                                                ? $docenteOptions->concat($cuposPlanConSaldoMinimo->filter(fn ($doc) =>
+                                                    \App\Support\DotacionAsignacionElegibilidad2027::cupoGeneralAdmiteSaldoFraccionario($doc, $item, $doc['saldo'])
+                                                ))
+                                                : $docenteOptions;
                                             $soloParvularia = $cursoNt instanceof \App\Models\EstablecimientoCurso
                                                 && \App\Support\DotacionProfesionDocenteResolver::esCursoNt($cursoNt)
                                                 && ! \App\Support\DotacionParvulariaCalculator::conJec($cursoNt, $item['proporcion_key'] ?? null);
@@ -476,11 +484,11 @@
                                                     <input type="hidden" name="dotacion_funcion_id" value="{{ $item['dotacion_funcion_id'] ?? '' }}">
                                                     <input type="hidden" name="dotacion_funcion_regla_id" value="{{ $item['dotacion_funcion_regla_id'] ?? '' }}">
                                                     @if ($seleccionLibrePlan)
-                                                        <div class="dotacion-selector-guide"><i class="bi bi-person-check"></i><span><strong>Selección sin prelación.</strong> Elija un docente asociado a esta asignatura, incluido uno de especialidad, con al menos 1 h de contrato disponible. No se exige prelación ni justificación. El orden se muestra como referencia. Se mantienen los límites del contrato y del bloque autorizado.</span></div>
+                                                        <div class="dotacion-selector-guide"><i class="bi bi-person-check"></i><span><strong>Selección sin prelación.</strong> Elija un docente asociado a esta asignatura, incluido uno de especialidad, con al menos 1 h de contrato disponible. No se exige prelación ni justificación. @if ($esLibreDisposicion)Los cupos de Planes de Estudio también pueden cubrir fracciones si su contrato las permite.@endif El orden se muestra como referencia. Se mantienen los límites del contrato y del bloque autorizado.</span></div>
                                                     @elseif ($fasePlan === 'preferente')
                                                         <div class="dotacion-selector-guide"><i class="bi bi-sort-numeric-down" aria-hidden="true"></i><span><strong>Prioridad No Regido Ley 20903.</strong> Este grupo se asigna antes que titulares Avanzado/Experto, tanto con horas titulares como a contrata. Fuero maternal y horas gremiales mantienen el primer lugar. Los demás docentes requieren al menos 1 h titular disponible y pueden completar la misma asignación con su saldo a contrata. Se conserva la prelación.</span></div>
                                                     @elseif ($proceso2027Asignacion['aplica'] ?? false)
-                                                        <div class="dotacion-selector-guide"><i class="bi bi-sort-numeric-down" aria-hidden="true"></i><span><strong>{{ $fasePlan === 'titular' ? 'Primero, horas titulares.' : 'Sin saldo titular asignable: sigue contrata.' }}</strong> Solo se muestran docentes asociados a esta asignatura con al menos 1 h {{ $fasePlan === 'titular' ? 'titular' : 'a contrata' }} disponible, en orden de prelación. Los saldos menores a 1 h se omiten. @if ($fasePlan === 'titular')La asignación consume primero el saldo titular del docente y puede completar lo que falta con su saldo a contrata.@elseSi el saldo a contrata no cubre todas las horas pendientes, asigne una fracción del aula.@endif Se mantienen los límites del contrato y del bloque autorizado.</span></div>
+                                                        <div class="dotacion-selector-guide"><i class="bi bi-sort-numeric-down" aria-hidden="true"></i><span><strong>{{ $fasePlan === 'titular' ? 'Primero, horas titulares.' : 'Sin saldo titular asignable: sigue contrata.' }}</strong> Se muestran docentes asociados con al menos 1 h {{ $fasePlan === 'titular' ? 'titular' : 'a contrata' }} disponible, en orden de prelación. @if ($fasePlan === 'titular')La asignación consume primero el saldo titular del docente y puede completar lo que falta con su saldo a contrata.@elseif ($esLibreDisposicion)Los cupos de Planes de Estudio también pueden cubrir fracciones si su contrato las permite.@elseSi el saldo a contrata no cubre todas las horas pendientes, asigne una fracción del aula.@endif Se mantienen los límites del contrato y del bloque autorizado.</span></div>
                                                     @endif
                                                     @if ($esEpja)
                                                         <div class="form-text">En EPJA, seleccione el tipo de cobertura para ver sus docentes o asistentes asociados. Los asistentes pueden asignarse sin prelación docente; indique sus horas aula y de contrato AAEE.</div>
@@ -496,7 +504,8 @@
                                                         @include('admin.dotacion-establecimiento.partials._personal_select_referencia', [
                                                             'opcionesPersonal' => $opcionesDocentesPlan->filter(fn ($doc) =>
                                                                 ($docentesPermitidosSubsector === null || in_array($doc['rut_normalizado'], $docentesPermitidosSubsector, true))
-                                                                && (!$seleccionLibrePlan || $doc['saldo'] >= 1)
+                                                                && (!$seleccionLibrePlan || $doc['saldo'] >= 1
+                                                                    || \App\Support\DotacionAsignacionElegibilidad2027::cupoGeneralAdmiteSaldoFraccionario($doc, $item, $doc['saldo']))
                                                                 && ($fasePlan === null || in_array($doc['rut_normalizado'], $rutsFasePlan, true))
                                                                 && (!$doc['virtual'] || $doc['cupo_bloque'] === \App\Services\Dotacion\NoRenovacionService::bloqueAsignacion([...$item, 'tipo_asignacion' => 'plan_estudio', 'establecimientoCurso' => $cursoNt], $doc)
                                                                     || \App\Support\DotacionAsignacionElegibilidad2027::cupoDiferencialPuedeImpartirOrientacion($doc, $item)

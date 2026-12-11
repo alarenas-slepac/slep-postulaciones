@@ -16,10 +16,7 @@ class DotacionPlanTitularPrimero
     {
         $curso = $necesidad['curso'] ?? null;
 
-        return ($necesidad['tipo_asignacion'] ?? '') === 'plan_estudio'
-            && (($necesidad['subtipo_asignacion'] ?? '') === 'libre_disposicion'
-                || (($necesidad['curso_combinado'] ?? false)
-                    && ($necesidad['curso_combinado_libre_disposicion'] ?? false)))
+        return DotacionAsignacionElegibilidad2027::esLibreDisposicion($necesidad)
             && $curso instanceof EstablecimientoCurso
             && DotacionProfesionDocenteResolver::esCursoNt($curso)
             && DotacionParvulariaCalculator::conJec($curso, $necesidad['proporcion_key'] ?? null);
@@ -47,16 +44,21 @@ class DotacionPlanTitularPrimero
 
             return isset($permitidos[$rut])
                 && (! $soloParvularia || DotacionProfesionDocenteResolver::perfilTitulo($docente)['es_educacion_parvulos']);
-        })->map(function (array $docente) use ($current, $rutActual): array {
+        })->map(function (array $docente) use ($current, $rutActual, $necesidad): array {
             $rut = DotacionEstablecimientoCalculator::normalizeRut((string) ($docente['rut_normalizado'] ?? $docente['rut'] ?? ''));
+            $asignadas = (float) ($docente['horas_asignadas_total'] ?? 0);
+            $contrato = (float) ($docente['horas_contrato'] ?? 0);
             if ($rutActual !== null && $rut === $rutActual) {
                 $liberadas = DotacionContratoPlanCalculator::horasLiberadas(collect($docente['asignaciones'] ?? []), $current);
-                $asignadas = max(0.0, (float) ($docente['horas_asignadas_total'] ?? 0) - $liberadas);
+                $asignadas = max(0.0, $asignadas - $liberadas);
                 $saldos = DotacionHorasPorCalidad::saldos($docente['jornada_por_calidad'] ?? DotacionHorasPorCalidad::jornada($docente), $asignadas);
-                $docente['horas_disponibles'] = max(0.0, round((float) ($docente['horas_contrato'] ?? 0) - $asignadas, 2));
+                $docente['horas_disponibles'] = max(0.0, round($contrato - $asignadas, 2));
                 $docente['horas_titulares_disponibles'] = $saldos['titular'];
                 $docente['horas_contrata_disponibles'] = $saldos['contrata'];
             }
+            $docente['cupo_admite_saldo_fraccionario'] = DotacionAsignacionElegibilidad2027::cupoGeneralAdmiteSaldoFraccionario(
+                $docente, $necesidad, round($contrato - $asignadas, 2)
+            );
 
             return $docente;
         })->values();
@@ -120,7 +122,13 @@ class DotacionPlanTitularPrimero
     {
         $fase = self::fase($docentes);
 
-        return $docentes->filter(fn (array $docente) => self::disponibles($docente, $fase) >= self::MINIMO_SALDO_ASIGNABLE)->values();
+        return $docentes->filter(fn (array $docente) => self::puedeAsignar($docente, $fase))->values();
+    }
+
+    private static function puedeAsignar(array $docente, string $fase): bool
+    {
+        return self::disponibles($docente, $fase) >= self::MINIMO_SALDO_ASIGNABLE
+            || ($fase === 'contrata' && ($docente['cupo_admite_saldo_fraccionario'] ?? false));
     }
 
     /** Compara sólo las opciones del selector, con su capacidad real de asignación. */
@@ -153,8 +161,7 @@ class DotacionPlanTitularPrimero
             return;
         }
 
-        $disponibles = $seleccionado ? self::disponibles($seleccionado, $fase) : 0.0;
-        if ($disponibles < self::MINIMO_SALDO_ASIGNABLE) {
+        if ($seleccionado === null || ! self::puedeAsignar($seleccionado, $fase)) {
             throw ValidationException::withMessages([
                 'docente_rut' => match ($fase) {
                     'preferente' => 'Seleccione un docente asociado con saldo titular o con prioridad No Regido Ley 20903, fuero maternal u horas gremiales y al menos 1 h disponible.',
