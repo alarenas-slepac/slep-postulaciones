@@ -738,6 +738,64 @@ class DotacionLibreDisposicionParvulariaTest extends IsolatedSecurityTestCase
         $this->assertNotContains('99000002-K', $values);
     }
 
+    public static function cuposConSaldoFraccionario(): array
+    {
+        return [
+            'básica con 0,5 h de saldo' => ['1B', 2.5],
+            'NT JEC con el contrato completo' => ['NT1', 2.0],
+        ];
+    }
+
+    #[DataProvider('cuposConSaldoFraccionario')]
+    public function test_cupo_de_plan_puede_asignar_media_hora_de_libre_disposicion_dentro_del_contrato(string $nivel, float $horasCupo): void
+    {
+        (require database_path('migrations/2026_09_28_140000_create_dotacion_contrata_habilitaciones_table.php'))->up();
+        $cupos = app(\App\Services\Dotacion\ContratacionHabilitacionService::class);
+        $cupos->habilitar($this->ee, 2027, 'plan_estudio', 1, $horasCupo, auth()->id());
+        $rut = 'VACANTE-'.DB::table('dotacion_contrata_habilitaciones')->sole()->id;
+        $rutNormalizado = DotacionEstablecimientoCalculator::normalizeRut($rut);
+        $course = $nivel === 'NT1' ? $this->course : $this->createCourse($nivel);
+        $this->configureStages();
+        $need = collect(data_get(DotacionEstablecimientoCalculator::build($this->ee, 2027), 'asignacion.necesidades.plan_estudio'))
+            ->where('establecimiento_curso_id', $course->id)->firstWhere('subtipo_asignacion', 'libre_disposicion');
+        $subsector = DotacionDocentesSubsector::keyParaNecesidad($need);
+        DB::table('dotacion_docente_subsectores')->where('asignatura_key', $subsector)->delete();
+        DB::table('dotacion_docente_subsectores')->insert([
+            'establecimiento_id' => $this->ee->id, 'anio' => 2027, 'asignatura_key' => $subsector,
+            'nivel' => $nivel === 'NT1' ? 'parvularia' : 'basica', 'asignatura_nombre' => $need['titulo'],
+            'docente_rut_normalizado' => $rutNormalizado,
+        ]);
+
+        $this->store(['docente_rut' => $rut, 'horas_plan_pedagogicas' => 1.5], $need);
+        $this->assertEquals(2, DotacionDocenteAsignacion::sole()->horas_contrato);
+
+        $xpath = $this->assignmentXpath();
+        $form = $xpath->query('//form[input[@name="necesidad_key" and @value="'.$need['key'].'"]]')->item(0);
+        $this->assertNotNull($form);
+        $values = [];
+        foreach ($this->catalogOptions($xpath, $form) as $option) {
+            $values[] = $option->getAttribute('value');
+        }
+        $this->assertContains($rut, $values);
+
+        $this->store(['docente_rut' => $rut, 'horas_plan_pedagogicas' => 0.5], $need);
+        $asignaciones = DotacionDocenteAsignacion::where('docente_rut_normalizado', $rutNormalizado)->get();
+        $this->assertCount(2, $asignaciones);
+        $this->assertEquals(2, $asignaciones->sum('horas_plan_pedagogicas'));
+        $this->assertEquals(2, $asignaciones->sum('horas_contrato'));
+
+        $fraccion = $asignaciones->firstWhere('horas_plan_pedagogicas', 0.5);
+        app(DotacionAsignacionController::class)->update($this->request([
+            'docente_rut' => $rut, 'horas_plan_pedagogicas' => 0.25,
+        ]), $this->ee, $fraccion);
+        $this->assertEquals(0.25, $fraccion->fresh()->horas_plan_pedagogicas);
+        $this->assertEquals(0, $fraccion->fresh()->horas_contrato);
+
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessage('superan el cupo');
+        $this->store(['docente_rut' => $rut, 'horas_plan_pedagogicas' => 0.5], $need);
+    }
+
     public static function justificacionesPorBloqueYCalidad(): array
     {
         return [
