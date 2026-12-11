@@ -13,7 +13,7 @@
     <div class="slep-listing__panel-header">
         <div>
             <h2 id="ajuste-vacante-titulo">{{ $contrataAjustar ? 'Modificar horas del reemplazo de '.$referencia : 'Modificar horas destinadas al '.$referencia }}</h2>
-            <p class="mb-0 slep-listing__muted">{{ $registro->antecedente['nombre'] ?? 'Docente titular' }} · {{ $fmt($registro->horas) }} h destinadas</p>
+            <p class="mb-0 slep-listing__muted">{{ $registro->antecedente['nombre'] ?? 'Docente a disposición' }} · {{ $fmt($registro->horas) }} h destinadas</p>
         </div>
     </div>
     @if ($ajuste['maximo'] > 0)

@@ -643,6 +643,64 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
     }
 
     #[DataProvider('bloquesVacantes')]
+    public function test_destina_contrata_de_otro_establecimiento_con_saldo_suficiente_y_permite_ajustar_y_liberar(string $bloque): void
+    {
+        $this->habilitarCoberturaVacantes();
+        $this->origen->update(['comuna' => 'Comuna de origen']);
+        $this->destino->update(['comuna' => 'Comuna de destino']);
+        $sinRevision = Establecimiento::create(['rbd' => 99992, 'cod_estab' => 'COB-SIN-REV', 'nombre_establecimiento' => 'Revisión pendiente']);
+        app(DotacionRevisionService::class)->finalizar($this->origen->id, 2027, auth()->id());
+        $contrata = ['anio' => 2027, 'bloque' => $bloque, 'tipo_horas' => 'contrata', 'tipo' => 'Destinación'];
+        $this->fuentes = [
+            $this->fila(['nombre' => 'Contrata externa disponible', 'horas' => 20.25] + $contrata),
+            $this->fila(['rut' => '99000002K', 'horas' => 12.24] + $contrata),
+            $this->fila(['rut' => '99000003K', 'tipo_horas' => 'titular'] + $contrata),
+            $this->fila(['rut' => '99000004K', 'estado_justificacion' => 'Desactualizada'] + $contrata),
+            $this->fila(['rut' => '99000005K', 'origen_id' => $this->destino->id, 'rbd' => $this->destino->rbd] + $contrata),
+            $this->fila(['rut' => '99000006K', 'origen_id' => $sinRevision->id, 'rbd' => $sinRevision->rbd] + $contrata),
+            $this->fila(['rut' => '99000007K', 'bloque' => $bloque === 'pie' ? 'parvularia' : 'pie'] + $contrata),
+        ];
+        $cupo = $this->vacanteParaCobertura(12.25, $bloque);
+        $otro = $this->vacanteParaCobertura(12.25, $bloque);
+        $grupo = DotacionVacanteCobertura2027::DESTINACION_CONTRATA;
+        $opciones = fn ($id, array $filtros = []) => $this->url('vacantes.cobertura.opciones', ['cupo' => $id, 'grupo' => $grupo] + $filtros);
+        $this->getJson($opciones($cupo))->assertOk()->assertJsonCount(0, 'opciones');
+        app(DotacionRevisionService::class)->finalizar($this->destino->id, 2027, auth()->id());
+
+        $this->get($this->url('revision-2027', ['vista' => 'vacantes', 'bloque' => $bloque, 'asignar' => $cupo]))
+            ->assertOk()->assertSee('Destinación de docente a contrata de otro establecimiento');
+        $this->getJson($opciones($cupo, ['comunas' => ['Comuna de destino']]))->assertOk()->assertJsonCount(0, 'opciones');
+        $resultado = $this->getJson($opciones($cupo, ['comunas' => ['COMUNA DE ORIGEN']]))
+            ->assertOk()->assertJsonPath('horas_pendientes', 1225)->assertJsonCount(1, 'opciones')
+            ->assertJsonPath('opciones.0.nombre', 'Contrata externa disponible')->assertJsonPath('opciones.0.horas_maximas', 2025);
+        $opcion = $resultado->json('opciones.0.opcion');
+        $payload = ['grupo' => $grupo, 'opcion' => $opcion, 'horas_pendientes' => 1225, 'horas' => '12.25'];
+
+        $this->postJson($this->url('vacantes.cobertura.store', [$cupo]), ['horas' => '20.26'] + $payload)
+            ->assertUnprocessable()->assertJsonValidationErrors('horas');
+        $this->post($this->url('vacantes.cobertura.store', [$cupo]), $payload)->assertRedirect()->assertSessionHasNoErrors();
+        $registro = DotacionDocenteDistribucion::sole();
+        $this->assertSame('contrata', $registro->tipo_horas);
+        $this->assertSame($this->origen->id, (int) $registro->origen_id);
+        $this->assertSame($this->destino->id, (int) $registro->destino_id);
+        $this->assertSame('12.25', $registro->horas);
+        $this->assertSame(0, DotacionVacanteCobertura2027::resumen(collect([DotacionVacanteCobertura2027::cargarVacante($cupo)]))[$cupo]['saldo']);
+        $this->getJson($opciones($otro))->assertOk()->assertJsonCount(0, 'opciones');
+        $this->postJson($this->url('vacantes.cobertura.store', [$otro]), $payload)->assertUnprocessable()->assertJsonValidationErrors('opcion');
+
+        $this->get($this->url('revision-2027', ['vista' => 'vacantes', 'bloque' => $bloque, 'ajustar' => $registro->id]))
+            ->assertOk()->assertSee('Modificar horas destinadas al cupo #'.$cupo)->assertSee('12,25 h destinadas · Contrata');
+        $this->patch($this->url('vacantes.cobertura.update', [$cupo, $registro->id]), [
+            'horas' => '14.50', 'solicitud_uuid' => (string) Str::uuid(), 'motivo_correccion' => 'Ajuste sintético de horas.',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $ajustada = DotacionDocenteDistribucion::whereNull('anulada_at')->sole();
+        $this->assertSame('contrata', $ajustada->tipo_horas);
+        $this->assertSame('14.50', $ajustada->horas);
+        $this->delete($this->url('vacantes.cobertura.destroy', [$cupo]), ['cobertura' => $ajustada->solicitud_uuid])->assertRedirect();
+        $this->getJson($opciones($cupo))->assertOk()->assertJsonPath('horas_pendientes', 1225)->assertJsonPath('opciones.0.opcion', $opcion);
+    }
+
+    #[DataProvider('bloquesVacantes')]
     public function test_titular_destinado_puede_completar_el_mismo_cupo_con_extension(string $bloque): void
     {
         $this->habilitarCoberturaVacantes();

@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.11.768',
+    'current_version' => '2026.12.11.769',
     'entries' => [
+        [
+            'version' => '2026.12.11.769',
+            'title' => 'Destinación de docentes a contrata para cubrir cupos',
+            'summary' => 'Agrega una forma de cobertura con docentes a contrata de otros establecimientos que tengan horas justificadas suficientes para el cupo pendiente. Permite consultar, modificar y liberar las horas destinadas.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
+            'published_at' => '2026-12-11',
+        ],
         [
             'version' => '2026.12.11.768',
             'title' => 'Varios establecimientos en una justificación de destinación',

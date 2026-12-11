@@ -37,7 +37,7 @@
                     @if ($esContrata)
                         El reemplazo utiliza horas titulares justificadas entre establecimientos con revisión finalizada.
                     @else
-                        La destinación utiliza horas justificadas entre establecimientos con revisión finalizada.
+                        La destinación utiliza horas justificadas entre establecimientos con revisión finalizada. La opción a contrata muestra a quienes pueden cubrir todas las horas pendientes del cupo.
                         Si quedan horas pendientes, puedes asignar una extensión al mismo titular, hasta completar 44 horas en el SLEP.
                     @endif
                 </div>
