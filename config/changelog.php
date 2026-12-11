@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.11.770',
+    'current_version' => '2026.12.11.771',
     'entries' => [
+        [
+            'version' => '2026.12.11.771',
+            'title' => 'Filtro de comunas al asignar docentes a cupos',
+            'summary' => 'Unifica las abreviaturas SAN PEDRO y STA. JUANA con San Pedro de la Paz y Santa Juana en los filtros de docentes para extensiones, destinaciones y reemplazos.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
+            'published_at' => '2026-12-11',
+        ],
         [
             'version' => '2026.12.11.770',
             'title' => 'Extensión horaria para contratas de otros establecimientos',

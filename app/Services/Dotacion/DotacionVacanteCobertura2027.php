@@ -5,6 +5,7 @@ namespace App\Services\Dotacion;
 use App\Models\DotacionDocenteDistribucion;
 use App\Models\DotacionSobredotacionJustificacion;
 use App\Models\Establecimiento;
+use App\Support\ComunaSlep;
 use App\Support\DotacionDisposicionCupos;
 use App\Support\DotacionDisposicionDatos;
 use App\Support\DotacionEstablecimientoCalculator;
@@ -160,12 +161,11 @@ class DotacionVacanteCobertura2027
             ->whereKeyNot($vacante->establecimiento_id)->get(['id', 'rbd', 'comuna']);
         if (! empty($filtros['comunas'])) {
             // Los grupos de matrícula usan la comuna de la planilla de revisión.
-            $normalizarComuna = fn (string $comuna) => Str::upper(Str::ascii(Str::squish($comuna)));
-            $comunas = array_map($normalizarComuna, $filtros['comunas']);
-            $origenes = $origenes->filter(function ($ee) use ($esContrata, $matriculas, $normalizarComuna, $comunas): bool {
+            $comunas = array_map(ComunaSlep::clave(...), $filtros['comunas']);
+            $origenes = $origenes->filter(function ($ee) use ($esContrata, $matriculas, $comunas): bool {
                 $comuna = $esContrata ? $ee->comuna : $matriculas->get($ee->rbd)?->comuna;
 
-                return in_array($normalizarComuna($comuna ?? ''), $comunas, true);
+                return in_array(ComunaSlep::clave($comuna), $comunas, true);
             });
         }
         $origenes = $origenes->pluck('id')->all();
@@ -210,8 +210,8 @@ class DotacionVacanteCobertura2027
     private function extensiones(Establecimiento $destino, object $vacante, int $saldo, bool $usarCache, array $filtros): Collection
     {
         $bloque = $vacante->bloque;
-        $comunas = $filtros['comunas'] ?? [];
-        $coincideComuna = fn (Establecimiento $ee) => $comunas === [] || in_array($ee->comuna, $comunas, true);
+        $comunas = array_map(ComunaSlep::clave(...), $filtros['comunas'] ?? []);
+        $coincideComuna = fn (Establecimiento $ee) => $comunas === [] || in_array(ComunaSlep::clave($ee->comuna), $comunas, true);
         $elegible = fn (array $docente) => ! $docente['no_renovacion_activa'] && $docente['horas_contrato'] > 0
             && self::centavos($docente['horas_contrato_base']) < 4400
             && $this->compatible($docente, $bloque)

@@ -75,7 +75,7 @@
                                            aria-label="Asignar reemplazo de {{ $docente['nombre'] }} en {{ $bloques[$cupoContrata['bloque']] }}"
                                            data-cobertura-cupo="{{ $cupoContrata['id_modal'] }}" data-cobertura-saldo="{{ $fmt($cupoContrata['saldo'] / 100) }}"
                                            data-cobertura-titulo="Asignar reemplazo de {{ $docente['nombre'] }}"
-                                           data-cobertura-comuna="{{ $ee->comuna }}"
+                                           data-cobertura-comuna="{{ \App\Support\ComunaSlep::clave($ee->comuna) }}"
                                            data-cobertura-referencia="{{ $ee->nombre_establecimiento }} · {{ $bloques[$cupoContrata['bloque']] }}"
                                            data-cobertura-opciones="{{ route('admin.dotacion-establecimiento.disposicion.contratas.cobertura.opciones', $parametros) }}"
                                            data-cobertura-guardar="{{ route('admin.dotacion-establecimiento.disposicion.contratas.cobertura.store', $parametros + ['bloque' => $bloque] + $filtrosCobertura) }}">Asignar reemplazo</a>
