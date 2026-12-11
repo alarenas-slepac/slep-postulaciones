@@ -185,7 +185,7 @@ document.addEventListener('DOMContentLoaded', () => {
         abrir(enlace);
     }));
     grupo.addEventListener('change', () => {
-        if (comunaSugerida && grupo.value === 'destinacion_contrata') {
+        if (comunaSugerida && ['extension', 'destinacion_contrata'].includes(grupo.value)) {
             comunaSugerida = false;
             selectQuery(comunas).val([]).trigger('change.select2');
         }

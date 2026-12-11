@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.11.769',
+    'current_version' => '2026.12.11.770',
     'entries' => [
+        [
+            'version' => '2026.12.11.770',
+            'title' => 'Extensión horaria para contratas de otros establecimientos',
+            'summary' => 'Al asignar un cupo, la extensión horaria incluye a docentes a contrata de otros establecimientos con o sin justificación. Calcula el margen hasta 44 horas en el SLEP contando los contratos y extensiones vigentes.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
+            'published_at' => '2026-12-11',
+        ],
         [
             'version' => '2026.12.11.769',
             'title' => 'Destinación de docentes a contrata para cubrir cupos',

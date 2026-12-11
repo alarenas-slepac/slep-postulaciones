@@ -643,6 +643,70 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
     }
 
     #[DataProvider('bloquesVacantes')]
+    public function test_extension_ofrece_contratas_de_otros_establecimientos_con_y_sin_justificacion(string $bloque): void
+    {
+        $this->habilitarCoberturaVacantes();
+        $this->origen->update(['comuna' => 'Comuna de origen']);
+        $this->destino->update(['comuna' => 'Comuna de destino']);
+        $tercero = Establecimiento::create(['rbd' => 99992, 'cod_estab' => 'EXT-TERCERO',
+            'nombre_establecimiento' => 'Tercer establecimiento sintético', 'comuna' => 'Otra comuna']);
+        $titulo = match ($bloque) {
+            'plan_estudio' => 'Pedagogía en Educación Básica',
+            'parvularia' => 'Pedagogía en Educación de Párvulos',
+            'pie' => 'Pedagogía en Educación Diferencial',
+        };
+        foreach ([
+            [$this->origen, '99000001-K', 'Contrata externa sin justificación', 'CONTRATA', 26.0],
+            [$tercero, '99000001-K', 'Contrata externa sin justificación', 'PLANTA', 10.0],
+            [$this->origen, '99000002-K', 'Contrata externa con justificación', 'CONTRATA', 28.0],
+            [$this->origen, '99000003-K', 'Contrata sin margen', 'CONTRATA', 44.0],
+            [$this->origen, '99000004-K', 'Titular externo', 'PLANTA', 20.0],
+        ] as [$ee, $rut, $nombre, $tipo, $horas]) {
+            DB::table('reemplazos_personal')->insert([
+                'establecimiento_id' => $ee->id, 'rbd' => $ee->rbd, 'rut' => $rut, 'nombre' => $nombre,
+                'tipocontrato' => $tipo, 'anio' => 2026, 'mes' => 11, 'jornada' => $horas,
+                'estatuto' => 'DOCENTE', 'escalafon' => 'DOCENTE', 'row_hash' => 'extension-externa-'.$ee->id.'-'.$rut,
+            ]);
+            DB::table('declaracion_sostenedores')->insert([
+                'rbd' => $ee->rbd, 'rut' => $rut, 'nombres' => $nombre,
+                'nombre_titulo' => $titulo, 'nombre_funcion' => 'DOCENTE', 'estamento' => 'DOCENTE',
+            ]);
+        }
+        DotacionSobredotacionJustificacion::create([
+            'establecimiento_id' => $this->origen->id, 'anio' => 2027, 'docente_rut_normalizado' => '99000002K',
+            'bloque' => $bloque, 'tipo_horas' => 'contrata', 'horas_detectadas' => 28,
+            'justificacion' => 'Justificación sintética para el bloque.',
+        ]);
+        $cupo = $this->vacanteParaCobertura(12, $bloque);
+        $otro = $this->vacanteParaCobertura(12, $bloque);
+        $opciones = fn ($id, array $filtros = []) => $this->url('vacantes.cobertura.opciones', ['cupo' => $id, 'grupo' => 'extension'] + $filtros);
+        $resultado = $this->getJson($opciones($cupo, ['comunas' => ['Comuna de origen']]))
+            ->assertOk()->assertJsonCount(2, 'opciones')->assertJsonPath('horas_pendientes', 1200);
+        $docentes = collect($resultado->json('opciones'))->keyBy('nombre');
+        $sinJustificacion = $docentes['Contrata externa sin justificación'];
+        $this->assertSame(800, $sinJustificacion['horas_maximas']);
+        $this->assertStringContainsString($this->origen->nombre_establecimiento, $sinJustificacion['detalle']);
+        $this->assertSame(1200, $docentes['Contrata externa con justificación']['horas_maximas']);
+        $this->getJson($opciones($cupo, ['comunas' => ['Comuna de destino']]))->assertOk()->assertJsonCount(0, 'opciones');
+
+        $payload = ['grupo' => 'extension', 'opcion' => $sinJustificacion['opcion'], 'horas_pendientes' => 1200];
+        $guardar = $this->url('vacantes.cobertura.store', [$cupo]);
+        $this->postJson($guardar, ['horas' => '8.01'] + $payload)->assertUnprocessable()->assertJsonValidationErrors('horas');
+        $this->post($guardar, ['horas' => '8'] + $payload)->assertRedirect()->assertSessionHasNoErrors();
+        $plan = json_decode(DotacionVacanteCobertura2027::cargarVacante($cupo)->cobertura_2027, true);
+        $this->assertSame('extension', $plan['tipo']);
+        $this->assertSame('99000001K', $plan['rut']);
+        $this->assertEquals(8, $plan['horas']);
+        $this->assertDatabaseCount('dotacion_docente_distribuciones', 0);
+        $this->getJson($opciones($cupo))->assertOk()->assertJsonPath('horas_pendientes', 400);
+        $this->getJson($opciones($otro))->assertOk()->assertJsonMissing(['opcion' => $sinJustificacion['opcion']]);
+        $this->postJson($this->url('vacantes.cobertura.store', [$otro]), ['horas' => '1'] + $payload)
+            ->assertUnprocessable()->assertJsonValidationErrors('opcion');
+        $this->delete($this->url('vacantes.cobertura.destroy', [$cupo]), ['cobertura' => $plan['id']])->assertRedirect();
+        $this->getJson($opciones($otro))->assertOk()->assertJsonFragment(['opcion' => $sinJustificacion['opcion'], 'horas_maximas' => 800]);
+    }
+
+    #[DataProvider('bloquesVacantes')]
     public function test_destina_contrata_de_otro_establecimiento_con_saldo_suficiente_y_permite_ajustar_y_liberar(string $bloque): void
     {
         $this->habilitarCoberturaVacantes();
