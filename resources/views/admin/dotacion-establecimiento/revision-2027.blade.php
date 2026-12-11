@@ -208,7 +208,7 @@
                                             $nombre = $destinacion->antecedente['nombre'] ?? 'Docente a disposición';
                                             $origen = array_intersect_key($destinacion->antecedente, array_flip(['anio', 'origen_id', 'rut', 'bloque', 'tipo_horas']));
                                         @endphp
-                                        <a class="d-block small mt-2" href="{{ route('admin.dotacion-establecimiento.disposicion.gestionar', $origen) }}">{{ $nombre }} · {{ $fmt($destinacion->horas) }} h destinadas</a>
+                                        <a class="d-block small mt-2" href="{{ route('admin.dotacion-establecimiento.disposicion.gestionar', $origen) }}">{{ $nombre }} · {{ $fmt($destinacion->horas) }} h destinadas{{ $destinacion->tipo_horas === 'contrata' ? ' · Contrata' : '' }}</a>
                                     @endforeach
                                     @foreach ($cobertura['planes'] as $plan)
                                         <div class="small mt-2">{{ $plan['nombre'] }} · {{ $fmt($plan['horas']) }} h{{ $plan['tipo'] === 'extension' ? ' de extensión' : '' }}</div>

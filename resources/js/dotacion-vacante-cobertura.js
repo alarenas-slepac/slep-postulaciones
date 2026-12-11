@@ -56,6 +56,7 @@ document.addEventListener('DOMContentLoaded', () => {
         extension: 'Consultando docentes y jornadas en el SLEP…',
         destinacion: 'Consultando justificaciones y horas disponibles…',
         baja: 'Consultando justificaciones y horas disponibles…',
+        destinacion_contrata: 'Consultando contratas con horas suficientes para cubrir el cupo…',
         confianza_adp: 'Consultando las horas pendientes del cupo…',
         nueva: 'Consultando las horas pendientes del cupo…',
     };
@@ -65,6 +66,7 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     let origen;
     let consulta;
+    let comunaSugerida;
 
     const actualizarGuardar = () => {
         guardar.disabled = candidato.disabled || !candidato.value || (!horas.disabled && !horas.validity.valid)
@@ -170,7 +172,8 @@ document.addEventListener('DOMContentLoaded', () => {
         grupo.value = restaurar ? modal.dataset.grupoAnterior : '';
         nivel.value = area.value = pendientes.value = '';
         selectQuery(area).trigger('change.select2');
-        selectQuery(comunas).val(!restaurar && datos.coberturaComuna ? [datos.coberturaComuna] : []).trigger('change.select2');
+        comunaSugerida = !restaurar && Boolean(datos.coberturaComuna);
+        selectQuery(comunas).val(comunaSugerida ? [datos.coberturaComuna] : []).trigger('change.select2');
         if (error) error.hidden = !restaurar;
         cargar(restaurar);
         dialogo.show();
@@ -181,9 +184,19 @@ document.addEventListener('DOMContentLoaded', () => {
         evento.preventDefault();
         abrir(enlace);
     }));
-    grupo.addEventListener('change', cargar);
+    grupo.addEventListener('change', () => {
+        if (comunaSugerida && grupo.value === 'destinacion_contrata') {
+            comunaSugerida = false;
+            selectQuery(comunas).val([]).trigger('change.select2');
+        }
+        cargar();
+    });
     nivel.addEventListener('change', cargar);
-    selectQuery(comunas).add(area).on('change', cargar);
+    selectQuery(comunas).on('change', () => {
+        comunaSugerida = false;
+        cargar();
+    });
+    selectQuery(area).on('change', cargar);
     selectQuery(candidato).on('change', () => actualizarHoras());
     horas.addEventListener('input', actualizarGuardar);
     reintentar.addEventListener('click', cargar);

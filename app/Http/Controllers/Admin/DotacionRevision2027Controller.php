@@ -150,7 +150,7 @@ class DotacionRevision2027Controller extends Controller
         $ajuste = null;
         if ($coberturaDisponible && ($idAjuste = $request->integer('ajustar')) > 0) {
             foreach ($coberturas as $idCupo => $resumen) {
-                $registro = $resumen['destinaciones']->where('tipo_horas', 'titular')->firstWhere('id', $idAjuste);
+                $registro = $resumen['destinaciones']->firstWhere('id', $idAjuste);
                 if (! $registro) {
                     continue;
                 }

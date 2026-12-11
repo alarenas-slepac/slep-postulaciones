@@ -21,11 +21,13 @@ use Illuminate\Validation\ValidationException;
 class DotacionVacanteCobertura2027
 {
     public const CONFIANZA_ADP = 'confianza_adp';
+    public const DESTINACION_CONTRATA = 'destinacion_contrata';
 
     public const GRUPOS = [
         'extension' => 'Extensión horaria en el establecimiento de destino',
         'destinacion' => 'Docentes a disposición de establecimientos que mantienen o aumentan matrícula',
         'baja' => 'Docentes a disposición de establecimientos con matrícula a la baja',
+        self::DESTINACION_CONTRATA => 'Destinación de docente a contrata de otro establecimiento',
         self::CONFIANZA_ADP => 'Cargo de confianza del director ADP',
         'nueva' => 'Nueva contratación 2027',
     ];
@@ -140,25 +142,36 @@ class DotacionVacanteCobertura2027
                 return $this->extensiones($destino, $vacante, $saldo, $usarCache, $filtros);
             }
 
-            return $this->destinaciones($vacante, $grupo, $usarCache, $filtros);
+            return $this->destinaciones($vacante, $grupo, $usarCache, $filtros,
+                saldoMinimo: $grupo === self::DESTINACION_CONTRATA ? $saldo : 1);
         });
     }
 
-    public function destinaciones(object $vacante, string $grupo, bool $usarCache, array $filtros, bool $soloTitulares = false): Collection
+    public function destinaciones(object $vacante, string $grupo, bool $usarCache, array $filtros, bool $soloTitulares = false, int $saldoMinimo = 1): Collection
     {
         if (! DotacionRevisionService::finalizado((int) $vacante->establecimiento_id, 2027)) {
             return collect();
         }
 
-        $matriculas = $this->matricula->porRbd()->whereIn('matricula', $grupo === 'baja' ? ['baja'] : ['sube', 'mantiene']);
+        $esContrata = $grupo === self::DESTINACION_CONTRATA;
+        $matriculas = $this->matricula->porRbd();
+        if (! $esContrata) {
+            $matriculas = $matriculas->whereIn('matricula', $grupo === 'baja' ? ['baja'] : ['sube', 'mantiene']);
+        }
+        $origenes = DocentesDisposicionService::establecimientos(2027)->where('rbd', '>', 0)
+            ->when(! $esContrata, fn ($consulta) => $consulta->whereIn('rbd', $matriculas->keys()))
+            ->whereKeyNot($vacante->establecimiento_id)->get(['id', 'rbd', 'comuna']);
         if (! empty($filtros['comunas'])) {
-            // La nómina de Docentes a disposición muestra la comuna de la planilla de matrícula.
+            // Los grupos de matrícula usan la comuna de la planilla de revisión.
             $normalizarComuna = fn (string $comuna) => Str::upper(Str::ascii(Str::squish($comuna)));
             $comunas = array_map($normalizarComuna, $filtros['comunas']);
-            $matriculas = $matriculas->filter(fn ($registro) => in_array($normalizarComuna($registro->comuna), $comunas, true));
+            $origenes = $origenes->filter(function ($ee) use ($esContrata, $matriculas, $normalizarComuna, $comunas): bool {
+                $comuna = $esContrata ? $ee->comuna : $matriculas->get($ee->rbd)?->comuna;
+
+                return in_array($normalizarComuna($comuna ?? ''), $comunas, true);
+            });
         }
-        $origenes = DocentesDisposicionService::establecimientos()->whereIn('rbd', $matriculas->keys())
-            ->whereKeyNot($vacante->establecimiento_id)->pluck('id')->all();
+        $origenes = $origenes->pluck('id')->all();
         if ($origenes === []) {
             return collect();
         }
@@ -168,19 +181,20 @@ class DotacionVacanteCobertura2027
         // La nómina ya viene ordenada por prelación, antigüedad y nombre.
         return $this->disposicion->listado(2027, $usarCache, $origenes)
             ->where('estado_justificacion', 'Vigente')
-            ->whereIn('rbd', $matriculas->keys())
+            ->when(! $esContrata, fn (Collection $filas) => $filas->whereIn('rbd', $matriculas->keys()))
             ->filter(fn ($fila) => self::bloqueCompatibleParaDestinacion($vacante, $fila, $especial)
-                && (! $soloTitulares || $fila['tipo_horas'] === 'titular')
-                && self::centavos($fila['saldo']) > 0
+                && ($esContrata ? $fila['tipo_horas'] === 'contrata' : (! $soloTitulares || $fila['tipo_horas'] === 'titular'))
+                && self::centavos($fila['saldo']) >= max(1, $saldoMinimo)
                 && (! isset($filtros['nivel']) || ($fila['nivel_ensenanza'] ?? null) === $filtros['nivel'])
                 && (! isset($filtros['area']) || collect($fila['areas_ensenanza'] ?? [])->pluck('id')->contains($filtros['area'])))
-            ->map(function ($fila) use ($vacante, $grupo, $matriculas) {
-                $tendencia = $matriculas[$fila['rbd']]->matricula;
+            ->map(function ($fila) use ($vacante, $grupo, $matriculas, $esContrata) {
+                $tendencia = $matriculas->get($fila['rbd'])?->matricula;
+                $matricula = DotacionMatriculaRevision2027::ETIQUETAS[$tendencia] ?? 'Sin información de matrícula';
                 $bloqueOrigen = $fila['bloque'] !== $vacante->bloque ? ' · Horas de origen: '.DotacionDisposicionDatos::BLOQUES[$fila['bloque']] : '';
 
-                return $fila + ['grupo' => $grupo, 'opcion' => hash('sha256', 'destino|'.$fila['clave']),
+                return $fila + ['grupo' => $grupo, 'opcion' => hash('sha256', ($esContrata ? $grupo : 'destino').'|'.$fila['clave']),
                     'horas_maximas' => self::centavos($fila['saldo']),
-                    'detalle' => $fila['rut'].' · '.$fila['establecimiento'].' · '.DotacionMatriculaRevision2027::ETIQUETAS[$tendencia]
+                    'detalle' => $fila['rut'].' · '.$fila['establecimiento'].' · '.$matricula
                         .' · '.$fila['prelacion'].' · Antigüedad: '.($fila['fecha_antiguedad'] ?: 'sin informar')
                         .' · '.DotacionEstablecimientoCalculator::formatHoras($fila['saldo']).' h disponibles ('.$fila['tipo_horas'].')'.$bloqueOrigen];
             })->values();
@@ -298,7 +312,7 @@ class DotacionVacanteCobertura2027
             // Los formularios previos enviaban únicamente el identificador de la opción.
             $grupos = $grupo !== null ? [$grupo] : match ($opcion) {
                 'nueva', self::CONFIANZA_ADP => [$opcion],
-                default => ['extension', 'destinacion', 'baja'],
+                default => ['extension', 'destinacion', 'baja', self::DESTINACION_CONTRATA],
             };
             $seleccion = null;
             foreach ($grupos as $alternativa) {
@@ -324,7 +338,7 @@ class DotacionVacanteCobertura2027
                 ]);
             }
 
-            if (in_array($tipo, ['destinacion', 'baja'], true)) {
+            if (in_array($tipo, ['destinacion', 'baja', self::DESTINACION_CONTRATA], true)) {
                 $this->disposicion->guardar(array_replace($seleccion, [
                     'destino_id' => $vacante->establecimiento_id, 'horas' => $cantidad / 100,
                     'destino_cupo' => DotacionDisposicionCupos::claveVacante($vacante),
@@ -346,7 +360,7 @@ class DotacionVacanteCobertura2027
     public function ajustarHoras(int $cupo, int $distribucion, array $datos, int $usuario): void
     {
         $vacante = self::cargarVacante($cupo);
-        $registro = self::distribucionesDelCupo($vacante)->where('tipo_horas', 'titular')->findOrFail($distribucion);
+        $registro = self::distribucionesDelCupo($vacante)->findOrFail($distribucion);
         $this->disposicion->guardar(array_replace($datos, [
             'anio' => $registro->anio, 'origen_id' => $registro->origen_id, 'destino_id' => $registro->destino_id,
             'rut' => $registro->docente_rut_normalizado, 'bloque' => $registro->bloque, 'tipo_horas' => $registro->tipo_horas,
