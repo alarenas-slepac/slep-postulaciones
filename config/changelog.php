@@ -6600,6 +6600,7 @@ return [
             'version' => '2026.12.11.765',
             'title' => 'Informe de contratas y vacantes por bloque',
             'summary' => 'Agrega un resumen por bloque con cupos, horas y formas de cobertura, además de las destinaciones, supresiones, renovaciones y no renovaciones docentes. Incluye el detalle por cupo y por docente, filtrable por comuna y establecimiento.',
+            'items' => ['Permite descargar el resumen y el detalle de los tres bloques en un archivo Excel que respeta los filtros aplicados.'],
             'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
             'published_at' => '2026-12-11',
         ],

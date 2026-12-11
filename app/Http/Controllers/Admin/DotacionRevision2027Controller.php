@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Exports\DotacionInformeAula2027Export;
+use App\Exports\DotacionInformeContratasVacantes2027Export;
 use App\Http\Controllers\Controller;
 use App\Models\DotacionDocenteAsignacion;
 use App\Models\DotacionSobredotacionJustificacion;
@@ -76,6 +77,11 @@ class DotacionRevision2027Controller extends Controller
         $informeDotacion = $detalleDotacion = [];
         if ($vista === 'informe-dotacion') {
             $informeDotacion = $informeContratasVacantes->calcular($seleccion);
+            if ($request->boolean('descargar')) {
+                return app(DotacionInformeContratasVacantes2027Export::class)
+                    ->download($informeDotacion, $establecimientos->keyBy('id'), $filtros);
+            }
+
             foreach (['vacantes', 'docentes'] as $grupo) {
                 $detalleDotacion[$grupo] = $this->paginarDetalleInforme($informeDotacion[$bloque][$grupo]['filas'],
                     $request, $filtros, 'pagina_'.$grupo, 'informe-'.$grupo.'-detalle');
