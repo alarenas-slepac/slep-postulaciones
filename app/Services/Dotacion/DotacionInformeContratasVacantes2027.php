@@ -76,7 +76,7 @@ class DotacionInformeContratasVacantes2027
             $planes = collect($cobertura['planes'] ?? []);
             $destinos = $cobertura['destinaciones'] ?? collect();
             $porTipo = $planes->groupBy('tipo')->map->sum('horas');
-            $horas = round((float) $cupo->horas, 2);
+            $horas = round(isset($cobertura['horas_requeridas']) ? $cobertura['horas_requeridas'] / 100 : (float) $cupo->horas, 2);
             $registradas = [
                 'nueva' => $porTipo->get('nueva', 0),
                 DotacionVacanteCobertura2027::CONFIANZA_ADP => $porTipo->get(DotacionVacanteCobertura2027::CONFIANZA_ADP, 0),

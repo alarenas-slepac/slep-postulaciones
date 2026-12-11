@@ -193,13 +193,19 @@
                                 </div>
                             </td>
                             <td class="text-md-end" data-label="Horas por contratar">
-                                <strong class="text-nowrap">{{ $fmt($cupo->horas) }} h</strong>
-                                @if ($cobertura && ($cobertura['planes'] || $cobertura['destinaciones']->isNotEmpty()))
+                                <strong class="text-nowrap">{{ $fmt($cobertura ? $cobertura['horas_requeridas'] / 100 : $cupo->horas) }} h requeridas</strong>
+                                @if ($cobertura)
+                                    @if ($cobertura['horas_requeridas'] < (int) round((float) $cupo->horas * 100))
+                                        <div class="small slep-listing__muted">{{ $fmt($cupo->horas) }} h habilitadas</div>
+                                    @endif
                                     <div class="my-1">
                                         <span class="slep-status-pill slep-status-pill--{{ $cobertura['saldo'] > 0 ? 'warning' : 'success' }}">
-                                            {{ $cobertura['saldo'] > 0 ? $fmt($cobertura['saldo'] / 100).' h pendientes' : 'Cobertura registrada' }}
+                                            {{ $cobertura['saldo'] > 0 ? $fmt($cobertura['saldo'] / 100).' h pendientes de destinar' : 'Cobertura completa' }}
                                         </span>
                                     </div>
+                                    @if ($cobertura['horas_cubiertas'] > 0)
+                                        <div class="small slep-listing__muted">{{ $fmt($cobertura['horas_cubiertas'] / 100) }} h cubiertas</div>
+                                    @endif
                                     @if ($cobertura['exceso'] > 0)
                                         <div class="small slep-listing__muted">{{ $fmt($cobertura['exceso'] / 100) }} h sobre lo requerido</div>
                                     @endif
