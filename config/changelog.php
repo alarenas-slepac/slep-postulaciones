@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.11.765',
+    'current_version' => '2026.12.11.766',
     'entries' => [
+        [
+            'version' => '2026.12.11.766',
+            'title' => 'Descarga de la lámina ejecutiva de contratas y vacantes',
+            'summary' => 'Permite descargar en PowerPoint una lámina editable con los indicadores del informe 2027 por bloque, usando los filtros de comuna y establecimiento aplicados.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
+            'published_at' => '2026-12-11',
+        ],
         [
             'version' => '2026.12.11.765',
             'title' => 'Informe de contratas y vacantes por bloque',

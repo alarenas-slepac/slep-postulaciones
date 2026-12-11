@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Exports\DotacionInformeAula2027Export;
 use App\Exports\DotacionInformeContratasVacantes2027Export;
+use App\Exports\DotacionLaminaContratasVacantes2027Export;
 use App\Http\Controllers\Controller;
 use App\Models\DotacionDocenteAsignacion;
 use App\Models\DotacionSobredotacionJustificacion;
@@ -77,6 +78,10 @@ class DotacionRevision2027Controller extends Controller
         $informeDotacion = $detalleDotacion = [];
         if ($vista === 'informe-dotacion') {
             $informeDotacion = $informeContratasVacantes->calcular($seleccion);
+            if ($request->boolean('descargar_lamina')) {
+                return app(DotacionLaminaContratasVacantes2027Export::class)
+                    ->download($informeDotacion, $establecimientos->keyBy('id'), $filtros);
+            }
             if ($request->boolean('descargar')) {
                 return app(DotacionInformeContratasVacantes2027Export::class)
                     ->download($informeDotacion, $establecimientos->keyBy('id'), $filtros);
