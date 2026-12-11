@@ -11,6 +11,7 @@ use App\Services\Dotacion\DocentesDisposicionService;
 use App\Services\Dotacion\DotacionContrataCobertura2027;
 use App\Services\Dotacion\DotacionDocentesJustificados2027;
 use App\Services\Dotacion\DotacionInformeAula2027;
+use App\Services\Dotacion\DotacionInformeContratasVacantes2027;
 use App\Services\Dotacion\DotacionMatriculaRevision2027;
 use App\Services\Dotacion\DotacionVacanteCobertura2027;
 use App\Services\Dotacion\DotacionVacanteEnsenanza2027;
@@ -32,11 +33,12 @@ class DotacionRevision2027Controller extends Controller
 {
     public function index(Request $request, DotacionVacanteEnsenanza2027 $ensenanza, DocentesDisposicionService $disposicion,
         DotacionContrataCobertura2027 $coberturaContrata, DotacionDocentesJustificados2027 $justificaciones,
-        DotacionMatriculaRevision2027 $matricula, DotacionInformeAula2027 $informeAula)
+        DotacionMatriculaRevision2027 $matricula, DotacionInformeAula2027 $informeAula,
+        DotacionInformeContratasVacantes2027 $informeContratasVacantes)
     {
         $tiposSupresion = DotacionDocentesJustificados2027::TIPOS_SUPRESION;
         $filtros = $request->validate([
-            'vista' => ['nullable', Rule::in(['contratas', 'vacantes', 'justificados', 'variacion-aula'])],
+            'vista' => ['nullable', Rule::in(['contratas', 'vacantes', 'justificados', 'variacion-aula', 'informe-dotacion'])],
             'bloque' => ['nullable', Rule::in(array_keys(DotacionDisposicionDatos::BLOQUES))],
             'comuna' => ['nullable', 'string', 'max:100'],
             'establecimiento_id' => ['nullable', 'integer', 'min:1'],
@@ -71,6 +73,14 @@ class DotacionRevision2027Controller extends Controller
         $ids = $seleccion->pluck('id');
         $escuelas = $asignatura === '' && ! $filtrarJustificados && in_array($vista, ['contratas', 'justificados'], true) ? $base->whereKey($ids->all())->orderBy('comuna')
             ->orderBy('nombre_establecimiento')->orderBy('id')->paginate(8)->appends($filtros) : null;
+        $informeDotacion = $detalleDotacion = [];
+        if ($vista === 'informe-dotacion') {
+            $informeDotacion = $informeContratasVacantes->calcular($seleccion);
+            foreach (['vacantes', 'docentes'] as $grupo) {
+                $detalleDotacion[$grupo] = $this->paginarDetalleInforme($informeDotacion[$bloque][$grupo]['filas'],
+                    $request, $filtros, 'pagina_'.$grupo, 'informe-'.$grupo.'-detalle');
+            }
+        }
         $variacionesAula = [];
         if ($vista === 'variacion-aula') {
             $gruposAula = $informeAula->listado($ids);
@@ -79,13 +89,7 @@ class DotacionRevision2027Controller extends Controller
             }
 
             foreach ($gruposAula as $grupo => $docentes) {
-                $porPagina = 25;
-                $nombrePagina = 'pagina_'.$grupo;
-                $pagina = min(max(1, $request->integer($nombrePagina, 1)), max(1, (int) ceil($docentes->count() / $porPagina)));
-                $variacionesAula[$grupo] = (new LengthAwarePaginator(
-                    $docentes->forPage($pagina, $porPagina)->values(), $docentes->count(), $porPagina, $pagina,
-                    ['path' => $request->url(), 'pageName' => $nombrePagina]
-                ))->appends($filtros)->fragment('variacion-'.$grupo);
+                $variacionesAula[$grupo] = $this->paginarDetalleInforme($docentes, $request, $filtros, 'pagina_'.$grupo, 'variacion-'.$grupo);
             }
         }
         $contratas = collect();
@@ -158,6 +162,7 @@ class DotacionRevision2027Controller extends Controller
             'vista', 'bloque', 'filtros', 'establecimientos', 'escuelas', 'contratas', 'vacantes', 'perfiles',
             'ensenanzaDisponible', 'cupoEditar', 'nivelesEnsenanza', 'opcionesAreas',
             'coberturaDisponible', 'coberturas', 'vacanteAsignar', 'ajuste', 'justificados', 'variacionesAula',
+            'informeDotacion', 'detalleDotacion',
             'contrataDisponible', 'contrataAsignar', 'cuposContrata', 'establecimientosPorMatricula', 'areasJustificados', 'tiposSupresion'
         ) + ['bloques' => DotacionDisposicionDatos::BLOQUES, 'matriculaDisponible' => DotacionMatriculaRevision2027::disponible()]);
     }
@@ -444,6 +449,18 @@ class DotacionRevision2027Controller extends Controller
         return (new LengthAwarePaginator($escuelas->forPage($pagina, $porPagina)->values(), $total, $porPagina, $pagina, [
             'path' => $request->url(),
         ]))->appends($filtros);
+    }
+
+    private function paginarDetalleInforme(Collection $filas, Request $request, array $filtros, string $nombrePagina,
+        string $fragmento): LengthAwarePaginator
+    {
+        $porPagina = 25;
+        $total = $filas->count();
+        $pagina = min(max(1, $request->integer($nombrePagina, 1)), max(1, (int) ceil($total / $porPagina)));
+
+        return (new LengthAwarePaginator($filas->forPage($pagina, $porPagina)->values(), $total, $porPagina, $pagina, [
+            'path' => $request->url(), 'pageName' => $nombrePagina,
+        ]))->appends($filtros)->fragment($fragmento);
     }
 
     private static function normalizarAsignatura(string $nombre): string

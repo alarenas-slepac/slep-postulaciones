@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.10.764',
+    'current_version' => '2026.12.11.765',
     'entries' => [
+        [
+            'version' => '2026.12.11.765',
+            'title' => 'Informe de contratas y vacantes por bloque',
+            'summary' => 'Agrega un resumen por bloque con cupos, horas y formas de cobertura, además de las destinaciones, supresiones, renovaciones y no renovaciones docentes. Incluye el detalle por cupo y por docente, filtrable por comuna y establecimiento.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
+            'published_at' => '2026-12-11',
+        ],
         [
             'version' => '2026.12.10.764',
             'title' => 'Nueva contratación 2027 con docentes disponibles',
