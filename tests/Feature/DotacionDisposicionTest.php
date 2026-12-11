@@ -21,6 +21,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -1166,7 +1167,7 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
     public function test_informe_por_bloque_concilia_cupos_ajustes_y_renovaciones_con_sus_detalles(): void
     {
         $this->habilitarCoberturaVacantes();
-        $comuna = 'Comuna sintética del informe';
+        $comuna = 'Comuna sintética & del informe';
         foreach ([$this->origen, $this->destino] as $escuela) {
             $escuela->update(['comuna' => $comuna]);
         }
@@ -1252,8 +1253,10 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
             ->assertSee('Detalle de cupos · PIE')->assertSee('Destino propuesto sintético')->assertDontSee('Docente de no renovación');
         $filtrosOrigen = $filtros + ['establecimiento_id' => $this->origen->id];
         $urlExcel = $this->url('revision-2027', ['vista' => 'informe-dotacion', 'descargar' => 1] + $filtrosOrigen);
+        $urlLaminaOrigen = $this->url('revision-2027', ['vista' => 'informe-dotacion', 'descargar_lamina' => 1] + $filtrosOrigen);
         $origen = $this->get($this->url('revision-2027', $filtrosOrigen))->assertOk()
-            ->assertSee('Descargar informe Excel')->assertSee('href="'.e($urlExcel).'"', false);
+            ->assertSee('Descargar informe Excel')->assertSee('href="'.e($urlExcel).'"', false)
+            ->assertSee('Descargar lámina PowerPoint')->assertSee('href="'.e($urlLaminaOrigen).'"', false);
         $this->assertSame(0, $origen->viewData('detalleDotacion')['vacantes']->total());
         $this->assertSame(4, $origen->viewData('detalleDotacion')['docentes']->total());
         $vacio = $this->get($this->url('revision-2027', ['vista' => 'informe-dotacion', 'comuna' => 'Comuna sin coincidencias']))->assertOk();
@@ -1290,6 +1293,46 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         } finally {
             $libro->disconnectWorksheets();
         }
+
+        $descargaLamina = $this->get($this->url('revision-2027', $filtros + ['descargar_lamina' => 1, 'bloque' => 'pie', 'pagina_vacantes' => 99]));
+        $lamina = $this->xmlLamina($descargaLamina);
+        $this->assertSame($comuna, $lamina->evaluate("string(//p:sp[p:nvSpPr/p:cNvPr[@name='Alcance']]//a:t)"));
+        $this->assertSame('62,3 %', $lamina->evaluate("string(//p:sp[p:nvSpPr/p:cNvPr[@name='Cobertura horaria']]//a:t)"));
+        $this->assertSame('5 / 53', $lamina->evaluate('string((//a:tbl)[1]/a:tr[2]/a:tc[5]//a:t)'));
+        $this->assertSame('1 / 3', $lamina->evaluate('string((//a:tbl)[1]/a:tr[8]/a:tc[2]//a:t)'));
+        $this->assertSame('3 / 20', $lamina->evaluate('string((//a:tbl)[1]/a:tr[8]/a:tc[5]//a:t)'));
+        $this->assertSame('1 / 8', $lamina->evaluate('string((//a:tbl)[2]/a:tr[8]/a:tc[5]//a:t)'));
+        $this->assertStringNotContainsString('99000001K', $lamina->evaluate('string(//p:sld)'));
+
+        $laminaOrigen = $this->xmlLamina($this->get($urlLaminaOrigen));
+        $this->assertStringContainsString($this->origen->nombre_establecimiento,
+            $laminaOrigen->evaluate("string(//p:sp[p:nvSpPr/p:cNvPr[@name='Alcance']]//a:t)"));
+        $this->assertSame('0 / 0', $laminaOrigen->evaluate('string((//a:tbl)[1]/a:tr[2]/a:tc[5]//a:t)'));
+        $this->assertSame('Sin horas de cupos en la selección',
+            $laminaOrigen->evaluate("string(//p:sp[p:nvSpPr/p:cNvPr[@name='Base del porcentaje']]//a:t)"));
+    }
+
+    private function xmlLamina(TestResponse $respuesta): \DOMXPath
+    {
+        $respuesta->assertOk()->assertDownload('lamina_ejecutiva_contratas_vacantes_2027.pptx')
+            ->assertHeader('X-Content-Type-Options', 'nosniff');
+        $this->assertStringContainsString('no-store', $respuesta->headers->get('Cache-Control'));
+        $archivo = 'lamina-del-informe.pptx';
+        Storage::disk('local')->put($archivo, $respuesta->streamedContent());
+        $paquete = new \ZipArchive;
+        $this->assertTrue($paquete->open(Storage::disk('local')->path($archivo)));
+        $doc = new \DOMDocument;
+        try {
+            $this->assertTrue($doc->loadXML($paquete->getFromName('ppt/slides/slide1.xml'), LIBXML_NONET));
+            $this->assertFalse($paquete->getFromName('ppt/slides/slide2.xml'));
+        } finally {
+            $paquete->close();
+        }
+        $xpath = new \DOMXPath($doc);
+        $xpath->registerNamespace('p', 'http://schemas.openxmlformats.org/presentationml/2006/main');
+        $xpath->registerNamespace('a', 'http://schemas.openxmlformats.org/drawingml/2006/main');
+
+        return $xpath;
     }
 
     public function test_justificados_compara_aula_2026_y_2027_aunque_se_quiten_las_asignaciones(): void

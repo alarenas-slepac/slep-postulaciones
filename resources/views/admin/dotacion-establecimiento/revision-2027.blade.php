@@ -104,6 +104,12 @@
             @endif
             <input type="hidden" name="bloque" value="{{ $bloque }}">
             <div class="slep-listing__filter-actions justify-content-end">
+                @if ($vista === 'informe-dotacion')
+                    <a class="slep-listing__button slep-listing__button--secondary"
+                       href="{{ route($ruta, ['vista' => $vista, 'descargar_lamina' => 1] + \Illuminate\Support\Arr::only($filtros, ['comuna', 'establecimiento_id'])) }}">
+                        <i class="bi bi-file-earmark-ppt" aria-hidden="true"></i> Descargar lámina PowerPoint
+                    </a>
+                @endif
                 @if (in_array($vista, ['variacion-aula', 'informe-dotacion'], true))
                     <a class="slep-listing__button slep-listing__button--secondary"
                        href="{{ route($ruta, ['vista' => $vista, 'descargar' => 1] + \Illuminate\Support\Arr::only($filtros, ['comuna', 'establecimiento_id'])) }}">
