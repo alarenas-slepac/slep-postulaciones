@@ -652,6 +652,56 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
     }
 
     #[DataProvider('bloquesVacantes')]
+    public function test_cobertura_y_pendientes_usan_las_horas_asignadas_al_cupo(string $bloque): void
+    {
+        $this->habilitarCoberturaVacantes();
+        $cupo = $this->vacanteParaCobertura(7, $bloque);
+        $sinAsignaciones = $this->vacanteParaCobertura(7, $bloque);
+        $plan = ['id' => (string) Str::uuid(), 'tipo' => 'extension', 'nombre' => 'Docente de prueba', 'horas' => 5];
+        DB::table('dotacion_contrata_habilitaciones')->where('id', $cupo)->update(['cobertura_2027' => json_encode($plan)]);
+        $asignacion = [
+            'establecimiento_id' => $this->destino->id, 'anio' => 2027, 'estado' => 'activa',
+            'docente_rut' => 'VACANTE-'.$cupo, 'docente_rut_normalizado' => 'VACANTE_'.$cupo,
+            'tipo_asignacion' => match ($bloque) {
+                'plan_estudio' => 'plan_estudio',
+                'parvularia' => 'acompanamiento_parvularia',
+                'pie' => 'pie_educadora_diferencial',
+            },
+            'asignatura_nombre' => 'Asignación sintética', 'horas_contrato' => 5,
+        ];
+        foreach ([[], ['estado' => 'anulada'], ['anio' => 2026], ['establecimiento_id' => $this->origen->id]] as $atributos) {
+            DotacionDocenteAsignacion::create($atributos + $asignacion);
+        }
+
+        $filtros = ['establecimiento_id' => $this->destino->id, 'bloque' => $bloque];
+        $lista = $this->url('revision-2027', ['vista' => 'vacantes'] + $filtros);
+        $opciones = fn ($id) => $this->url('vacantes.cobertura.opciones', ['cupo' => $id, 'grupo' => 'nueva']);
+        $guardar = $this->url('vacantes.cobertura.store', [$cupo]);
+        $respuesta = $this->get($lista)->assertOk()->assertSee('5 h requeridas')->assertSee('7 h habilitadas')
+            ->assertSee('5 h cubiertas')->assertSee('Cobertura completa')->assertSee('7 h pendientes de destinar')
+            ->assertDontSee('id="asignar-vacante-'.$cupo.'"', false);
+        $this->assertSame(0, $respuesta->viewData('coberturas')[$cupo]['saldo']);
+        $this->getJson($opciones($cupo))->assertOk()->assertJsonPath('horas_pendientes', 0)->assertJsonCount(0, 'opciones');
+        $this->getJson($opciones($sinAsignaciones))->assertOk()->assertJsonPath('horas_pendientes', 700);
+
+        $informe = $this->get($this->url('revision-2027', ['vista' => 'informe-dotacion'] + $filtros))->assertOk()->viewData('informeDotacion');
+        $fila = $informe[$bloque]['vacantes']['filas']->firstWhere('id', $cupo);
+        $this->assertSame(5.0, $fila['horas']);
+        $this->assertSame(0.0, $fila['sin_cobertura']);
+
+        DB::table('dotacion_contrata_habilitaciones')->where('id', $cupo)
+            ->update(['cobertura_2027' => json_encode(array_replace($plan, ['horas' => 3]))]);
+        $this->get($lista)->assertOk()->assertSee('2 h pendientes de destinar')->assertSee('id="asignar-vacante-'.$cupo.'"', false);
+        $this->getJson($opciones($cupo))->assertOk()->assertJsonPath('horas_pendientes', 200)->assertJsonPath('opciones.0.horas_maximas', 200);
+        $this->postJson($guardar, ['grupo' => 'nueva', 'opcion' => 'nueva', 'horas_pendientes' => 400])
+            ->assertUnprocessable()->assertJsonValidationErrors('opcion');
+        $this->post($guardar, ['grupo' => 'nueva', 'opcion' => 'nueva', 'horas_pendientes' => 200])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->getJson($opciones($cupo))->assertOk()->assertJsonPath('horas_pendientes', 0);
+        $this->assertDatabaseHas('dotacion_contrata_habilitaciones', ['id' => $cupo, 'horas' => 7]);
+    }
+
+    #[DataProvider('bloquesVacantes')]
     public function test_extension_ofrece_contratas_de_otros_establecimientos_con_y_sin_justificacion(string $bloque): void
     {
         $this->habilitarCoberturaVacantes();

@@ -20,32 +20,42 @@ class DotacionVacanteEnsenanza2027
         return Schema::hasColumn(self::TABLA, 'ensenanza_revision');
     }
 
-    public function paraCupos(Collection $cupos): Collection
+    public static function asignacionesPorCupo(Collection $cupos, bool $incluirCursos = false): Collection
     {
-        $asignadas = collect();
-        if ($cupos->isNotEmpty() && Schema::hasTable('dotacion_docente_asignaciones')) {
-            $ruts = $cupos->map(fn ($cupo) => ContratacionHabilitacionService::rutVirtual((int) $cupo->id));
-            $hayCursos = Schema::hasTable('establecimiento_cursos') && Schema::hasTable('cursos');
-            $asignadas = DotacionDocenteAsignacion::query()
-                ->where('anio', 2027)->where('estado', 'activa')
-                ->where('tipo_asignacion', '!=', 'reserva_no_normativa')
-                ->whereIn('establecimiento_id', $cupos->pluck('establecimiento_id')->unique())
-                ->where(fn ($q) => $q->whereIn('docente_rut_normalizado', $ruts->map(DotacionEstablecimientoCalculator::normalizeRut(...)))
-                    ->orWhereIn('docente_rut', $ruts))
-                ->where(fn ($q) => $q->where('horas_contrato', '>', 0)->orWhere('horas_plan_pedagogicas', '>', 0))
-                ->when($hayCursos, fn ($q) => $q->with('establecimientoCurso.curso'))
-                ->when($hayCursos && Schema::hasTable('dotacion_curso_combinado_miembros'),
-                    fn ($q) => $q->with('cursoCombinado.miembros.curso.curso'))
-                ->orderBy('id')->get()
-                ->filter(fn ($fila) => DotacionAsignacionCalculator::coverageEstamento($fila) === 'docente')
-                ->groupBy(fn ($fila) => $fila->establecimiento_id.'|'.DotacionEstablecimientoCalculator::normalizeRut(
-                    $fila->docente_rut_normalizado ?: $fila->docente_rut
-                ));
+        if ($cupos->isEmpty() || ! Schema::hasTable('dotacion_docente_asignaciones')) {
+            return collect();
         }
 
+        $ruts = $cupos->map(fn ($cupo) => ContratacionHabilitacionService::rutVirtual((int) $cupo->id));
+        $identidades = $ruts->map(DotacionEstablecimientoCalculator::normalizeRut(...));
+        $rutsHistoricos = $ruts->concat($identidades);
+        $hayCursos = $incluirCursos && Schema::hasTable('establecimiento_cursos') && Schema::hasTable('cursos');
+        $asignaciones = DotacionDocenteAsignacion::query()
+            ->whereIn('anio', $cupos->pluck('anio')->unique())->where('estado', 'activa')
+            ->where('tipo_asignacion', '!=', 'reserva_no_normativa')
+            ->whereIn('establecimiento_id', $cupos->pluck('establecimiento_id')->unique())
+            ->where(fn ($q) => $q->whereIn('docente_rut_normalizado', $rutsHistoricos)->orWhereIn('docente_rut', $rutsHistoricos))
+            ->where(fn ($q) => $q->where('horas_contrato', '>', 0)->orWhere('horas_plan_pedagogicas', '>', 0))
+            ->when($hayCursos, fn ($q) => $q->with('establecimientoCurso.curso'))
+            ->when($hayCursos && Schema::hasTable('dotacion_curso_combinado_miembros'),
+                fn ($q) => $q->with('cursoCombinado.miembros.curso.curso'))
+            ->orderBy('id')->get()
+            ->filter(fn ($fila) => DotacionAsignacionCalculator::coverageEstamento($fila) === 'docente')
+            ->groupBy(fn ($fila) => $fila->establecimiento_id.'|'.$fila->anio.'|'.DotacionEstablecimientoCalculator::normalizeRut(
+                $fila->docente_rut_normalizado ?: $fila->docente_rut
+            ));
+
+        return $cupos->mapWithKeys(fn ($cupo, $indice) => [
+            $cupo->id => $asignaciones->get($cupo->establecimiento_id.'|'.$cupo->anio.'|'.$identidades[$indice], collect()),
+        ]);
+    }
+
+    public function paraCupos(Collection $cupos, ?Collection $asignadas = null): Collection
+    {
+        $asignadas ??= self::asignacionesPorCupo($cupos, incluirCursos: true);
+
         return $cupos->mapWithKeys(function ($cupo) use ($asignadas): array {
-            $rut = DotacionEstablecimientoCalculator::normalizeRut(ContratacionHabilitacionService::rutVirtual((int) $cupo->id));
-            $referencias = $this->referencias($asignadas->get($cupo->establecimiento_id.'|'.$rut, collect()));
+            $referencias = $this->referencias($asignadas->get($cupo->id, collect()));
             $perfil = self::perfilGuardado($cupo);
 
             return [$cupo->id => $referencias + [

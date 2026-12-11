@@ -224,7 +224,7 @@ class DocentesDisposicionService
             $referencias = [$vacante->bloque => ['detalles' => [[
                 'persona' => DotacionDisposicionCupos::identidadVacante($vacante), 'tipo' => 'cupos',
                 'nombre' => 'Docente por contratar #'.$vacante->id, 'titulo' => $vacante->titulo ?? 'Sin título informado',
-                'horas' => (float) $vacante->horas,
+                'horas' => DotacionVacanteCobertura2027::horasRequeridas(collect([$vacante]))[$vacante->id] / 100,
             ]]]];
         } elseif ($reemplazoContrata) {
             $referencias = DotacionDisposicionDatos::referenciasContratas($destino, DotacionEstablecimientoCalculator::docentes($destino, $anio), $anio);

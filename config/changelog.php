@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.11.771',
+    'current_version' => '2026.12.11.772',
     'entries' => [
+        [
+            'version' => '2026.12.11.772',
+            'title' => 'Horas requeridas y pendientes de cobertura en los cupos',
+            'summary' => 'Calcula la cobertura según las horas efectivamente asignadas al cupo, hasta las habilitadas. Muestra las horas cubiertas y pendientes de destinar, y usa el mismo saldo para asignar docentes y emitir el informe.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
+            'published_at' => '2026-12-11',
+        ],
         [
             'version' => '2026.12.11.771',
             'title' => 'Filtro de comunas al asignar docentes a cupos',

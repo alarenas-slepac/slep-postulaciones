@@ -139,13 +139,15 @@ class DotacionRevision2027Controller extends Controller
                 ->where('cupo.anio', 2027)->where('cupo.bloque', $bloque)->whereIn('cupo.establecimiento_id', $ids)
                 ->orderBy('ee.comuna')->orderBy('ee.nombre_establecimiento')->orderBy('cupo.id')->paginate(30, ['cupo.*'])->appends($filtros)
             : null;
-        $perfiles = $ensenanza->paraCupos($vacantes?->getCollection() ?? collect());
+        $cuposVacantes = $vacantes?->getCollection() ?? collect();
+        $asignacionesVacantes = DotacionVacanteEnsenanza2027::asignacionesPorCupo($cuposVacantes, incluirCursos: true);
+        $perfiles = $ensenanza->paraCupos($cuposVacantes, $asignacionesVacantes);
         $ensenanzaDisponible = $vacantes !== null && DotacionVacanteEnsenanza2027::disponible();
         $cupoEditar = $ensenanzaDisponible ? $vacantes->getCollection()->firstWhere('id', $request->integer('editar')) : null;
         $nivelesEnsenanza = DotacionSobredotacionJustificacion::NIVELES_ENSENANZA;
         $opcionesAreas = $cupoEditar ? DotacionVacanteEnsenanza2027::opcionesAreas($perfiles[$cupoEditar->id]['areas']) : collect();
         $coberturaDisponible = $vacantes !== null && DotacionVacanteCobertura2027::disponible();
-        $coberturas = $coberturaDisponible ? DotacionVacanteCobertura2027::resumen($vacantes->getCollection()) : collect();
+        $coberturas = $coberturaDisponible ? DotacionVacanteCobertura2027::resumen($cuposVacantes, $asignacionesVacantes) : collect();
         $vacanteAsignar = $coberturaDisponible ? $vacantes->getCollection()->firstWhere('id', $request->integer('asignar')) : null;
         $ajuste = null;
         if ($coberturaDisponible && ($idAjuste = $request->integer('ajustar')) > 0) {

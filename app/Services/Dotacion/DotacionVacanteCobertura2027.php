@@ -6,6 +6,7 @@ use App\Models\DotacionDocenteDistribucion;
 use App\Models\DotacionSobredotacionJustificacion;
 use App\Models\Establecimiento;
 use App\Support\ComunaSlep;
+use App\Support\DotacionContratoPlanCalculator;
 use App\Support\DotacionDisposicionCupos;
 use App\Support\DotacionDisposicionDatos;
 use App\Support\DotacionEstablecimientoCalculator;
@@ -82,7 +83,21 @@ class DotacionVacanteCobertura2027
             : collect();
     }
 
-    public static function resumen(Collection $cupos): Collection
+    /** Horas por cubrir por ID de cupo, en centésimas de hora. */
+    public static function horasRequeridas(Collection $cupos, ?Collection $asignaciones = null): Collection
+    {
+        $asignaciones ??= DotacionVacanteEnsenanza2027::asignacionesPorCupo($cupos);
+
+        return $cupos->mapWithKeys(function ($cupo) use ($asignaciones): array {
+            $habilitadas = self::centavos($cupo->horas);
+            $asignadas = self::centavos(DotacionContratoPlanCalculator::consolidar($asignaciones->get($cupo->id, collect()))
+                ->sum('horas_contrato'));
+
+            return [$cupo->id => $asignadas > 0 ? min($asignadas, $habilitadas) : $habilitadas];
+        });
+    }
+
+    public static function resumen(Collection $cupos, ?Collection $asignaciones = null): Collection
     {
         if ($cupos->isEmpty() || ! Schema::hasTable('dotacion_docente_distribuciones')) {
             return collect();
@@ -92,15 +107,18 @@ class DotacionVacanteCobertura2027
             ->whereIn('destino_id', $cupos->pluck('establecimiento_id')->unique())->whereNull('anulada_at')->get()
             ->groupBy(fn ($registro) => $registro->anio.'|'.$registro->destino_id.'|'.data_get($registro->antecedente, 'destino_cupo.clave'));
 
-        return $cupos->mapWithKeys(function ($cupo) use ($destinaciones) {
+        $horasRequeridas = self::horasRequeridas($cupos, $asignaciones);
+
+        return $cupos->mapWithKeys(function ($cupo) use ($destinaciones, $horasRequeridas) {
             $planes = self::planes($cupo);
             $clave = $cupo->anio.'|'.$cupo->establecimiento_id.'|'.DotacionDisposicionCupos::claveVacante($cupo);
             $registros = $destinaciones->get($clave, collect());
             $cubiertas = self::centavos($registros->sum('horas') + array_sum(array_column($planes, 'horas')));
-            $requeridas = self::centavos($cupo->horas);
+            $requeridas = $horasRequeridas[$cupo->id];
 
             return [$cupo->id => [
                 'planes' => $planes, 'destinaciones' => $registros,
+                'horas_requeridas' => $requeridas, 'horas_cubiertas' => min($requeridas, $cubiertas),
                 'saldo' => max(0, $requeridas - $cubiertas), 'exceso' => max(0, $cubiertas - $requeridas),
             ]];
         });
