@@ -336,6 +336,7 @@ class DotacionEstablecimientoController extends Controller
         $decisionJustificacionDisponible = $justificacionesSobredotacionTableReady && $tab === 'sobredotacion'
             && DotacionSobredotacionJustificacion::decisionDisponible();
         $destinoJustificacionDisponible = $decisionJustificacionDisponible && DotacionSobredotacionJustificacion::destinoDisponible();
+        $variosDestinosJustificacion = $destinoJustificacionDisponible && DotacionSobredotacionJustificacion::variosDestinosDisponibles();
         $canManageJustificacionesSobredotacion = in_array($activeRole, ['admin', 'funcionario_directivo_estab', 'supervisor_plani'], true);
         $justificacionesSobredotacion = $justificacionesSobredotacionTableReady && $canViewSobredotacion
             ? DotacionSobredotacionJustificacion::registrosPara((int) $establecimiento->id, $anio)
@@ -402,6 +403,7 @@ class DotacionEstablecimientoController extends Controller
             'ensenanzaJustificacionDisponible' => $ensenanzaJustificacionDisponible,
             'decisionJustificacionDisponible' => $decisionJustificacionDisponible,
             'destinoJustificacionDisponible' => $destinoJustificacionDisponible,
+            'variosDestinosJustificacion' => $variosDestinosJustificacion,
             'destinosJustificacion' => $destinoJustificacionDisponible && $canManageJustificacionesSobredotacion
                 ? DocentesDisposicionService::establecimientos()->whereKeyNot($establecimiento->id)
                     ->orderBy('nombre_establecimiento')->orderBy('rbd')->get(['id', 'nombre_establecimiento', 'rbd', 'comuna'])

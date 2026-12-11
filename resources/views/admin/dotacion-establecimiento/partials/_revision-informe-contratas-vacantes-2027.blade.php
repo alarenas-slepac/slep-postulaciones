@@ -169,7 +169,7 @@
                         </td>
                         <td data-label="Destinos">
                             @foreach ($docente['propuestas'] as $propuesta)
-                                <div>{{ $propuesta['nombre'] }} · {{ $fmt($propuesta['horas']) }} h propuestas</div>
+                                <div>{{ $propuesta['nombre'] }} · {{ $propuesta['horas'] === null ? 'Horas por definir' : $fmt($propuesta['horas']).' h propuestas' }}</div>
                             @endforeach
                             @foreach ($docente['destinos'] as $destino)
                                 <div>{{ $referenciaEe($destino->destino_id) }} · {{ $fmt($destino->horas) }} h registradas</div>

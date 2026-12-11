@@ -93,7 +93,7 @@
                 </td>
                 <td class="w-25" data-label="Destinaciones registradas">
                     @foreach ($docente['destinos_propuestos'] as $propuesta)
-                        <div class="small mb-2">Destino propuesto · {{ $propuesta['nombre'] }}<br>{{ $fmt($propuesta['horas']) }} h {{ $tiposHoras[$propuesta['tipo_horas']] }}</div>
+                        <div class="small mb-2">Destino propuesto · {{ $propuesta['nombre'] }}<br>{{ $propuesta['horas'] === null ? 'Horas por definir' : $fmt($propuesta['horas']).' h '.$tiposHoras[$propuesta['tipo_horas']] }}</div>
                     @endforeach
                     @forelse ($docente['destinaciones'] as $registro)
                         @php
