@@ -223,7 +223,7 @@
                                                href="{{ route($ruta, $filtrosVacantes + ['asignar' => $cupo->id]) }}#vacante-{{ $cupo->id }}"
                                                aria-label="Asignar docente al cupo {{ $cupo->id }}" aria-haspopup="dialog"
                                                data-cobertura-cupo="{{ $cupo->id }}" data-cobertura-saldo="{{ $fmt($cobertura['saldo'] / 100) }}"
-                                               data-cobertura-comuna="{{ $ee->comuna }}"
+                                               data-cobertura-comuna="{{ \App\Support\ComunaSlep::clave($ee->comuna) }}"
                                                data-cobertura-referencia="{{ $ee->nombre_establecimiento }} · {{ $bloques[$cupo->bloque] }}"
                                                data-cobertura-opciones="{{ route('admin.dotacion-establecimiento.disposicion.vacantes.cobertura.opciones', ['cupo' => $cupo->id]) }}"
                                                data-cobertura-guardar="{{ route('admin.dotacion-establecimiento.disposicion.vacantes.cobertura.store', ['cupo' => $cupo->id] + $filtrosCobertura) }}">Asignar docente</a>

@@ -2,7 +2,8 @@
     $esContrata = $vista === 'contratas';
     $cupoInicial = $esContrata ? ($contrataAsignar['id_modal'] ?? null) : $vacanteAsignar?->id;
     $gruposCobertura = $esContrata ? \App\Services\Dotacion\DotacionContrataCobertura2027::grupos() : \App\Services\Dotacion\DotacionVacanteCobertura2027::GRUPOS;
-    $comunasCobertura = $establecimientos->pluck('comuna')->filter()->unique()->values();
+    $comunasCobertura = $establecimientos->pluck('comuna')->map(\App\Support\ComunaSlep::nombre(...))->filter()
+        ->mapWithKeys(fn ($comuna) => [\App\Support\ComunaSlep::clave($comuna) => $comuna])->sort();
     $areasCobertura = \App\Models\DotacionSobredotacionJustificacion::areasDocentesActivas();
     $valorAnterior = fn ($campo) => $cupoInicial && is_scalar(old($campo)) ? old($campo) : '';
 @endphp
@@ -48,8 +49,8 @@
                         <div class="col-12">
                             <label class="form-label" for="vacante-cobertura-comunas">Comunas</label>
                             <select class="form-select" id="vacante-cobertura-comunas" multiple data-slep-select="search" aria-describedby="vacante-cobertura-comunas-ayuda">
-                                @foreach ($comunasCobertura as $comuna)
-                                    <option value="{{ $comuna }}">{{ $comuna }}</option>
+                                @foreach ($comunasCobertura as $claveComuna => $comuna)
+                                    <option value="{{ $claveComuna }}">{{ $comuna }}</option>
                                 @endforeach
                             </select>
                             <div class="form-text" id="vacante-cobertura-comunas-ayuda">Puedes escoger varias comunas. Si dejas el filtro vacío, se consultan todas.</div>

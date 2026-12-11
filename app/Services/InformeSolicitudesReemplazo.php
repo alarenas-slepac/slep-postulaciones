@@ -4,12 +4,12 @@ namespace App\Services;
 
 use App\Models\SolicitudReemplazo;
 use App\Support\ClasificacionSolicitudReemplazo;
+use App\Support\ComunaSlep;
 use App\Support\DiasCalendario;
 use App\Support\TipoReemplazo;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Str;
 
 final class InformeSolicitudesReemplazo
 {
@@ -152,13 +152,6 @@ final class InformeSolicitudesReemplazo
 
     public static function comuna(?string $valor): string
     {
-        $nombre = Str::squish((string) $valor);
-
-        return match (Str::lower(Str::ascii($nombre))) {
-            '' => 'Sin comuna informada',
-            'san pedro', 'san pedro de la paz' => 'San Pedro de la Paz',
-            'sta. juana', 'sta juana', 'santa juana' => 'Santa Juana',
-            default => Str::title($nombre),
-        };
+        return ComunaSlep::nombre($valor) ?? 'Sin comuna informada';
     }
 }

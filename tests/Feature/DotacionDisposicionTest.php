@@ -399,7 +399,7 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         $this->destino->update(['comuna' => 'Comuna de destino']);
         $this->get($this->url('revision-2027', ['vista' => 'vacantes', 'asignar' => $id]))->assertOk()
             ->assertSeeInOrder(array_values(DotacionVacanteCobertura2027::GRUPOS))
-            ->assertSee('data-cobertura-comuna="Comuna de destino"', false)->assertDontSee('Titular disponible')->assertDontSee('Contrata disponible');
+            ->assertSee('data-cobertura-comuna="comuna de destino"', false)->assertDontSee('Titular disponible')->assertDontSee('Contrata disponible');
         $this->app->make(DotacionDisposicionDatos::class)->shouldNotHaveReceived('datos');
         $extension = $this->getJson($this->url('vacantes.cobertura.opciones', ['cupo' => $id, 'grupo' => 'extension', 'comunas' => ['Comuna de destino']]))
             ->assertOk()->assertJsonPath('horas_pendientes', 1200)->assertJsonCount(3, 'opciones');
@@ -452,23 +452,24 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         $this->habilitarCoberturaVacantes();
         (require database_path('migrations/2026_01_30_173934_create_areas_desempeno_tables.php'))->up();
         $area = DB::table('areas_desempeno')->insertGetId(['nombre' => 'Matemática', 'estamento' => 'docente']);
-        $this->origen->update(['comuna' => 'Comuna A']);
-        $this->destino->update(['comuna' => 'Comuna A']);
-        $baja = Establecimiento::create(['rbd' => 99992, 'cod_estab' => 'COB-BAJA', 'nombre_establecimiento' => 'Origen a la baja', 'comuna' => 'Comuna B']);
-        $sube = Establecimiento::create(['rbd' => 99993, 'cod_estab' => 'COB-SUBE', 'nombre_establecimiento' => 'Origen que sube', 'comuna' => 'Comuna B']);
+        $this->origen->update(['comuna' => 'San Pedro de la Paz']);
+        $this->destino->update(['comuna' => 'SAN PEDRO']);
+        $baja = Establecimiento::create(['rbd' => 99992, 'cod_estab' => 'COB-BAJA', 'nombre_establecimiento' => 'Origen a la baja', 'comuna' => 'STA. JUANA']);
+        $sube = Establecimiento::create(['rbd' => 99993, 'cod_estab' => 'COB-SUBE', 'nombre_establecimiento' => 'Origen que sube', 'comuna' => 'Santa Juana']);
         foreach ([$this->origen, $this->destino, $baja, $sube] as $ee) {
             app(DotacionRevisionService::class)->finalizar($ee->id, 2027, auth()->id());
         }
         DB::table('dotacion_matricula_revision_2027')->insert([
-            ['rbd' => $this->origen->rbd, 'comuna' => 'Comuna A', 'equipo' => 'UATP', 'matricula' => 'mantiene'],
-            ['rbd' => $baja->rbd, 'comuna' => 'Comuna B', 'equipo' => 'UATP', 'matricula' => 'baja'],
-            ['rbd' => $sube->rbd, 'comuna' => 'Comuna B', 'equipo' => 'UATP', 'matricula' => 'sube'],
+            ['rbd' => $this->origen->rbd, 'comuna' => 'San Pedro de la Paz', 'equipo' => 'UATP', 'matricula' => 'mantiene'],
+            ['rbd' => $baja->rbd, 'comuna' => 'Santa Juana', 'equipo' => 'UATP', 'matricula' => 'baja'],
+            ['rbd' => $sube->rbd, 'comuna' => 'Sta Juana', 'equipo' => 'UATP', 'matricula' => 'sube'],
         ]);
         $this->fuentes = [
             $this->fila(['anio' => 2027, 'rut' => '99000001K', 'nombre' => 'Titular antigua', 'prioridad' => 3, 'fecha_antiguedad' => '2000-01-01',
                 'nivel_ensenanza' => 'basica', 'areas_ensenanza' => [['id' => $area, 'nombre' => 'Matemática']]]),
             $this->fila(['anio' => 2027, 'rut' => '99000002K', 'nombre' => 'Titular reciente', 'prioridad' => 3, 'fecha_antiguedad' => '2012-01-01']),
-            $this->fila(['anio' => 2027, 'rut' => '99000003K', 'nombre' => 'Contrata con prelación posterior', 'prioridad' => 5, 'fecha_antiguedad' => '1998-01-01']),
+            $this->fila(['anio' => 2027, 'rut' => '99000003K', 'nombre' => 'Contrata con prelación posterior', 'tipo_horas' => 'contrata',
+                'prioridad' => 5, 'fecha_antiguedad' => '1998-01-01']),
             $this->fila(['anio' => 2027, 'rut' => '99000004K', 'nombre' => 'Docente de matrícula a la baja', 'origen_id' => $baja->id, 'rbd' => $baja->rbd, 'prioridad' => 2]),
             $this->fila(['anio' => 2027, 'rut' => '99000005K', 'nombre' => 'Docente con saldo parcial', 'horas' => 8]),
             $this->fila(['anio' => 2027, 'rut' => '99000006K', 'nombre' => 'Bloque diferente', 'bloque' => 'pie']),
@@ -479,15 +480,23 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         $id = $this->vacanteParaCobertura(12);
         $otro = $this->vacanteParaCobertura(12);
         $url = fn ($grupo, $filtros = []) => $this->url('vacantes.cobertura.opciones', ['cupo' => $id, 'grupo' => $grupo] + $filtros);
-        $destinacion = $this->getJson($url('destinacion', ['comunas' => ['Comuna A']]))->assertOk()->assertJsonCount(4, 'opciones');
+        $html = $this->get($this->url('revision-2027', ['vista' => 'vacantes', 'asignar' => $id]))->assertOk()
+            ->assertSee('data-cobertura-comuna="san pedro de la paz"', false)->getContent();
+        $selector = Str::between($html, 'id="vacante-cobertura-comunas"', '</select>');
+        $this->assertSame(1, substr_count($selector, '<option value="san pedro de la paz">San Pedro de la Paz</option>'));
+        $this->assertSame(1, substr_count($selector, '<option value="santa juana">Santa Juana</option>'));
+        $destinacion = $this->getJson($url('destinacion', ['comunas' => ['SAN PEDRO']]))->assertOk()->assertJsonCount(4, 'opciones');
         $this->assertSame(['Titular antigua', 'Titular reciente', 'Docente con saldo parcial', 'Contrata con prelación posterior'], array_column($destinacion->json('opciones'), 'nombre'));
         $this->assertEqualsCanonicalizing(['opcion', 'nombre', 'detalle', 'horas_maximas'], array_keys($destinacion->json('opciones.0')));
         $destinacion->assertJsonPath('opciones.2.horas_maximas', 800);
-        $filtrado = $this->getJson($url('destinacion', ['comunas' => ['Comuna A', 'Comuna B'], 'nivel' => 'basica', 'area' => $area]))
+        $filtrado = $this->getJson($url('destinacion', ['comunas' => ['San Pedro de la Paz', 'Santa Juana'], 'nivel' => 'basica', 'area' => $area]))
             ->assertOk()->assertJsonCount(2, 'opciones');
         $this->assertSame(['Titular antigua', 'Docente de matrícula que sube'], array_column($filtrado->json('opciones'), 'nombre'));
         $this->getJson($url('destinacion', ['nivel' => 'media', 'area' => $area]))->assertOk()->assertJsonCount(0, 'opciones');
-        $this->getJson($url('baja'))->assertOk()->assertJsonCount(1, 'opciones')->assertJsonPath('opciones.0.nombre', 'Docente de matrícula a la baja');
+        $this->getJson($url('baja', ['comunas' => ['STA. JUANA']]))->assertOk()->assertJsonCount(1, 'opciones')
+            ->assertJsonPath('opciones.0.nombre', 'Docente de matrícula a la baja');
+        $this->getJson($url(DotacionVacanteCobertura2027::DESTINACION_CONTRATA, ['comunas' => ['SAN PEDRO']]))
+            ->assertOk()->assertJsonCount(1, 'opciones')->assertJsonPath('opciones.0.nombre', 'Contrata con prelación posterior');
         $this->getJson($url('nueva', ['comunas' => ['Comuna inexistente']]))->assertOk()
             ->assertJsonCount(1, 'opciones')->assertJsonPath('opciones.0.opcion', 'nueva');
         $opcion = hash('sha256', 'destino|'.DocentesDisposicionService::clave($this->fuentes[0]));
@@ -646,10 +655,10 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
     public function test_extension_ofrece_contratas_de_otros_establecimientos_con_y_sin_justificacion(string $bloque): void
     {
         $this->habilitarCoberturaVacantes();
-        $this->origen->update(['comuna' => 'Comuna de origen']);
+        $this->origen->update(['comuna' => 'SAN PEDRO']);
         $this->destino->update(['comuna' => 'Comuna de destino']);
         $tercero = Establecimiento::create(['rbd' => 99992, 'cod_estab' => 'EXT-TERCERO',
-            'nombre_establecimiento' => 'Tercer establecimiento sintético', 'comuna' => 'Otra comuna']);
+            'nombre_establecimiento' => 'Tercer establecimiento sintético', 'comuna' => 'STA. JUANA']);
         $titulo = match ($bloque) {
             'plan_estudio' => 'Pedagogía en Educación Básica',
             'parvularia' => 'Pedagogía en Educación de Párvulos',
@@ -661,6 +670,7 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
             [$this->origen, '99000002-K', 'Contrata externa con justificación', 'CONTRATA', 28.0],
             [$this->origen, '99000003-K', 'Contrata sin margen', 'CONTRATA', 44.0],
             [$this->origen, '99000004-K', 'Titular externo', 'PLANTA', 20.0],
+            [$tercero, '99000005-K', 'Contrata de Santa Juana', 'CONTRATA', 31.0],
         ] as [$ee, $rut, $nombre, $tipo, $horas]) {
             DB::table('reemplazos_personal')->insert([
                 'establecimiento_id' => $ee->id, 'rbd' => $ee->rbd, 'rut' => $rut, 'nombre' => $nombre,
@@ -680,13 +690,16 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         $cupo = $this->vacanteParaCobertura(12, $bloque);
         $otro = $this->vacanteParaCobertura(12, $bloque);
         $opciones = fn ($id, array $filtros = []) => $this->url('vacantes.cobertura.opciones', ['cupo' => $id, 'grupo' => 'extension'] + $filtros);
-        $resultado = $this->getJson($opciones($cupo, ['comunas' => ['Comuna de origen']]))
+        $resultado = $this->getJson($opciones($cupo, ['comunas' => ['San Pedro de la Paz']]))
             ->assertOk()->assertJsonCount(2, 'opciones')->assertJsonPath('horas_pendientes', 1200);
         $docentes = collect($resultado->json('opciones'))->keyBy('nombre');
         $sinJustificacion = $docentes['Contrata externa sin justificación'];
         $this->assertSame(800, $sinJustificacion['horas_maximas']);
         $this->assertStringContainsString($this->origen->nombre_establecimiento, $sinJustificacion['detalle']);
         $this->assertSame(1200, $docentes['Contrata externa con justificación']['horas_maximas']);
+        $this->getJson($opciones($cupo, ['comunas' => ['Santa Juana']]))->assertOk()
+            ->assertJsonCount(1, 'opciones')->assertJsonPath('opciones.0.nombre', 'Contrata de Santa Juana');
+        $this->getJson($opciones($cupo, ['comunas' => ['SAN PEDRO', 'STA JUANA']]))->assertOk()->assertJsonCount(3, 'opciones');
         $this->getJson($opciones($cupo, ['comunas' => ['Comuna de destino']]))->assertOk()->assertJsonCount(0, 'opciones');
 
         $payload = ['grupo' => 'extension', 'opcion' => $sinJustificacion['opcion'], 'horas_pendientes' => 1200];
@@ -900,13 +913,13 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         DotacionDocenteAsignacion::create(['establecimiento_id' => $this->destino->id, 'anio' => 2027, 'estado' => 'activa',
             'docente_rut' => $rut, 'docente_rut_normalizado' => '99000010K', 'docente_nombre' => 'Contrata sintética vigente',
             'tipo_asignacion' => 'otra_funcion', 'asignatura_nombre' => 'Apoyo sintético', 'horas_contrato' => 12]);
-        $this->origen->update(['comuna' => 'Comuna A']);
-        $this->destino->update(['comuna' => 'Comuna B']);
-        $otro = Establecimiento::create(['rbd' => 99992, 'cod_estab' => 'SYNTHETIC-3', 'nombre_establecimiento' => 'Origen a la baja sintético', 'comuna' => 'Comuna A']);
+        $this->origen->update(['comuna' => 'STA. JUANA']);
+        $this->destino->update(['comuna' => 'SAN PEDRO']);
+        $otro = Establecimiento::create(['rbd' => 99992, 'cod_estab' => 'SYNTHETIC-3', 'nombre_establecimiento' => 'Origen a la baja sintético', 'comuna' => 'STA. JUANA']);
         DB::table('dotacion_matricula_revision_2027')->insert([
-            ['rbd' => $this->origen->rbd, 'comuna' => 'Comuna A', 'equipo' => 'UATP', 'matricula' => 'sube'],
-            ['rbd' => $this->destino->rbd, 'comuna' => 'Comuna B', 'equipo' => 'UATP', 'matricula' => 'mantiene'],
-            ['rbd' => $otro->rbd, 'comuna' => 'Comuna A', 'equipo' => 'UATP', 'matricula' => 'baja'],
+            ['rbd' => $this->origen->rbd, 'comuna' => 'Santa Juana', 'equipo' => 'UATP', 'matricula' => 'sube'],
+            ['rbd' => $this->destino->rbd, 'comuna' => 'San Pedro de la Paz', 'equipo' => 'UATP', 'matricula' => 'mantiene'],
+            ['rbd' => $otro->rbd, 'comuna' => 'Santa Juana', 'equipo' => 'UATP', 'matricula' => 'baja'],
         ]);
         foreach ([$this->origen, $this->destino] as $ee) {
             app(DotacionRevisionService::class)->finalizar($ee->id, 2027, auth()->id());
@@ -923,12 +936,12 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         $clave = DotacionDisposicionCupos::clave('plan_estudio', 'contrata', '99000010K');
         $params = ['establecimiento' => $this->destino->id, 'clave' => $clave];
         $guardar = $this->url('contratas.cobertura.store', $params);
-        $opciones = $this->url('contratas.cobertura.opciones', $params + ['grupo' => 'destinacion']);
+        $opciones = $this->url('contratas.cobertura.opciones', $params + ['grupo' => 'destinacion', 'comunas' => ['STA. JUANA']]);
         $revision = $this->url('revision-2027');
         $this->get($revision)->assertOk()->assertSeeInOrder([
             'label="Matrícula al alza"', 'label="Matrícula a la baja"', 'label="Matrícula estable"',
-        ], false)->assertSee('Asignar reemplazo');
-        $vistaComuna = $this->get($this->url('revision-2027', ['comuna' => 'Comuna A']))->assertOk()->getContent();
+        ], false)->assertSee('Asignar reemplazo')->assertSee('data-cobertura-comuna="san pedro de la paz"', false);
+        $vistaComuna = $this->get($this->url('revision-2027', ['comuna' => 'STA. JUANA']))->assertOk()->getContent();
         $selectorConComuna = Str::between($vistaComuna, '<select id="revision-ee"', '</select>');
         $this->assertStringContainsString('Origen a la baja sintético', $selectorConComuna);
         $this->assertStringNotContainsString('Destino sintético', $selectorConComuna);
