@@ -54,7 +54,8 @@ class DotacionPal2027Test extends IsolatedSecurityTestCase
         $mock = $this->mock(DotacionPal2027::class)->makePartial();
         if ($allowed) {
             $mock->shouldReceive('datos')->once()->andReturn($this->data());
-            $this->get($this->url())->assertOk()->assertSee('Descargar borrador Excel')->assertHeader('Cache-Control', 'max-age=0, no-store, private');
+            $this->get($this->url())->assertOk()->assertSee('Descargar borrador Excel')->assertSee('Info Funcionario (docente)')
+                ->assertHeader('Cache-Control', 'max-age=0, no-store, private');
         } else {
             $mock->shouldNotReceive('datos');
             $this->get($this->url(['descargar' => 1]))->assertForbidden();
@@ -568,6 +569,21 @@ class DotacionPal2027Test extends IsolatedSecurityTestCase
         $this->assertStringContainsString('Multigrado A & B', $row['C']);
         $this->assertStringContainsString('1° Básico A + 2° Básico A', $row['C']);
         $this->assertStringNotContainsString('INCOMPATIBLE', $row['C']);
+        $this->mock(DotacionPal2027::class)->makePartial()->shouldReceive('datos')->once()->andReturn($data);
+        $archivo = 'info_establecimiento_2027.xlsx';
+        $respuesta = $this->get(route('admin.dotacion-establecimiento.disposicion.revision-2027',
+            ['vista' => 'justificados', 'tabla' => 'establecimiento', 'establecimiento_id' => $this->ee->id]))
+            ->assertOk()->assertDownload($archivo);
+        Storage::disk('local')->put($archivo, $respuesta->streamedContent());
+        $individual = IOFactory::load(Storage::disk('local')->path($archivo));
+        $this->assertSame(['Info Establecimiento'], $individual->getSheetNames());
+        $hoja = $individual->getActiveSheet();
+        $this->assertSame(3, $hoja->getHighestDataRow());
+        $this->assertSame('H', $hoja->getHighestDataColumn());
+        $this->assertSame($row['C'], $hoja->getCell('C3')->getValue());
+        $this->assertEquals([50, 1, 46, 46, 54], $hoja->rangeToArray('D3:H3', null, true, false)[0]);
+        $this->assertSame('=E3*F3', $hoja->getCell('G3')->getValue());
+        $individual->disconnectWorksheets();
         foreach ([false, true] as $global) {
             $path = Storage::disk('local')->path($global ? 'combinados-todos.xlsx' : 'combinados.xlsx');
             if ($global) { app(DotacionPal2027ConsolidadoExport::class)->guardarTodos([$report], $path); }
@@ -693,6 +709,38 @@ class DotacionPal2027Test extends IsolatedSecurityTestCase
     }
 
     private function url(array $params = []): string { return route('admin.dotacion-establecimiento.pal-2027', [$this->ee, ...$params]); }
+
+    public function test_info_funcionario_exporta_una_hoja_con_calidades_y_formulas_autonomas(): void
+    {
+        $data = $this->data();
+        $data['docentes'][] = $this->docente(['rut' => '99000002-K', 'horas_planta' => 0, 'horas_contrata' => 44]);
+        $this->mock(DotacionPal2027::class)->makePartial()->shouldReceive('datos')->once()->andReturn($data);
+        $nombre = 'info_funcionario_docente_2027.xlsx';
+        $respuesta = $this->get(route('admin.dotacion-establecimiento.disposicion.revision-2027',
+            ['vista' => 'justificados', 'establecimiento_id' => $this->ee->id, 'tabla' => 'funcionario']))->assertOk()->assertDownload($nombre);
+        Storage::disk('local')->put($nombre, $respuesta->streamedContent());
+        $libro = IOFactory::load(Storage::disk('local')->path($nombre));
+        $this->assertSame(['Info Funcionario (DOCENTE)'], $libro->getSheetNames());
+        $hoja = $libro->getActiveSheet();
+        $this->assertSame('Observaciones', $hoja->getCell('S2')->getValue());
+        $this->assertFalse($hoja->getColumnDimension('U')->getVisible());
+        $this->assertEqualsCanonicalizing(['Titular', 'Plazo Fijo'], [$hoja->getCell('H3')->getValue(), $hoja->getCell('H4')->getValue()]);
+        $this->assertSame('s', $hoja->getCell('B3')->getDataType());
+        $this->assertEquals(38, $hoja->getCell('K3')->getValue());
+        $this->assertEquals(28.5, $hoja->getCell('N3')->getCalculatedValue());
+        $this->assertEquals(15.5, $hoja->getCell('O3')->getCalculatedValue());
+        $this->assertEquals(44, $hoja->getCell('J3')->getCalculatedValue());
+        $hoja->setCellValue('Q3', 2);
+        $libro->getCalculationEngine()->clearCalculationCache();
+        $this->assertEquals(46, $hoja->getCell('J3')->getCalculatedValue());
+        $hoja->setCellValue('K3', 0)->setCellValue('L3', 19)->setCellValue('M3', '60/40');
+        $libro->getCalculationEngine()->clearCalculationCache();
+        $equivalencia = app(DotacionPal2027Export::class)->tablas()['60/40']['19.0000'];
+        $this->assertEquals($equivalencia['lectivas'], $hoja->getCell('N3')->getCalculatedValue());
+        $this->assertEquals($equivalencia['no_lectivas'], $hoja->getCell('O3')->getCalculatedValue());
+        $this->assertEquals($equivalencia['contrato'] + 2, $hoja->getCell('J3')->getCalculatedValue());
+        $libro->disconnectWorksheets();
+    }
     private function reporte(array $data): array { return app(DotacionPal2027::class)->construir($this->ee, $data, app(DotacionPal2027Export::class)->tablas()); }
     private function data(): array
     {

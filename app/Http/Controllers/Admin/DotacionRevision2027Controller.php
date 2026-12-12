@@ -2,15 +2,18 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Exports\DotacionHojasPal2027Export;
 use App\Exports\DotacionInformeAula2027Export;
 use App\Exports\DotacionInformeContratasVacantes2027Export;
 use App\Exports\DotacionLaminaContratasVacantes2027Export;
+use App\Exports\DotacionTablas2027Export;
 use App\Http\Controllers\Controller;
 use App\Models\DotacionDocenteAsignacion;
 use App\Models\DotacionSobredotacionJustificacion;
 use App\Models\Establecimiento;
 use App\Services\Dotacion\DocentesDisposicionService;
 use App\Services\Dotacion\DotacionContrataCobertura2027;
+use App\Services\Dotacion\DotacionDestinacionesProyectadas2027;
 use App\Services\Dotacion\DotacionDocentesJustificados2027;
 use App\Services\Dotacion\DotacionInformeAula2027;
 use App\Services\Dotacion\DotacionInformeContratasVacantes2027;
@@ -73,6 +76,25 @@ class DotacionRevision2027Controller extends Controller
             && (empty($filtros['establecimiento_id']) || (int) $ee->id === (int) $filtros['establecimiento_id'])
             && ($tendencia === null || $porRbd->get($ee->rbd)?->matricula === $tendencia));
         $ids = $seleccion->pluck('id');
+        if ($vista === 'justificados' && $request->has('tabla')) {
+            $tabla = $request->validate(['tabla' => ['required', 'string', Rule::in(['3', '6', 'funcionario', 'establecimiento'])]])['tabla'];
+            @set_time_limit(240);
+            if (in_array($tabla, ['funcionario', 'establecimiento'], true)) {
+                $hojas = app(DotacionHojasPal2027Export::class);
+                $escuelasPal = $base->whereKey($ids->all())->get();
+
+                return $tabla === 'establecimiento' ? $hojas->establecimientos($escuelasPal) : $hojas->docentes($escuelasPal);
+            }
+            $excel = app(DotacionTablas2027Export::class);
+            if ($tabla === '3') {
+                return $excel->supresiones($justificaciones->supresionesTitulares($ids->all(), $porRbd, $area, $supresion));
+            }
+            $filas = $supresion === null || $supresion === DotacionSobredotacionJustificacion::DESTINACION
+                ? app(DotacionDestinacionesProyectadas2027::class)->filas($ids->all(), $establecimientos->keyBy('id'), $porRbd, $area)
+                : collect();
+
+            return $excel->destinaciones($filas);
+        }
         $escuelas = $asignatura === '' && ! $filtrarJustificados && in_array($vista, ['contratas', 'justificados'], true) ? $base->whereKey($ids->all())->orderBy('comuna')
             ->orderBy('nombre_establecimiento')->orderBy('id')->paginate(8)->appends($filtros) : null;
         $informeDotacion = $detalleDotacion = [];

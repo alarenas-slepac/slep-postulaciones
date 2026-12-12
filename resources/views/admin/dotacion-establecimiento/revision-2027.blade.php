@@ -101,9 +101,28 @@
             </div>
             @if ($vista === 'variacion-aula')
                 <p class="form-text mt-2">El filtro incluye a docentes con coincidencias en 2026 o 2027. El informe abarca todos los bloques.</p>
+            @elseif ($vista === 'justificados')
+                <p class="form-text mt-2">Los Excel incluyen todos los bloques. Las hojas del PAL se filtran por comuna, establecimiento y tendencia de matrícula. La Tabla 6 muestra las horas por destino.</p>
             @endif
             <input type="hidden" name="bloque" value="{{ $bloque }}">
             <div class="slep-listing__filter-actions justify-content-end">
+                @if ($vista === 'justificados')
+                    @foreach (['establecimiento' => 'Info Establecimiento', 'funcionario' => 'Info Funcionario (docente)'] as $tabla => $nombre)
+                        <a class="slep-listing__button slep-listing__button--secondary" href="{{ route($ruta, ['vista' => $vista, 'tabla' => $tabla] + \Illuminate\Support\Arr::only($filtros, ['comuna', 'establecimiento_id', 'matricula'])) }}">
+                            <i class="bi bi-file-earmark-excel" aria-hidden="true"></i> {{ $nombre }}
+                        </a>
+                    @endforeach
+                    @if (in_array($filtros['supresion'] ?? null, [null, 'parcial', 'total'], true))
+                        <a class="slep-listing__button slep-listing__button--secondary" href="{{ route($ruta, ['tabla' => 3] + $filtros) }}">
+                            <i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Tabla 3 · Supresiones titulares
+                        </a>
+                    @endif
+                    @if (in_array($filtros['supresion'] ?? null, [null, 'destinacion'], true))
+                        <a class="slep-listing__button slep-listing__button--secondary" href="{{ route($ruta, ['tabla' => 6] + $filtros) }}">
+                            <i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Tabla 6 · Destinaciones
+                        </a>
+                    @endif
+                @endif
                 @if ($vista === 'informe-dotacion')
                     <a class="slep-listing__button slep-listing__button--secondary"
                        href="{{ route($ruta, ['vista' => $vista, 'descargar_lamina' => 1] + \Illuminate\Support\Arr::only($filtros, ['comuna', 'establecimiento_id'])) }}">

@@ -109,6 +109,63 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
         return route('admin.dotacion-establecimiento.disposicion.'.$accion, $params);
     }
 
+    public function test_tablas_3_y_6_concilian_supresion_titular_y_destinaciones_en_todos_los_bloques(): void
+    {
+        $this->get($this->url('revision-2027', ['vista' => 'justificados', 'establecimiento_id' => $this->destino->id]))
+            ->assertOk()->assertSee('Tabla 3 · Supresiones titulares')->assertSee('Tabla 6 · Destinaciones')->assertSee('Info Funcionario (docente)');
+        $this->origen->update(['comuna' => 'Comuna origen']);
+        $this->destino->update(['comuna' => 'Comuna destino']);
+        $otro = Establecimiento::create(['rbd' => 99992, 'cod_estab' => 'SYNTHETIC-3', 'nombre_establecimiento' => 'Otro destino', 'comuna' => 'Otra comuna']);
+        $this->fuentes = [
+            $this->fila(['anio' => 2027, 'horas' => 20, 'justificacion' => '=Texto literal']),
+            $this->fila(['anio' => 2027, 'bloque' => 'parvularia', 'horas' => 3.5, 'justificacion' => 'Ajuste adicional']),
+            $this->fila(['anio' => 2027, 'tipo_horas' => 'contrata', 'horas' => 2, 'justificacion' => 'No renovación']),
+            $this->fila(['anio' => 2027, 'bloque' => 'pie', 'horas' => 12, 'tipo' => 'Destinación',
+                'destinos_propuestos' => [
+                    ['id' => $this->destino->id, 'nombre' => 'Destino', 'horas' => 7],
+                    ['id' => $otro->id, 'nombre' => 'Otro', 'horas' => 5],
+                ]]),
+            $this->fila(['anio' => 2027, 'rut' => '99000002K', 'horas' => 44]),
+            $this->fila(['anio' => 2027, 'rut' => '99000003K', 'nombre' => 'Por definir', 'tipo' => 'Destinación', 'horas' => 4]),
+        ];
+        foreach ([[0, 4, null], [3, 2, null], [3, 5, now()]] as [$indice, $horas, $anulada]) {
+            $fuente = $this->fuentes[$indice];
+            DotacionDocenteDistribucion::create(['solicitud_uuid' => (string) Str::uuid(), 'anio' => 2027,
+                'origen_id' => $this->origen->id, 'destino_id' => $this->destino->id, 'docente_rut_normalizado' => $fuente['rut'],
+                'bloque' => $fuente['bloque'], 'tipo_horas' => $fuente['tipo_horas'], 'horas' => $horas, 'antecedente' => $fuente,
+                'observacion' => $anulada ? 'Distribución anulada' : 'Motivo de destinación', 'anulada_at' => $anulada]);
+        }
+        $leer = function (int $tabla, array $filtros = []) {
+            $nombre = $tabla === 3 ? 'tabla_3_supresiones_titulares_2027.xlsx' : 'tabla_6_destinaciones_2027.xlsx';
+            $respuesta = $this->get($this->url('revision-2027', $filtros + ['vista' => 'justificados', 'tabla' => $tabla,
+                'bloque' => 'pie', 'page' => 99, 'comuna' => 'Comuna origen']))->assertOk()->assertDownload($nombre);
+            Storage::disk('local')->put($nombre, $respuesta->streamedContent());
+            return IOFactory::load(Storage::disk('local')->path($nombre))->getActiveSheet();
+        };
+        $tres = $leer(3);
+        $this->assertSame('H', $tres->getHighestDataColumn());
+        $this->assertSame(4, $tres->getHighestDataRow());
+        $ajustes = collect($tres->rangeToArray('A3:H4'))->keyBy(4);
+        $this->assertEquals(19.5, $ajustes['Supresión parcial'][5]);
+        $this->assertEquals(6.5, $ajustes['Supresión parcial'][6]);
+        $this->assertStringContainsString('=Texto literal', $ajustes['Supresión parcial'][7]);
+        $this->assertStringNotContainsString('No renovación', $ajustes['Supresión parcial'][7]);
+        $this->assertEquals(44, $ajustes['Supresión total'][5]);
+        $this->assertEquals(0, $ajustes['Supresión total'][6]);
+        $this->assertSame('Supresión total', $leer(3, ['supresion' => 'total'])->getCell('E3')->getValue());
+        $seis = $leer(6);
+        $this->assertSame('F', $seis->getHighestDataColumn());
+        $destinos = collect($seis->rangeToArray('A3:F5'))->keyBy(3);
+        $destino = $destinos["Destino sintético\nRBD 99991 · Comuna destino"];
+        $this->assertSame("Origen sintético\nRBD 99990 · Comuna origen", $destino[2]);
+        $this->assertEquals(11, $destino[4]);
+        $this->assertStringContainsString('Motivo de destinación', $destino[5]);
+        $this->assertStringNotContainsString('Distribución anulada', $destino[5]);
+        $this->assertEquals(5, $destinos["Otro destino\nRBD 99992 · Otra comuna"][4]);
+        $this->assertEquals(4, $destinos['Destino por definir'][4]);
+        $this->assertSame('Sin registros para la selección.', $leer(6, ['comuna' => 'Sin resultados'])->getCell('A3')->getValue());
+    }
+
     private function guardar(array $cambios = [])
     {
         return $this->post($this->url(), $this->payload($cambios))->assertSessionHasNoErrors()->assertRedirect();
