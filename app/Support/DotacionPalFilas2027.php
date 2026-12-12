@@ -60,6 +60,15 @@ class DotacionPalFilas2027
             'Q' => (float) ($fila['Q'] ?? 0), 'R' => (float) ($fila['R'] ?? 0)];
     }
 
+    public function horasPorSubvencion(array $fila, array $componentes): array
+    {
+        $sepAdicional = (float) ($fila['_pal_sep_equivalente'] ?? 0);
+        // En una cobertura, el tramo ya figura en R. Reclasificarlo conserva la jornada.
+        $sepEnR = isset($fila['_pal_cobertura']) ? min($componentes['R'], $sepAdicional) : 0.0;
+        return ['general' => $componentes['aula'] + $componentes['R'] - $sepEnR,
+            'sep' => $componentes['Q'] + $sepAdicional, 'pie' => $componentes['P']];
+    }
+
     private function combinar(array $filas, array $tablas): ?array
     {
         $fila = $filas[0]; $niveles = []; $proporciones = []; $lectivas = 0.0; $noLectivas = 0.0;
@@ -89,6 +98,8 @@ class DotacionPalFilas2027
             $valores = array_filter(array_column($filas, $campo), fn ($v) => $v !== null);
             $fila[$campo] = $valores === [] ? null : round(array_sum($valores), 4);
         }
+        $sepAdicional = array_sum(array_column($filas, '_pal_sep_equivalente'));
+        if ($sepAdicional > 0) { $fila['_pal_sep_equivalente'] = $sepAdicional; }
         // N y O buscan K+L una sola vez, no una búsqueda por cada nivel.
         $calculadas = $this->calcular($fila, $tablas);
         if ($calculadas === null || abs($calculadas[0] - $lectivas) > 0.00001 || abs($calculadas[1] - $noLectivas) > 0.00001) { return null; }
@@ -166,7 +177,7 @@ class DotacionPalFilas2027
                     $parte['L'] = $media > 0 ? round($bloque['aula'] - (float) $parte['K'], 4) : null;
                     if ($i > 0) {
                         $parte['P'] = $parte['Q'] = $parte['R'] = null;
-                        unset($parte['_pal_exclusiones'], $parte['_pal_dotacion']['P'], $parte['_pal_dotacion']['Q'], $parte['_pal_dotacion']['R']);
+                        unset($parte['_pal_exclusiones'], $parte['_pal_sep_equivalente'], $parte['_pal_dotacion']['P'], $parte['_pal_dotacion']['Q'], $parte['_pal_dotacion']['R']);
                     }
                     $parte['S'] .= ' Conversión PAL de aula a '.$fila['M'].': '.$bloque['aula'].' h aula equivalentes = '.$bloque['contrato'].' h contrato.'
                         .' Referencia SGA del tramo: '.$aula.' h pedagógicas reales (K: '.$basica.'; L: '.$media.') y '.$original.' h contrato.'

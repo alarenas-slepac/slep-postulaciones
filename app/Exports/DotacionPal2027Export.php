@@ -16,6 +16,7 @@ class DotacionPal2027Export
     protected const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
     protected const COLUMNA_TRAMO = 'T';
     private const TITULO_TRAMO = 'Tramo docente';
+    private ?array $tablasHoras = null;
 
     public function template(): string
     {
@@ -24,6 +25,7 @@ class DotacionPal2027Export
 
     public function tablas(): array
     {
+        if ($this->tablasHoras !== null) { return $this->tablasHoras; }
         $reader = IOFactory::createReader('Xlsx');
         $reader->setReadDataOnly(true)->setLoadSheetsOnly(['Tabla 65-35', 'Tabla 60-40']);
         $reader->setReadFilter(new class implements IReadFilter {
@@ -49,11 +51,11 @@ class DotacionPal2027Export
                         'lectivas' => (float) $lectivas, 'no_lectivas' => (float) $noLectivas];
                 }
             }
-            return $tablas;
+            return $this->tablasHoras = $tablas;
         } finally { $book->disconnectWorksheets(); }
     }
 
-    public function download(array $reporte, string $rbd)
+    public function download(array $reporte, string $rbd, iterable $otrosReportes = [])
     {
         // Se prepara antes de enviar cabeceras: un fallo no entrega un archivo parcial.
         $path = tempnam(sys_get_temp_dir(), 'sga-pal-');
@@ -62,7 +64,7 @@ class DotacionPal2027Export
         // permite el reemplazo atómico también en Windows.
         $limpiar = static function () use ($path): void { if (is_file($path)) { unlink($path); } };
         register_shutdown_function($limpiar);
-        try { $this->guardar($reporte, $path); }
+        try { $this->guardar($reporte + ['rbd' => $rbd], $path, $otrosReportes); }
         catch (\Throwable $error) { $limpiar(); throw $error; }
         return response()->streamDownload(function () use ($path, $limpiar): void {
             try { readfile($path); }
@@ -73,7 +75,7 @@ class DotacionPal2027Export
         ]);
     }
 
-    public function guardar(array $reporte, string $path): void
+    public function guardar(array $reporte, string $path, iterable $otrosReportes = []): void
     {
         if (count($reporte['docentes']) > 10000 || count($reporte['cursos']) > 1000
             || count($reporte['asistentes'] ?? []) > 10000 || count($reporte['vtf'] ?? []) > 10000) {
@@ -88,6 +90,11 @@ class DotacionPal2027Export
             $styles = $this->xml($zip, 'xl/styles.xml');
             $exclusiones = new DotacionPalExclusiones2027Export($styles);
             $exclusiones->agregar($reporte['excluidos'] ?? []);
+            $resumenes = new DotacionPalResumenesRbd2027($this->tablas(), $styles);
+            $resumenes->agregar($reporte);
+            if ($reporte['docentes'] !== []) {
+                foreach ($otrosReportes as $otro) { $resumenes->agregar($otro, mostrar: false); }
+            }
             $last = max(94, count($reporte['docentes']) + 2);
             $doc = $this->xml($zip, $partes['Info Funcionario (DOCENTE)']);
             $this->prepararColumnaTramo($doc, 94);
@@ -126,7 +133,7 @@ class DotacionPal2027Export
                 $this->extenderResumenPersonal($summary, $personalLast);
                 $zip->addFromString($partes['Resumen'], $summary->saveXML());
             }
-            $exclusiones->incorporar($zip);
+            $exclusiones->incorporar($zip, $resumenes);
         } finally { $zip->close(); $exclusiones?->cerrar(); }
     }
 

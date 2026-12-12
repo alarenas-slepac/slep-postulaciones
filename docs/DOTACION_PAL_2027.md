@@ -41,6 +41,29 @@ dotación. No habilita datos de matrícula para el rol directivo.
   las filas con función «Otros (Talleristas / Apoyo / etc.)» del mismo RBD. Las
   horas de directiva (C), técnico pedagógica (E), aula (G) y apoyo (H) permiten
   conciliar el total de horas docentes (J).
+- **Subvención docente por RBD** presenta la **Tabla 39** ordenada por establecimiento.
+  Para General, SEP y PIE se indican la cantidad proporcional de docentes y sus horas
+  cronológicas, seguidas del total de docentes y de horas. General suma la docencia de
+  aula convertida a contrato y las otras funciones de R. PIE proviene de P. SEP suma Q
+  y las asignaciones de Pro-Retención, incluidas las descritas solo en Observaciones.
+  Si una cobertura ya incluyó ese tramo en R, se reclasifica de General a SEP una sola vez.
+  Cada docente se distribuye según sus horas en cada RBD y subvención divididas por
+  sus horas en todo el PAL. Las filas del mismo RUT se acumulan antes de prorratear.
+  La descarga individual conserva las mismas fracciones territoriales que el consolidado.
+  Excel muestra un decimal para docentes y dos para horas. Los totales usan la precisión completa.
+- **Profesional de apoyo PIE** presenta la **Tabla 47**. Incluye los establecimientos con
+  cursos activos de 2027 con matrícula PIE. Informa el número de cursos y las matrículas
+  NEET y NEEP. Para **Horas Apoyo Docente** convierte los minutos proyectados de educadoras
+  diferenciales a contrato con la proporción del curso (65/35 o 60/40), suma los valores
+  exactos y redondea hacia arriba por RBD. Para **Horas Apoyo Profesional A.E.** suma los
+  minutos PAEC del establecimiento, divide por 60 y redondea hacia arriba. Si falta el
+  cálculo de un curso, la columna afectada y su total indican **Pendiente**.
+- **Oferta educativa** presenta la **Tabla 48** con la comuna, modalidad JEC, matrícula,
+  cursos y horas proyectadas para 2027. Sigue el cuadro Cursos y planes del SGA.
+  Cada grupo combinado cuenta como un curso y conserva la matrícula de sus integrantes.
+  La última columna suma el contrato equivalente del plan y el trabajo colaborativo PIE.
+- Las tablas 39, 47 y 48 incluyen una fila **Total** bajo el último establecimiento.
+  En la Tabla 47 se suman las horas ya redondeadas por RBD.
 - Las rutas individuales existentes se conservan por compatibilidad. Los accesos
   visibles del listado y del detalle generan el consolidado.
 

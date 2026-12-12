@@ -50,6 +50,7 @@ class DotacionPal2027ConsolidadoExport extends DotacionPal2027Export
                 foreach ($modelo['encabezados'] as $row) { $this->escribir($handle, $modelo['doc']->saveXML($row)); }
             }
             $exclusiones = new DotacionPalExclusiones2027Export($styles);
+            $resumenes = new DotacionPalResumenesRbd2027($this->tablas(), $styles);
             $eeRows = $temporales[] = $this->temporal();
             $docRows = $temporales[] = $this->temporal();
             $eeHandle = fopen($eeRows, 'wb'); $docHandle = fopen($docRows, 'wb');
@@ -59,6 +60,7 @@ class DotacionPal2027ConsolidadoExport extends DotacionPal2027Export
             $eeNumero = 4; $docNumero = 3; $cantidad = 0; $wrapped = []; $wrappedDocs = [];
             foreach ($reportes as $reporte) {
                 $cantidad++;
+                $resumenes->agregar($reporte);
                 $exclusiones->agregar($reporte['excluidos'] ?? []);
                 foreach ($reporte['cursos'] as $entry) {
                     $this->fila($eeHandle, $ee, $eeNumero++, $entry, ['G'], $styles, $wrapped);
@@ -109,7 +111,7 @@ class DotacionPal2027ConsolidadoExport extends DotacionPal2027Export
             $this->reemplazar($zip, 'xl/styles.xml', $styles);
             $this->ampliarTablaDocentes($zip, $docLast);
             $this->resumen($zip, $partes['Resumen'], $cantidad, $eeLast, $docLast, $personalLast);
-            $exclusiones->incorporar($zip);
+            $exclusiones->incorporar($zip, $resumenes);
             if (! $zip->close()) { throw new \RuntimeException('No se pudo finalizar el consolidado PAL.'); }
             $abierto = false;
             return ['establecimientos' => $cantidad, 'niveles' => $eeDatos, 'filas_docentes' => $docDatos];

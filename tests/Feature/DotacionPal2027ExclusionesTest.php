@@ -138,7 +138,7 @@ class DotacionPal2027ExclusionesTest extends IsolatedSecurityTestCase
             if ($global) { app(DotacionPal2027ConsolidadoExport::class)->guardarTodos([$report], $path); }
             else { app(DotacionPal2027Export::class)->guardar($report, $path); }
             $reader = IOFactory::createReader('Xlsx');
-            $this->assertCount(10, $reader->listWorksheetNames($path));
+            $this->assertCount(13, $reader->listWorksheetNames($path));
             $book = $reader->setLoadSheetsOnly(['Excluidos PAL 2027', 'Info Funcionario (DOCENTE)'])->load($path);
             try {
                 $sheet = $book->getSheetByName('Excluidos PAL 2027');
