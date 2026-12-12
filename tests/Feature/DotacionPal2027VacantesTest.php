@@ -2,14 +2,19 @@
 
 namespace Tests\Feature;
 
+use App\Exports\DotacionHojasPal2027Export;
 use App\Exports\DotacionPal2027ConsolidadoExport;
 use App\Exports\DotacionPal2027Export;
 use App\Models\DotacionDocenteAsignacion;
+use App\Models\DotacionDocenteDistribucion;
 use App\Models\Establecimiento;
+use App\Support\DotacionDisposicionCupos;
 use App\Support\DotacionPal2027;
 use App\Support\DotacionPalFilas2027;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use Tests\Support\IsolatedSecurityTestCase;
 
@@ -143,6 +148,76 @@ class DotacionPal2027VacantesTest extends IsolatedSecurityTestCase
     private function reporte(array $datos): array
     {
         return app(DotacionPal2027::class)->construir($this->ee, $datos, app(DotacionPal2027Export::class)->tablas());
+    }
+
+    public function test_destinacion_con_exceso_y_cobertura_mixta_en_la_hoja_docente(): void
+    {
+        foreach (['2026_09_28_140000_create_dotacion_contrata_habilitaciones_table.php',
+            '2026_11_06_170000_create_dotacion_docente_distribuciones_table.php',
+            '2026_12_07_150000_add_cobertura_to_dotacion_contrata_habilitaciones.php'] as $migracion) {
+            (require database_path('migrations/'.$migracion))->up();
+        }
+        $origen = Establecimiento::create(['cod_estab' => 99002, 'rbd' => 99002, 'nombre_establecimiento' => 'Origen de prueba']);
+        $planes = [
+            ['id' => 'a', 'tipo' => 'extension', 'horas' => 2.5, 'rut' => '99000002K', 'nombre' => 'Docente de prueba'],
+            ['id' => 'b', 'tipo' => 'confianza_adp', 'horas' => 3],
+            ['id' => 'c', 'tipo' => 'nueva', 'horas' => 4],
+        ];
+        foreach ([1 => [19, []], 2 => [12, $planes]] as $id => [$horas, $plan]) {
+            DB::table('dotacion_contrata_habilitaciones')->insert(['id' => $id, 'anio' => 2027, 'establecimiento_id' => $this->ee->id,
+                'bloque' => 'plan_estudio', 'horas' => $horas, 'cobertura_2027' => json_encode($plan)]);
+        }
+        $movimiento = DotacionDocenteDistribucion::create(['anio' => 2027, 'origen_id' => $origen->id, 'destino_id' => $this->ee->id,
+            'docente_rut_normalizado' => '99000001K', 'solicitud_uuid' => (string) Str::uuid(), 'bloque' => 'plan_estudio',
+            'tipo_horas' => 'titular', 'horas' => 24.5, 'antecedente' => ['nombre' => 'Docente destinado', 'funcion' => 'Docente',
+                'destino_cupo' => ['clave' => DotacionDisposicionCupos::claveVacante((object) ['id' => 1, 'bloque' => 'plan_estudio'])]]]);
+        $datos = ['asignacion' => ['docentes' => [
+            $this->cupo(1, 19, ['asignaciones' => [$this->aula(19, 16)]]), $this->cupo(2, 12, ['asignaciones' => [$this->aula(12, 10)]]),
+        ]]];
+        $reporte = $this->reporte($datos);
+        $this->assertSame(1, $reporte['cupos_por_contratar']);
+        $this->assertEquals(9.5, $reporte['horas_cupos_por_contratar']);
+        $this->assertEquals(2, $reporte['personas']);
+        $this->mock(DotacionPal2027::class)->makePartial()->shouldReceive('datos')->once()->andReturn($datos);
+        $respuesta = TestResponse::fromBaseResponse(app(DotacionHojasPal2027Export::class)->docentes(collect([$this->ee])));
+        $nombre = 'info_funcionario_docente_2027.xlsx';
+        $respuesta->assertDownload($nombre);
+        Storage::disk('local')->put($nombre, $respuesta->streamedContent());
+        $libro = IOFactory::load(Storage::disk('local')->path($nombre));
+        $hoja = $libro->getSheetByName('Info Funcionario (DOCENTE)');
+        $totales = [];
+        foreach ($reporte['docentes'] as $i => $fila) {
+            $numero = $i + 3;
+            $rut = DotacionPal2027::identidad($hoja->getCell('A'.$numero)->getValue());
+            $totales[$rut] = ($totales[$rut] ?? 0) + $hoja->getCell('J'.$numero)->getCalculatedValue();
+            if ($rut === '99000001K') { $this->assertSame('Titular', $hoja->getCell('H'.$numero)->getValue()); }
+        }
+        $this->assertEquals(['99000001K' => 24.5, '99000002K' => 2.5, 'VACANTE_2' => 9.5], $totales);
+        $notas = implode("\n", array_column($reporte['docentes'], 'S'));
+        foreach (['Cargo de confianza ADP', 'Concurso', 'Sin cubrir', 'Extensión horaria', 'Destinación'] as $tipo) {
+            $this->assertStringContainsString($tipo, $notas);
+        }
+        $libro->disconnectWorksheets();
+        $personaOrigen = ['rut' => '99000001-K', 'horas_contrato' => 34, 'horas_planta' => 34, 'horas_contrata' => 0, 'asignaciones' => []];
+        $pal = app(DotacionPal2027::class);
+        $tablas = app(DotacionPal2027Export::class)->tablas();
+        $saldoOrigen = fn ($persona) => collect($pal->construir($origen, ['docentes' => [$persona]], $tablas)['docentes'])->sum('R');
+        $this->assertEquals(9.5, $saldoOrigen($personaOrigen));
+        (require database_path('migrations/2026_09_29_190000_create_dotacion_sobredotacion_justificaciones_table.php'))->up();
+        DB::table('dotacion_sobredotacion_justificaciones')->insert(['establecimiento_id' => $origen->id, 'anio' => 2027,
+            'docente_rut_normalizado' => '99000001K', 'bloque' => 'plan_estudio', 'tipo_horas' => 'titular',
+            'horas_detectadas' => 12, 'justificacion' => 'Supresión parcial de prueba']);
+        $this->assertEquals(9.5, $saldoOrigen($personaOrigen));
+        $movimiento->update(['tipo_horas' => 'contrata']);
+        $personaOrigen['horas_planta'] = 0;
+        $personaOrigen['horas_contrata'] = 34;
+        $this->assertEquals(9.5, $saldoOrigen($personaOrigen));
+        $movimiento->update(['anulada_at' => now()]);
+        $this->assertEquals(34, $saldoOrigen($personaOrigen));
+        $actual = $this->reporte($datos);
+        $this->assertContains('VACANTE-1', array_column($actual['docentes'], 'A'));
+        $this->assertSame(2, $actual['cupos_por_contratar']);
+        $this->assertEquals(28.5, $actual['horas_cupos_por_contratar']);
     }
 
     private function cupo(int $id, float $horas, array $extra = []): array

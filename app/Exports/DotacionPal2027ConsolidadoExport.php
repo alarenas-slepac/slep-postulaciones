@@ -227,7 +227,7 @@ class DotacionPal2027ConsolidadoExport extends DotacionPal2027Export
             }
         }
         $this->extenderResumenPersonal($doc, $personalLast);
-        $doc->getElementsByTagNameNS(self::NS, 'dimension')->item(0)->setAttribute('ref', 'A1:S'.$last);
+        $doc->getElementsByTagNameNS(self::NS, 'dimension')->item(0)->setAttribute('ref', 'A1:T'.$last);
         $this->reemplazar($zip, $part, $doc);
     }
 

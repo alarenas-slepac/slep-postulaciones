@@ -37,6 +37,10 @@ dotación. No habilita datos de matrícula para el rol directivo.
   la lógica de conteo por RUT y RBD y de suma de horas. Las filas de resultados y
   los rangos de referencia se amplían para todo el consolidado; las sumas usan
   rangos finitos que abarcan todas las filas docentes.
+  Después de «Horas Docentes Aula», la columna H suma las horas de contrato de
+  las filas con función «Otros (Talleristas / Apoyo / etc.)» del mismo RBD. Las
+  horas de directiva (C), técnico pedagógica (E), aula (G) y apoyo (H) permiten
+  conciliar el total de horas docentes (J).
 - Las rutas individuales existentes se conservan por compatibilidad. Los accesos
   visibles del listado y del detalle generan el consolidado.
 
@@ -118,11 +122,20 @@ trabajan en dos establecimientos se mantienen en cada RBD.
 
 ### Docentes por contratar y directivos por asumir
 
-Se incluyen los cupos habilitados de 2027 en plan de estudio, Parvularia y PIE,
-reutilizando **VACANTE-\<id\>**, la identidad virtual estable del SGA. El título,
-cargo, bloque, horas y asignaciones provienen del cupo vigente. El saldo todavía
-sin asignar se incorpora en Otros/R como plazo fijo. El mismo cupo no se repite
-si aparece en ambas colecciones de la fuente.
+El PAL consulta la cobertura registrada para cada cupo de Plan de Estudio, Parvularia y PIE.
+Las destinaciones vigentes se informan con el RUT del docente, su calidad de origen
+y las horas efectivamente asignadas en el establecimiento de destino. Una destinación
+de 24 h a un cupo que requería 19 h aporta 24 h al docente y deja cero horas vacantes.
+En origen se descuentan del saldo disponible de la misma calidad. Las horas
+titulares ya descontadas por una justificación del mismo bloque se rebajan una sola vez.
+La extensión horaria se informa con el RUT del beneficiario y la calidad a plazo fijo del cupo.
+Concurso, cargo de confianza ADP y saldo pendiente conservan **VACANTE-\<id\>**,
+con el concepto y las horas en Observaciones. El saldo pendiente es la diferencia positiva
+entre la necesidad del cupo y su cobertura vigente. Las anulaciones liberan esas horas.
+
+En cupos mixtos, las actividades registradas para el cupo se prorratean entre
+las coberturas para presentar su desglose. Las horas sin actividad asociada o sin
+equivalencia exacta en la tabla de aula se informan en R con su explicación en S.
 
 Los **Docentes Directivos por asumir** usan la identidad separada
 **VACANTE-ADP-\<establecimiento\>-\<regla\>** y sus horas se representan como

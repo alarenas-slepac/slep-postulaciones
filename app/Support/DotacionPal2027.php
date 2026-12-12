@@ -39,7 +39,9 @@ class DotacionPal2027
         // La fuente ya consulta las situaciones exclusivamente del año 2027.
         $docentes = collect($data['docentes'] ?? [])->reject(fn ($d) => isset($d['cupo_contrata_id'])
             || ! empty($d['es_plaza_por_asumir']) || ! empty($d['no_renovacion_activa']));
-        $cupos = $this->cuposPorContratar($data);
+        $coberturas = new DotacionPalCoberturaCupos2027;
+        $cupos = $coberturas->proyectar($ee, $this->cuposPorContratar($data), $docentes);
+        $salidas = $coberturas->salidas($ee, $docentes);
         $plazas = $this->plazasPorAsumir($ee, $data);
         $catalogo = new DotacionPalExclusiones2027;
         $justificaciones = $catalogo->justificaciones($ee);
@@ -58,8 +60,15 @@ class DotacionPal2027
             $tramo = trim((string) ($docente['tramo'] ?? ''));
             $docente['pal_tramo'] = $sintetico || $tramo === '' ? null : $tramo;
             $rut = self::identidad($docente['rut'] ?? null);
-            $registros = $sintetico || $rut === '' ? collect() : ($justificaciones[$rut]['titular'] ?? collect());
+            $registros = $sintetico || isset($docente['pal_cobertura']) || $rut === '' ? collect() : ($justificaciones[$rut]['titular'] ?? collect());
             $docente['pal_titulares_justificadas'] = round((float) $registros->sum('horas_detectadas'), 2);
+            if (! $sintetico && ! isset($docente['pal_cobertura']) && $salidas->has($rut)) {
+                $movimientos = $salidas->get($rut);
+                $docente['pal_salidas']['Plazo Fijo'] = (float) $movimientos->where('tipo_horas', 'contrata')->sum('horas');
+                // Una destinación titular ya justificada se descuenta en Sobredotación.
+                $docente['pal_salidas']['Titular'] = $movimientos->where('tipo_horas', 'titular')->groupBy('bloque')
+                    ->map(fn ($grupo, $bloque) => max(0, round($grupo->sum('horas') - $registros->where('bloque', $bloque)->sum('horas_detectadas'), 2)))->sum();
+            }
             $filas = $this->docente($ee, $docente, $tablas, $clasificarAsignacion, $registros);
             $this->registrarExclusiones($ee, $filas, [$docente], $excluidos, $catalogo);
             array_push($filasDocentes, ...$filas);
@@ -68,17 +77,20 @@ class DotacionPal2027
         $this->registrarExclusiones($ee, $filasDocentes, $nomina->all(), $excluidos, $catalogo);
         $incompatibles = count(array_filter($filasDocentes, fn ($row) => str_contains($row['S'], 'INCOMPATIBLE:')));
         if ($incompatibles) { $advertencias[] = $incompatibles.' fila(s) docentes incompatibles: sus horas se describen en Observaciones y no se fuerzan a otra regla.'; }
-        if ($docentes->isEmpty()) { $advertencias[] = 'No hay docentes del padrón incluidos en el PAL 2027.'; }
-        if ($cupos->isNotEmpty()) {
-            $advertencias[] = 'Se incluyen '.$cupos->count().' docente(s) por contratar con RUT sintético VACANTE-<id>. Resumen cuenta estos cupos además de las personas del padrón.';
+        $personas = $docentes->concat($cupos->whereNull('cupo_contrata_id'))->map(fn ($d) => self::identidad($d['rut'] ?? null))->unique()->count();
+        if ($personas === 0) { $advertencias[] = 'No hay docentes del padrón incluidos en el PAL 2027.'; }
+        $porContratar = $cupos->whereNotNull('cupo_contrata_id');
+        $cantidadCupos = $porContratar->pluck('cupo_contrata_id')->unique()->count();
+        if ($cantidadCupos > 0) {
+            $advertencias[] = 'Se incluyen '.$cantidadCupos.' docente(s) por contratar con RUT sintético VACANTE-<id>. Resumen cuenta estos cupos además de las personas del padrón.';
         }
         if ($plazas->isNotEmpty()) {
             $advertencias[] = 'Se incluyen '.$plazas->count().' directivo(s) por asumir con RUT sintético VACANTE-ADP-<establecimiento>-<regla>. Resumen suma estas identidades a las personas del padrón.';
         }
         return ['cursos' => $filasCursos, 'docentes' => $filasDocentes, 'advertencias' => array_values(array_unique($advertencias)),
             'excluidos' => $excluidos,
-            'personas' => $docentes->count(), 'incompatibles' => $incompatibles,
-            'cupos_por_contratar' => $cupos->count(), 'horas_cupos_por_contratar' => (float) $cupos->sum('horas_contrato'),
+            'personas' => $personas, 'incompatibles' => $incompatibles,
+            'cupos_por_contratar' => $cantidadCupos, 'horas_cupos_por_contratar' => (float) $porContratar->sum('horas_contrato'),
             'plazas_por_asumir' => $plazas->count(), 'horas_plazas_por_asumir' => (float) $plazas->sum('horas_contrato'),
             'anio_padron' => data_get($data, 'resumen.anio_padron'),
             'horas_plan_sga' => (float) data_get($data, 'cursos.resumen_cursos_planes.totales.horas', 0),
@@ -196,8 +208,24 @@ class DotacionPal2027
             max(0.0, round(($titular['horas'] ?? 0) - ($titular['usadas'] ?? 0), 2)));
         [$filas, $reservasExcluidas] = $this->incorporarReservas($filas,
             (float) $docente['pal_titulares_justificadas'] - $docente['pal_sobredotacion_excluida']);
+        $salidasAplicadas = [];
+        foreach ($capacidades as &$capacidad) {
+            $salida = $docente['pal_salidas'][$capacidad['calidad']] ?? 0;
+            $justificadas = $capacidad['calidad'] === 'Titular' ? $docente['pal_sobredotacion_excluida'] : 0;
+            $descuento = min($salida, max(0, round($capacidad['horas'] - $capacidad['usadas'] - $justificadas, 2)));
+            if ($descuento > 0) {
+                $capacidad['usadas'] += $descuento;
+                $salidasAplicadas[] = ['motivo' => 'Destinación a un cupo de otro establecimiento', 'calidad' => $capacidad['calidad'],
+                    'horas' => $descuento, 'detalle' => $descuento.' h del saldo de origen se informan con el docente en el establecimiento de destino.'];
+            }
+        }
+        unset($capacidad);
         array_push($filas, ...$this->filasOtrasHoras($ee, $docente, $jornada, $capacidades, $pendientes, $tablas, $clasificarAsignacion !== null));
         if ($filas === []) { $filas[] = $this->fila($ee, $docente, null, 0, $capacidades[0], $pendientes, $tablas); }
+        foreach ($salidasAplicadas as $salida) {
+            $filas[0]['_pal_exclusiones'][] = $salida;
+            $filas[0]['S'] .= ' '.$salida['detalle'];
+        }
         foreach ($capacidades as $capacidad) {
             $saldo = max(0.0, round($capacidad['horas'] - $capacidad['usadas'], 2));
             if ($capacidad['calidad'] === 'Otros' && $saldo > 0) {
@@ -427,6 +455,10 @@ class DotacionPal2027
             'I' => data_get($docente, 'exclusion_docente.motivo') === 'horas_catedra_art_69' ? 'si' : null,
             'T' => $docente['pal_tramo']]);
         $notas = ['Borrador PAL 2027. Contrato '.$capacidad['calidad'].': '.$capacidad['horas'].' h.'];
+        if (isset($docente['pal_cobertura'])) {
+            $fila['_pal_cobertura'] = $docente['pal_cobertura'];
+            $notas[] = $docente['pal_cobertura'];
+        }
         if (isset($docente['cupo_contrata_id'])) {
             $notas[] = 'Docente por contratar: '.$docente['nombre'].'. RUT sintético '.$docente['rut'].'; cupo #'.$docente['cupo_contrata_id']
                 .'. Bloque SGA: '.($docente['cupo_bloque'] ?? 'sin identificar').'. Pendiente de contratación; no corresponde a una persona del padrón.';
@@ -489,7 +521,12 @@ class DotacionPal2027
             $notas[] = 'Asignación SGA: '.$parte.' h cronológicas. '.implode('; ', array_unique($grupo['detalle'])).'.';
         }
         if ($fila['D'] === '') { $notas[] = 'Nivel pendiente de identificar en las categorías del formato PAL.'; }
-        if ($problemas !== []) {
+        if ($problemas !== [] && isset($docente['pal_cobertura']) && ! $exceso) {
+            $fila['R'] = $parte;
+            $fila['_pal_dotacion']['R'] = ['pendiente' => $parte];
+            unset($fila['_pal_sep_equivalente']);
+            $notas[] = 'Cobertura registrada: '.$parte.' h en R pendientes de desglose en el formato PAL. '.implode('; ', $problemas).'.';
+        } elseif ($problemas !== []) {
             $detalleProblema = implode('; ', $problemas);
             $notas[] = 'INCOMPATIBLE: '.$detalleProblema.'. Estas horas no se cargan en las entradas numéricas; J/N/O no representan este tramo.';
             $fila['_pal_exclusiones'][] = ['motivo' => $exceso ? 'Asignación excede capacidad contractual' : 'Asignación sin representación PAL',

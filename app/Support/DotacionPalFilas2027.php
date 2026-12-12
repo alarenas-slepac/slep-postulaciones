@@ -12,7 +12,7 @@ class DotacionPalFilas2027
             $fila['_pal_orden'] = $i;
             $rut = DotacionPal2027::identidad($fila['A'] ?? null);
             $key = $rut !== '' && isset($fila['C']) && (string) $fila['C'] !== ''
-                ? json_encode([$rut, (string) $fila['C'], $fila['G'] ?? '', $fila['H'] ?? '']) : 'sin_identidad_'.$i;
+                ? json_encode([$rut, (string) $fila['C'], $fila['G'] ?? '', $fila['H'] ?? '', $fila['_pal_cobertura'] ?? null]) : 'sin_identidad_'.$i;
             $grupos[$key][] = $fila;
         }
         $resultado = [];
@@ -136,14 +136,20 @@ class DotacionPalFilas2027
         if ($nativas === null || abs(array_sum($nativas) - $contrato) > 0.00001) {
             $aula = (float) ($fila['K'] ?? 0) + (float) ($fila['L'] ?? 0);
             $original = $contrato;
-            $contrato = round($contrato, 0, PHP_ROUND_HALF_UP);
-            if (abs($original - $contrato) > 0.00001) {
+            $cobertura = isset($fila['_pal_cobertura']);
+            $contrato = $cobertura ? floor($contrato) : round($contrato, 0, PHP_ROUND_HALF_UP);
+            if ($cobertura && $original > $contrato) {
+                $fraccion = round($original - $contrato, 4);
+                $fila['R'] = round(($fila['R'] ?? 0) + $fraccion, 4);
+                $fila['_pal_dotacion']['R']['pendiente'] = ($fila['_pal_dotacion']['R']['pendiente'] ?? 0) + $fraccion;
+                $fila['S'] .= ' Cobertura: '.$fraccion.' h de contrato sin equivalencia lectiva exacta en la tabla PAL, incluidas en R pendientes de desglose.';
+            } elseif (abs($original - $contrato) > 0.00001) {
                 $fila['S'] .= ' Redondeo PAL del contrato de aula: '.$original.' h SGA → '.$contrato.' h PAL (fracción >= 0,5 sube; fracción < 0,5 se trunca).'
                     .' Ajuste de representación: '.round($contrato - $original, 4).' h. Aula real SGA: '.$aula.' h pedagógicas. No modifica el contrato SGA.';
             }
             if ($contrato === 0.0 && $original > 0 && $aula > 0) {
                 $fila['K'] = $fila['L'] = $fila['M'] = null;
-                $fila['S'] .= ' Tramo de aula representado como 0 h por el redondeo solicitado.';
+                if (! $cobertura) { $fila['S'] .= ' Tramo de aula representado como 0 h por el redondeo solicitado.'; }
                 return [$fila];
             }
             // Se invierte el BUSCARV efectivo, igual que para Parvularia, pero
@@ -168,6 +174,13 @@ class DotacionPalFilas2027
                     $resultado[] = $parte;
                 }
                 return $resultado;
+            }
+            if ($cobertura) {
+                $fila['R'] = round(($fila['R'] ?? 0) + $contrato, 4);
+                $fila['_pal_dotacion']['R']['pendiente'] = ($fila['_pal_dotacion']['R']['pendiente'] ?? 0) + $contrato;
+                $fila['S'] .= ' Cobertura registrada sin equivalencia en la tabla de aula: '.$original.' h en R pendientes de desglose.';
+                $fila['K'] = $fila['L'] = $fila['M'] = null;
+                return [$fila];
             }
             $fila['S'] .= ' INCOMPATIBLE: la fórmula original no representa '.$aula.' h pedagógicas / '.$contrato.' h de contrato SGA ('.$fila['M'].'). Estas horas no se cargan en las entradas numéricas; J/N/O no representan este tramo.';
             $fila['_pal_exclusiones'][] = ['motivo' => 'Aula '.$fila['M'].' sin equivalencia exacta', 'horas' => $original,
