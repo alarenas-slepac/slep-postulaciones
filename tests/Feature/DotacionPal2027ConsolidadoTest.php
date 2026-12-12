@@ -104,7 +104,9 @@ class DotacionPal2027ConsolidadoTest extends IsolatedSecurityTestCase
             $this->assertSame('A3:A18', (string) $summary->xpath('//m:c[@r="A3"]/m:f')[0]['ref']);
             $this->assertEmpty($summary->xpath('//m:row[@r>=3]/m:c/m:v'));
             $this->assertEmpty($summary->xpath('//m:c[@r="A4"]/*'));
-            $this->assertCount(19, $summary->xpath('//m:row[@r="18"]/m:c'));
+            $this->assertCount(20, $summary->xpath('//m:row[@r="18"]/m:c'));
+            $this->assertSame('Horas Docentes de Apoyo / Otras funciones', (string) $summary->xpath('//m:c[@r="H2"]/m:is/m:t')[0]);
+            $this->assertSame('I18', (string) $summary->xpath('//m:c[@r="I18"]/m:f')[0]['ref']);
             $this->assertStringContainsString('$A18', (string) $summary->xpath('//m:c[@r="B18"]/m:f')[0]);
             $this->assertStringNotContainsString('\\$A18', (string) $summary->xpath('//m:c[@r="B18"]/m:f')[0]);
             foreach (['xl/worksheets/sheet5.xml','xl/worksheets/sheet6.xml'] as $part) { $this->assertEmpty($this->xml($zip->getFromName($part))->xpath('//m:row[@r>=3]/m:c/m:v')); }
@@ -158,10 +160,12 @@ class DotacionPal2027ConsolidadoTest extends IsolatedSecurityTestCase
             $this->assertCount(1540, $ee->xpath('//m:row[@r>=4]/m:c[starts-with(@r,"B")]/m:is/m:t'));
             $this->assertSame('+E1543*F1543', (string) $ee->xpath('//m:c[@r="G1543"]/m:f')[0]);
             $summary = $this->xml($zip->getFromName('xl/worksheets/sheet2.xml'));
-            $this->assertCount(19, $summary->xpath('//m:row[@r="112"]/m:c'));
+            $this->assertCount(20, $summary->xpath('//m:row[@r="112"]/m:c'));
             $this->assertStringContainsString('$A112', (string) $summary->xpath('//m:c[@r="B112"]/m:f')[0]);
             $this->assertStringContainsString('$A$3:$A$11002', (string) $summary->xpath('//m:c[@r="B112"]/m:f')[0]);
-            $this->assertStringContainsString('$J$3:$J$11002', (string) $summary->xpath('//m:c[@r="I112"]/m:f')[0]);
+            $formulaAula = (string) $summary->xpath('//m:c[@r="G112"]/m:f')[0];
+            $this->assertSame(str_replace('"Docente aula"', '"Otros (Talleristas / Apoyo / etc.)"', $formulaAula), (string) $summary->xpath('//m:c[@r="H112"]/m:f')[0]);
+            $this->assertStringContainsString('$J$3:$J$11002', (string) $summary->xpath('//m:c[@r="J112"]/m:f')[0]);
             $this->assertStringContainsString('$B$4:$B$1543', (string) $summary->xpath('//m:c[@r="A3"]/m:f')[0]);
             $this->assertSame('A3:A112', (string) $summary->xpath('//m:c[@r="A3"]/m:f')[0]['ref']);
         } finally { $zip->close(); }

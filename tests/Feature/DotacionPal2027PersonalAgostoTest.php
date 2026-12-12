@@ -200,8 +200,11 @@ class DotacionPal2027PersonalAgostoTest extends IsolatedSecurityTestCase
             }
             $formulaOriginal = $this->xml($original->getFromName('xl/worksheets/sheet2.xml'));
             $formulaNueva = $this->xml($resumen);
-            $old = (string) $formulaOriginal->xpath('//m:c[@r="J3"]/m:f')[0];
-            $new = (string) $formulaNueva->xpath('//m:c[@r="J3"]/m:f')[0];
+            $old = (string) $formulaOriginal->xpath('//m:c[@r="K3"]/m:f')[0];
+            $new = (string) $formulaNueva->xpath('//m:c[@r="K3"]/m:f')[0];
+            $this->assertStringContainsString('Administrativo', $old);
+            $this->assertSame('Horas Docentes de Apoyo / Otras funciones', (string) $formulaNueva->xpath('//m:c[@r="H2"]/m:is/m:t')[0]);
+            $this->assertStringContainsString('"Otros (Talleristas / Apoyo / etc.)"', (string) $formulaNueva->xpath('//m:c[@r="H3"]/m:f')[0]);
             $this->assertSame(str_replace('$100', '$252', $old), $new);
             $this->assertGreaterThan(30, (float) $ae->xpath('//m:row[@r="3"]')[0]['ht']);
         } finally { $zip->close(); $original->close(); }

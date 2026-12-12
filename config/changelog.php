@@ -6594,8 +6594,22 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.11.774',
+    'current_version' => '2026.12.12.776',
     'entries' => [
+        [
+            'version' => '2026.12.12.776',
+            'title' => 'Horas docentes de apoyo y otras funciones en el Resumen PAL',
+            'summary' => 'El borrador individual y el consolidado muestran las horas de apoyo y otras funciones después de las horas de aula para conciliar el total docente de cada RBD.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
+            'published_at' => '2026-12-12',
+        ],
+        [
+            'version' => '2026.12.12.775',
+            'title' => 'Cobertura efectiva de los cupos en el informe docente PAL 2027',
+            'summary' => 'Atribuye las horas de destinación y extensión al docente en el destino, incluso cuando superan el cupo. Identifica concurso, confianza ADP y saldo sin cubrir.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
+            'published_at' => '2026-12-12',
+        ],
         [
             'version' => '2026.12.11.774',
             'title' => 'Informes Excel de dotación y hojas del PAL 2027',
