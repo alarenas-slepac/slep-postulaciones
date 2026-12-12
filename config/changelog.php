@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.11.773',
+    'current_version' => '2026.12.11.774',
     'entries' => [
+        [
+            'version' => '2026.12.11.774',
+            'title' => 'Informes Excel de dotación y hojas del PAL 2027',
+            'summary' => 'La Tabla 3 consolida las supresiones titulares por docente y RBD. La Tabla 6 detalla las horas por funcionario, origen y destino. Info Funcionario muestra la calidad contractual y las horas docentes. Info Establecimiento informa matrícula, cursos y horas de plan, contando una vez cada grupo combinado.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
+            'published_at' => '2026-12-11',
+        ],
         [
             'version' => '2026.12.11.773',
             'title' => 'Fracciones de Libre Disposición para docentes por contratar',

@@ -74,6 +74,69 @@ class DotacionDocentesJustificados2027
             ->groupBy(fn ($fila) => $fila['origen_id'].'|'.$fila['rut']);
     }
 
+    public function supresionesTitulares(array $origenes, Collection $matriculas, ?int $area, ?string $supresion): Collection
+    {
+        return $this->fuentesPorDocente($origenes)->map(function (Collection $filas) use ($matriculas, $area, $supresion) {
+            $vigentes = $filas->where('estado_justificacion', 'Vigente')->reject(fn ($fila) => ! empty($fila['sin_origen']));
+            $docente = $vigentes->where('tipo_horas', 'titular')->first();
+            if (! $docente) {
+                return null;
+            }
+            [, $desvincular] = $this->separarDestinaciones($vigentes, $matriculas->get($docente['rbd'])?->matricula, true);
+            $titulares = $desvincular->where('tipo_horas', 'titular')->where('horas', '>', 0);
+            if ($titulares->isEmpty() || ($area !== null && ! $titulares->flatMap(fn ($f) => $f['areas_ensenanza'] ?? [])->pluck('id')->contains($area))) {
+                return null;
+            }
+            $consideradas = $docente['contrato'] ?? $docente['contrato_total'] ?? null;
+            $tipo = $this->tipoSupresion($consideradas, $desvincular);
+            if (! in_array($tipo, [self::TIPOS_SUPRESION['parcial'], self::TIPOS_SUPRESION['total']], true)
+                || ($supresion !== null && $tipo !== self::TIPOS_SUPRESION[$supresion])) {
+                return null;
+            }
+
+            return [(string) $docente['rbd'], $docente['establecimiento'], ($docente['funcion'] ?? '') ?: 'Sin información',
+                ($docente['tramo'] ?? '') ?: 'Sin información', $tipo, round($titulares->sum('horas'), 2),
+                $this->horasMantenidas($consideradas, $vigentes->sum('horas')),
+                $titulares->pluck('justificacion')->filter()->unique()->implode("\n\n")];
+        })->filter()->sortBy(0, SORT_NATURAL)->values();
+    }
+
+    public static function proyectaDestinacion(array $fila, ?string $tendencia): bool
+    {
+        return ($fila['tipo'] ?? null) === DotacionSobredotacionJustificacion::ETIQUETA_DESTINACION
+            || ($tendencia === 'sube' && $fila['tipo_horas'] === 'titular' && empty($fila['decision']));
+    }
+
+    private function separarDestinaciones(Collection $vigentes, ?string $tendencia, bool $descontarDestinadas): array
+    {
+        [$destinar, $desvincular] = $vigentes->partition(fn ($fila) => self::proyectaDestinacion($fila, $tendencia));
+        if ($descontarDestinadas) {
+            foreach ($desvincular as $clave => $fila) {
+                $destinadas = min((float) $fila['horas'], $fila['distribuidas']);
+                if ($destinadas > 0) {
+                    $destinar->push(array_replace($fila, ['horas' => $destinadas]));
+                    $desvincular->put($clave, array_replace($fila, ['horas' => round($fila['horas'] - $destinadas, 2)]));
+                }
+            }
+        }
+
+        return [$destinar, $desvincular];
+    }
+
+    private function tipoSupresion(?float $consideradas, Collection $desvincular): string
+    {
+        return match (true) {
+            $consideradas === null => 'Supresión sin clasificar',
+            $desvincular->sum('horas') >= $consideradas - 0.005 => self::TIPOS_SUPRESION['total'],
+            default => self::TIPOS_SUPRESION['parcial'],
+        };
+    }
+
+    private function horasMantenidas(?float $consideradas, float $justificadas): ?float
+    {
+        return $consideradas === null ? null : max(0, round($consideradas - $justificadas, 2));
+    }
+
     private function resumirBloque(Collection $porDocente, Collection $matriculas, string $bloque, ?int $area = null,
         ?string $supresion = null, bool $descontarDestinadas = false): Collection
     {
@@ -91,18 +154,7 @@ class DotacionDocentesJustificados2027
             $tendencia = $matriculas->get($docente['rbd'])?->matricula;
             $total = $docente['contrato_total'] ?? $docente['contrato'];
             $consideradas = $docente['contrato'] ?? $total;
-            [$destinar, $desvincular] = $vigentes->partition(fn ($fila) =>
-                ($fila['tipo'] ?? null) === DotacionSobredotacionJustificacion::ETIQUETA_DESTINACION
-                || ($tendencia === 'sube' && $fila['tipo_horas'] === 'titular' && empty($fila['decision'])));
-            if ($descontarDestinadas) {
-                foreach ($desvincular as $clave => $fila) {
-                    $destinadas = min((float) $fila['horas'], $fila['distribuidas']);
-                    if ($destinadas > 0) {
-                        $destinar->push(array_replace($fila, ['horas' => $destinadas]));
-                        $desvincular->put($clave, array_replace($fila, ['horas' => round($fila['horas'] - $destinadas, 2)]));
-                    }
-                }
-            }
+            [$destinar, $desvincular] = $this->separarDestinaciones($vigentes, $tendencia, $descontarDestinadas);
             $destinarEnBloque = $destinar->where('bloque', $bloque);
             $porDestinar = $this->horasJustificadas($destinarEnBloque);
             $porDesvincular = $this->horasJustificadas($desvincular->where('bloque', $bloque));
@@ -110,16 +162,12 @@ class DotacionDocentesJustificados2027
             $saldoAnual = $this->horasJustificadas($vigentes);
             $horas = round(array_sum($saldoBloque), 2);
             $totalJustificado = round(array_sum($saldoAnual), 2);
-            $mantenidas = $consideradas === null ? null : max(0, round((float) $consideradas - $totalJustificado, 2));
+            $mantenidas = $this->horasMantenidas($consideradas, $totalJustificado);
             $jornadas = $docente['contrato_por_tipo'] ?? [];
             $jornadasConsideradas = ($docente['contrato_considerado_por_tipo'] ?? []) ?: $jornadas;
             $tipos = array_sum($porDestinar) > 0 ? [DotacionSobredotacionJustificacion::ETIQUETA_DESTINACION] : [];
             if ($porDesvincular['titular'] > 0) {
-                $tipos[] = match (true) {
-                    $consideradas === null => 'Supresión sin clasificar',
-                    $desvincular->sum('horas') >= (float) $consideradas - 0.005 => self::TIPOS_SUPRESION['total'],
-                    default => self::TIPOS_SUPRESION['parcial'],
-                };
+                $tipos[] = $this->tipoSupresion($consideradas, $desvincular);
             }
             if ($porDesvincular['contrata'] > 0) {
                 $tipos[] = self::TIPOS_SUPRESION['no_renovacion'];

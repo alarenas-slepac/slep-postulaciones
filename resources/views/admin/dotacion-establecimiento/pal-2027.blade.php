@@ -17,6 +17,12 @@
             <p class="pal-muted mb-0">{{ $esConsolidado ? 'Un solo Excel con todos los establecimientos participantes en Dotación, incluidos los que aún no tienen datos 2027.' : 'RBD '.$establecimiento->rbd.' · '.$establecimiento->nombre_establecimiento }}</p>
         </div>
         <div class="d-flex flex-wrap align-items-start gap-2">
+            @foreach (['establecimiento' => 'Info Establecimiento', 'funcionario' => 'Info Funcionario (docente)'] as $tabla => $nombre)
+                <a class="slep-listing__button slep-listing__button--secondary"
+                   href="{{ route('admin.dotacion-establecimiento.disposicion.revision-2027', ['vista' => 'justificados', 'tabla' => $tabla, 'establecimiento_id' => $establecimiento->id ?? null]) }}">
+                    <i class="bi bi-file-earmark-excel" aria-hidden="true"></i> {{ $nombre }}
+                </a>
+            @endforeach
             <a class="btn pal-back rounded-3" href="{{ $esConsolidado ? route('admin.dotacion-establecimiento.index', ['anio' => 2027]) : route('admin.dotacion-establecimiento.show', [$establecimiento, 'anio' => 2027]) }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Volver a Dotación</a>
             <a class="btn btn-primary rounded-3 fw-semibold {{ $esConsolidado && $establecimientos->isEmpty() ? 'disabled' : '' }}" @if($esConsolidado && $establecimientos->isEmpty()) aria-disabled="true" @else href="{{ $esConsolidado ? route('admin.dotacion-establecimiento.pal-2027.todos', ['descargar' => 1]) : route('admin.dotacion-establecimiento.pal-2027', [$establecimiento, 'descargar' => 1]) }}" @endif><i class="bi bi-download" aria-hidden="true"></i> {{ $esConsolidado ? 'Descargar Excel consolidado' : 'Descargar borrador Excel' }}</a>
         </div>
