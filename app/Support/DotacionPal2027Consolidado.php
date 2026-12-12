@@ -20,9 +20,10 @@ class DotacionPal2027Consolidado
             ->orderBy('rbd')->orderBy('id');
     }
 
-    public function reportes(array $tablas): \Generator
+    public function reportes(array $tablas, ?string $exceptoRbd = null): \Generator
     {
-        foreach ($this->establecimientos()->lazy(10) as $ee) {
+        $establecimientos = $this->establecimientos()->when($exceptoRbd !== null, fn ($q) => $q->where('rbd', '<>', $exceptoRbd));
+        foreach ($establecimientos->lazy(10) as $ee) {
             try {
                 // Los jardines sólo aportan personal VTF; no se les proyecta un
                 // plan escolar ni una nómina docente que no forman parte del proceso.

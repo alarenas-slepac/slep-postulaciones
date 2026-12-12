@@ -62,7 +62,7 @@ class DotacionPalExclusiones2027Export
         }
     }
 
-    public function incorporar(ZipArchive $zip): void
+    public function incorporar(ZipArchive $zip, ?DotacionPalResumenesRbd2027 $resumenes = null): void
     {
         $columna = self::ULTIMA_COLUMNA;
         $this->escribir('</sheetData><autoFilter ref="A4:'.$columna.max(4, $this->numero - 1).'"/>'
@@ -73,25 +73,32 @@ class DotacionPalExclusiones2027Export
         $types = $this->xml($zip, '[Content_Types].xml');
         $id = 1;
         foreach ($workbook->getElementsByTagNameNS(self::NS, 'sheet') as $sheet) { $id = max($id, (int) $sheet->getAttribute('sheetId') + 1); }
-        while ($zip->locateName('xl/worksheets/sheet'.$id.'.xml') !== false) { $id++; }
-        $rid = 'rIdPalExclusiones';
         $ids = [];
         foreach ($rels->documentElement->childNodes as $rel) { if ($rel instanceof DOMElement) { $ids[] = $rel->getAttribute('Id'); } }
-        while (in_array($rid, $ids, true)) { $rid .= 'x'; }
-        $sheet = $workbook->createElementNS(self::NS, 'sheet');
-        $sheet->setAttribute('name', 'Excluidos PAL 2027'); $sheet->setAttribute('sheetId', (string) $id);
-        $sheet->setAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'r:id', $rid);
-        $workbook->getElementsByTagNameNS(self::NS, 'sheets')->item(0)->appendChild($sheet);
-        $rel = $rels->createElementNS($rels->documentElement->namespaceURI, 'Relationship');
-        $rel->setAttribute('Id', $rid); $rel->setAttribute('Type', 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet');
-        $rel->setAttribute('Target', 'worksheets/sheet'.$id.'.xml'); $rels->documentElement->appendChild($rel);
-        $type = $types->createElementNS($types->documentElement->namespaceURI, 'Override');
-        $type->setAttribute('PartName', '/xl/worksheets/sheet'.$id.'.xml');
-        $type->setAttribute('ContentType', 'application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml'); $types->documentElement->appendChild($type);
-        foreach (['xl/workbook.xml' => $workbook, 'xl/_rels/workbook.xml.rels' => $rels, '[Content_Types].xml' => $types] as $part => $doc) {
-            if (! $zip->addFromString($part, $doc->saveXML())) { throw new \RuntimeException('No se pudo registrar la hoja de excluidos PAL.'); }
+        $hojas = ['Excluidos PAL 2027' => null] + ($resumenes?->hojas() ?? []);
+        foreach ($hojas as $nombre => $xml) {
+            while ($zip->locateName('xl/worksheets/sheet'.$id.'.xml') !== false) { $id++; }
+            $target = 'worksheets/sheet'.$id.'.xml';
+            $rid = $xml === null ? 'rIdPalExclusiones' : 'rIdPal'.$id;
+            while (in_array($rid, $ids, true)) { $rid .= 'x'; }
+            $ids[] = $rid;
+            $sheet = $workbook->createElementNS(self::NS, 'sheet');
+            $sheet->setAttribute('name', $nombre); $sheet->setAttribute('sheetId', (string) $id);
+            $sheet->setAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'r:id', $rid);
+            $workbook->getElementsByTagNameNS(self::NS, 'sheets')->item(0)->appendChild($sheet);
+            $rel = $rels->createElementNS($rels->documentElement->namespaceURI, 'Relationship');
+            $rel->setAttribute('Id', $rid); $rel->setAttribute('Type', 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet');
+            $rel->setAttribute('Target', $target); $rels->documentElement->appendChild($rel);
+            $type = $types->createElementNS($types->documentElement->namespaceURI, 'Override');
+            $type->setAttribute('PartName', '/xl/'.$target);
+            $type->setAttribute('ContentType', 'application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml'); $types->documentElement->appendChild($type);
+            $ok = $xml === null ? $zip->addFile($this->path, 'xl/'.$target) : $zip->addFromString('xl/'.$target, $xml);
+            if (! $ok) { throw new \RuntimeException('No se pudo incorporar la hoja '.$nombre.' al PAL.'); }
+            $id++;
         }
-        if (! $zip->addFile($this->path, 'xl/worksheets/sheet'.$id.'.xml')) { throw new \RuntimeException('No se pudo incorporar la hoja de excluidos PAL.'); }
+        foreach (['xl/workbook.xml' => $workbook, 'xl/_rels/workbook.xml.rels' => $rels, '[Content_Types].xml' => $types] as $part => $doc) {
+            if (! $zip->addFromString($part, $doc->saveXML())) { throw new \RuntimeException('No se pudieron registrar las hojas adicionales del PAL.'); }
+        }
     }
 
     /** Llamar después de cerrar ZipArchive, que conserva la referencia al temporal. */

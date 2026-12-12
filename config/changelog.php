@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.12.776',
+    'current_version' => '2026.12.12.777',
     'entries' => [
+        [
+            'version' => '2026.12.12.777',
+            'title' => 'Tablas 39, 47 y 48 del Borrador PAL 2027 por establecimiento',
+            'summary' => 'La Tabla 39 incluye Pro-Retención en SEP. La Tabla 47 presenta matrícula NEET y NEEP y horas proyectadas de educadoras diferenciales y profesionales de apoyo. La Tabla 48 detalla oferta educativa y contratación, contando cada grupo combinado una vez. Las tres incluyen totales al pie.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
+            'published_at' => '2026-12-12',
+        ],
         [
             'version' => '2026.12.12.776',
             'title' => 'Horas docentes de apoyo y otras funciones en el Resumen PAL',

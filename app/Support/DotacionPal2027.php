@@ -87,7 +87,10 @@ class DotacionPal2027
         if ($plazas->isNotEmpty()) {
             $advertencias[] = 'Se incluyen '.$plazas->count().' directivo(s) por asumir con RUT sintético VACANTE-ADP-<establecimiento>-<regla>. Resumen suma estas identidades a las personas del padrón.';
         }
-        return ['cursos' => $filasCursos, 'docentes' => $filasDocentes, 'advertencias' => array_values(array_unique($advertencias)),
+        return ['rbd' => (string) $ee->rbd, 'establecimiento' => (string) $ee->nombre_establecimiento,
+            'oferta_educativa' => isset($data['cursos']['resumen_cursos_planes']['totales_independientes'])
+                ? app(DotacionInformePlanes::class)->ofertaDesdeCursos($ee, $data['cursos']) : null,
+            'cursos' => $filasCursos, 'docentes' => $filasDocentes, 'advertencias' => array_values(array_unique($advertencias)),
             'excluidos' => $excluidos,
             'personas' => $personas, 'incompatibles' => $incompatibles,
             'cupos_por_contratar' => $cantidadCupos, 'horas_cupos_por_contratar' => (float) $porContratar->sum('horas_contrato'),
@@ -369,10 +372,10 @@ class DotacionPal2027
             if ($clasificarAsignacion !== null && $contrato > 0) {
                 $grupoDotacion = $clasificarAsignacion($a);
                 $grupos[$key]['dotacion'][$grupoDotacion] = ($grupos[$key]['dotacion'][$grupoDotacion] ?? 0.0) + $contrato;
-                if ($columna === 'incompatible' && ! $reserva
-                    && in_array(DotacionInformeFinanciamiento::fuenteSubvencion($fondos), ['sep', 'pro_retencion'], true)) {
-                    $grupos[$key]['sep_equivalente'] = ($grupos[$key]['sep_equivalente'] ?? 0.0) + $contrato;
-                }
+            }
+            if ($columna === 'incompatible' && ! $reserva
+                && in_array(DotacionInformeFinanciamiento::fuenteSubvencion($fondos), ['sep', 'pro_retencion'], true)) {
+                $grupos[$key]['sep_equivalente'] = ($grupos[$key]['sep_equivalente'] ?? 0.0) + $contrato;
             }
             $grupos[$key]['pedagogicas'] += max(0, (float) data_get($a, 'horas_plan_pedagogicas', 0));
             $grupos[$key]['detalle'][] = (string) (data_get($a, 'asignatura_nombre') ?: data_get($a, 'observacion') ?: (\App\Models\DotacionDocenteAsignacion::TIPOS[$tipo] ?? $tipo));
@@ -524,7 +527,6 @@ class DotacionPal2027
         if ($problemas !== [] && isset($docente['pal_cobertura']) && ! $exceso) {
             $fila['R'] = $parte;
             $fila['_pal_dotacion']['R'] = ['pendiente' => $parte];
-            unset($fila['_pal_sep_equivalente']);
             $notas[] = 'Cobertura registrada: '.$parte.' h en R pendientes de desglose en el formato PAL. '.implode('; ', $problemas).'.';
         } elseif ($problemas !== []) {
             $detalleProblema = implode('; ', $problemas);

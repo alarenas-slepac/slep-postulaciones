@@ -153,20 +153,17 @@ class DotacionDocenteProporcional
 
         $porRut = [];
         $porSubvencion = [];
-        $fuentes = ['aula' => 'general', 'P' => 'pie', 'Q' => 'sep', 'R' => 'general'];
         $filasPal = new DotacionPalFilas2027;
         foreach ($reporte['docentes'] as $fila) {
             $rut = DotacionPal2027::identidad($fila['A']);
-            $sepEquivalente = $fila['_pal_sep_equivalente'] ?? 0.0;
-            if ($sepEquivalente > 0) {
-                $porSubvencion[$rut]['sep'] = ($porSubvencion[$rut]['sep'] ?? 0.0) + $sepEquivalente;
+            $componentes = $filasPal->horasPorComponente($fila, $tablas);
+            foreach ($filasPal->horasPorSubvencion($fila, $componentes) as $fuente => $horas) {
+                if ($horas > 0) { $porSubvencion[$rut][$fuente] = ($porSubvencion[$rut][$fuente] ?? 0.0) + $horas; }
             }
-            foreach ($filasPal->horasPorComponente($fila, $tablas) as $componente => $horas) {
+            foreach ($componentes as $componente => $horas) {
                 if ($horas <= 0) {
                     continue;
                 }
-                $fuente = $fuentes[$componente];
-                $porSubvencion[$rut][$fuente] = ($porSubvencion[$rut][$fuente] ?? 0.0) + $horas;
                 $pesos = array_filter($fila['_pal_dotacion'][$componente] ?? [], fn ($peso) => $peso > 0);
                 $totalPesos = array_sum($pesos);
                 if ($totalPesos <= 0) {

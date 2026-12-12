@@ -14,6 +14,7 @@ use App\Models\EstablecimientoCursoPie;
 use App\Models\ReemplazoPersonal;
 use App\Services\Padron\PadronPeriodoService;
 use App\Services\Dotacion\ContratacionHabilitacionService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -841,6 +842,46 @@ class DotacionEstablecimientoCalculator
         });
     }
 
+    private static function cursosPieConNee(int $anio, bool $soloCursosActivos): Builder
+    {
+        $query = EstablecimientoCursoPie::query()->where('establecimiento_curso_pie.anio', $anio)
+            ->when($soloCursosActivos, fn ($q) => $q->whereHas('establecimientoCurso', fn ($curso) => $curso
+                ->whereColumn('establecimiento_cursos.establecimiento_id', 'establecimiento_curso_pie.establecimiento_id')
+                ->where('anio', $anio)->where('activo', true)));
+        self::applyCursosNeeCondition($query);
+
+        return $query;
+    }
+
+    /** Proyección de los cursos con matrícula PIE, con la misma conversión contractual que Dotación. */
+    public static function proyeccionPiePorRbd(array $rbds, int $anio): array
+    {
+        if ($rbds === [] || ! Schema::hasTable('establecimiento_curso_pie')) {
+            return array_fill_keys($rbds, null);
+        }
+        return DotacionLecturaCache::ejecutar(function () use ($rbds, $anio) {
+            $resultado = [];
+            foreach (array_chunk($rbds, 40) as $lote) {
+                $cursos = self::cursosPieConNee($anio, true)
+                    ->join('establecimientos as ee', 'ee.id', '=', 'establecimiento_curso_pie.establecimiento_id')
+                    ->whereIntegerInRaw('ee.rbd', $lote)->select('establecimiento_curso_pie.*', 'ee.rbd as rbd_pal')
+                    ->with(['establecimientoCurso.curso', 'establecimientoCurso.planEstudio'])->get()->groupBy('establecimiento_id');
+                $prioritarios = $cursos->isNotEmpty() && self::schemaHasTable('alumnos_prioritarios_porcentajes')
+                    ? AlumnoPrioritarioPorcentaje::query()->where('anio', $anio)->whereIntegerInRaw('establecimiento_id', $cursos->keys())
+                        ->orderBy('id')->pluck('porcentaje', 'establecimiento_id') : collect();
+                foreach ($cursos as $id => $registros) {
+                    $pie = self::resumirCursosPie($registros, $prioritarios->get($id));
+                    $resultado[$registros->first()->rbd_pal] = [
+                        'cursos' => $pie['cursos_nee'], 'neet' => $pie['neet'], 'neep' => $pie['neep'],
+                        'docente' => $registros->contains(fn ($r) => $r->prof_educ_dif_minutos === null) ? null : $pie['educadoras_diferenciales_horas'],
+                        'profesional_ae' => $registros->contains(fn ($r) => $r->pae_minutos === null) ? null : (int) ceil($pie['pae_minutos'] / 60),
+                    ];
+                }
+            }
+            return $resultado;
+        });
+    }
+
     public static function horasContratoPieEstablecimiento(Establecimiento $establecimiento, int $anio, bool $soloCursosActivos = false): array
     {
         if (! self::schemaHasTable('establecimiento_curso_pie')) {
@@ -860,23 +901,21 @@ class DotacionEstablecimientoCalculator
             ];
         }
 
-        $recordsQuery = EstablecimientoCursoPie::query()
+        $records = self::cursosPieConNee($anio, $soloCursosActivos)
             ->with(['establecimientoCurso.curso', 'establecimientoCurso.planEstudio'])
-            ->where('establecimiento_id', $establecimiento->id)
-            ->where('anio', $anio)
-            ->when($soloCursosActivos, fn ($query) => $query->whereHas('establecimientoCurso', fn ($curso) => $curso
-                ->where('establecimiento_id', $establecimiento->id)->where('anio', $anio)->where('activo', true)));
+            ->where('establecimiento_curso_pie.establecimiento_id', $establecimiento->id)->get();
 
-        self::applyCursosNeeCondition($recordsQuery);
-        $records = $recordsQuery->get();
+        return self::resumirCursosPie($records, self::porcentajePrioritarios($establecimiento, $anio));
+    }
 
+    private static function resumirCursosPie(Collection $records, ?float $porcentajePrioritarios): array
+    {
         $cursosNee = $records
             ->map(fn ($row) => $row->establecimiento_curso_id ?: ('curso_'.$row->curso_id))
             ->filter()
             ->unique()
             ->count();
 
-        $porcentajePrioritarios = self::porcentajePrioritarios($establecimiento, $anio);
         $profEducDifMinutos = 0;
         $contratoMinutosExactos = 0.0;
         $detalleProporciones = [];

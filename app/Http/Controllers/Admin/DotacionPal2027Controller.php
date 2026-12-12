@@ -32,9 +32,15 @@ class DotacionPal2027Controller extends Controller
         abort_unless(DotacionPal2027::canView($request->user()?->activeRoleName()), 403);
         abort_if((bool) $establecimiento->sala_cuna, 404);
         $validated = $request->validate(['descargar' => ['sometimes', 'boolean'], 'anio' => ['sometimes', 'integer', 'in:2027']]);
-        $reporte = $datos->construir($establecimiento, $datos->datos($establecimiento), $export->tablas());
+        $tablas = $export->tablas();
+        $reporte = $datos->construir($establecimiento, $datos->datos($establecimiento), $tablas);
         $reporte += $personal->construir($establecimiento);
-        if ($validated['descargar'] ?? false) { return $export->download($reporte, (string) $establecimiento->rbd); }
+        if ($validated['descargar'] ?? false) {
+            @set_time_limit(240);
+            $rbd = (string) $establecimiento->rbd;
+            $otros = app(DotacionPal2027Consolidado::class)->reportes($tablas, exceptoRbd: $rbd);
+            return $export->download($reporte, $rbd, $otros);
+        }
         return response()->view('admin.dotacion-establecimiento.pal-2027', compact('establecimiento', 'reporte'))
             ->header('Cache-Control', 'private, no-store, max-age=0');
     }

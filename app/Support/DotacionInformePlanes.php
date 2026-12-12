@@ -20,7 +20,11 @@ class DotacionInformePlanes
 
     public function ofertaEducativa(Establecimiento $establecimiento, int $anio): array
     {
-        $cursos = $this->datos($establecimiento, $anio)['cursos'];
+        return $this->ofertaDesdeCursos($establecimiento, $this->datos($establecimiento, $anio)['cursos']);
+    }
+
+    public function ofertaDesdeCursos(Establecimiento $establecimiento, array $cursos): array
+    {
         $resumen = $cursos['resumen_cursos_planes'];
         $gruposCombinados = collect($resumen['combinados'])->where('cursos', '>', 0)->count();
 
