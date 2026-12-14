@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Votaciones\PapeletasVotacion;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -46,6 +47,15 @@ class JornadaVotacion extends Model
     public function getRouteKeyName(): string
     {
         return 'slug';
+    }
+
+    public function nombrePublico(bool $incluirCodigos = false): string
+    {
+        if (isset(PapeletasVotacion::exclusiva($this)['segunda_vuelta_ccaf_2026'])) {
+            return preg_replace('/\s+y\s+(?:consulta\s+(?:de\s+)?)?mutualidad(?:es)?\b/iu', '', $this->nombre);
+        }
+
+        return $incluirCodigos ? $this->nombre.' · '.$this->procesos->pluck('codigo')->join(' / ') : $this->nombre;
     }
 
     public function procesos(): BelongsToMany

@@ -406,6 +406,25 @@ class ResultadosConsolidadosVotacionTest extends IsolatedSecurityTestCase
         $this->assertSame($votos, $dia->viewData('resumen')[$clave]['conteos']);
     }
 
+    public function test_nombre_publico_de_segunda_vuelta_omite_mutualidad_y_conserva_la_primera(): void
+    {
+        $segunda = $this->consultaSegundaVuelta();
+        $original = $segunda->nombre;
+        $nombre = 'Votación CCAF 2026 - Segunda Vuelta';
+        $url = route('public.consulta-votacion.index', ['jornada' => $segunda->slug]);
+        $this->get($url)->assertOk()->assertSee('<strong>'.$nombre.'</strong>', false)->assertDontSee('Mutualidad');
+
+        $this->jornada->forceFill(['consulta_publica' => true, 'nombre' => 'Votación CCAF y Consulta Mutualidad 2026'])->save();
+        $this->get($url)->assertOk()
+            ->assertSee('value="'.$segunda->slug.'" selected>'.$nombre.'</option>', false)
+            ->assertSee('Votación CCAF y Consulta Mutualidad 2026 · ')->assertDontSee($original);
+
+        $this->post(route('public.consulta-votacion.consultar'), [
+            'jornada' => $segunda->slug, 'rut' => '99000001'.\App\Support\RutChile::dv(99000001),
+        ])->assertOk()->assertSee('>'.$nombre.'</p>', false)->assertDontSee($original);
+        $this->assertSame($original, $segunda->refresh()->nombre);
+    }
+
     public function test_consulta_de_segunda_vuelta_cambia_el_enlace_solo_al_publicar_y_lo_restaura_al_retirar(): void
     {
         $segunda = $this->consultaSegundaVuelta();
@@ -441,7 +460,8 @@ class ResultadosConsolidadosVotacionTest extends IsolatedSecurityTestCase
         $this->get($consulta)->assertOk()->assertSee($actual, false)->assertDontSee($primeraUrl);
         $this->get(route('public.consulta-votacion.index'))->assertOk()->assertSee($actual, false);
         $this->post(route('public.consulta-votacion.consultar'), $form)->assertOk()->assertSee($actual, false);
-        $this->get($segundaUrl)->assertOk()->assertSee('Segunda vuelta CCAF');
+        $this->get($segundaUrl)->assertOk()->assertSee('Segunda vuelta CCAF')
+            ->assertSee('Votación CCAF 2026 - Segunda Vuelta')->assertDontSee($segunda->nombre);
 
         $this->jornada->forceFill(['consulta_publica' => true])->save();
         $this->post(route('public.consulta-votacion.consultar'), ['jornada' => $this->jornada->slug, 'rut' => $rut])
@@ -472,7 +492,10 @@ class ResultadosConsolidadosVotacionTest extends IsolatedSecurityTestCase
     private function consultaSegundaVuelta(): JornadaVotacion
     {
         (require database_path('migrations/2026_10_21_210000_create_consulta_local_votacion.php'))->up();
-        $segunda = JornadaVotacion::create(['nombre' => 'Segunda vuelta', 'slug' => 'ccaf_segunda_vuelta_2026', 'fecha' => '2026-10-30']);
+        $segunda = JornadaVotacion::create([
+            'nombre' => 'Votación CCAF y Consulta Mutualidad 2026 - Segunda Vuelta',
+            'slug' => 'ccaf_segunda_vuelta_2026', 'fecha' => '2026-10-30',
+        ]);
         $segunda->procesos()->attach(ProcesoVotacion::where('codigo', 'CCAF')->firstOrFail());
         $segunda->forceFill(['consulta_publica' => true])->save();
 
