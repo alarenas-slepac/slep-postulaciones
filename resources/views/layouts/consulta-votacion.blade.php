@@ -25,10 +25,20 @@
 <main id="contenido" class="container cv-shell py-4 py-md-5">@yield('content')</main>
 <footer class="container cv-footer py-4">
     <span>© {{ now()->year }} {{ config('brand.org_name', 'SLEP Andalién Costa') }}</span>
-    <a href="{{ route('public.resultados-votacion.index', request()->filled('jornada') ? ['jornada' => request()->query('jornada')] : []) }}">Resultados de votación</a>
-    @unless(request()->routeIs('public.resultados-votacion.index'))
-        <span>Elección de caja de compensación y consulta de mutualidad</span>
-    @endunless
+    @if($esSegundaVuelta ?? false)
+        @if($enlaceVuelta)
+            <a href="{{ route('public.resultados-votacion.index', ['jornada' => $enlaceVuelta['slug']]) }}">{{ $enlaceVuelta['texto'] }}</a>
+        @else
+            <span>Resultados de votación aún no publicados</span>
+        @endif
+        <span>Segunda vuelta CCAF</span>
+    @else
+        @php($slugResultados = $jornada->slug ?? $seleccionada ?? '')
+        <a href="{{ route('public.resultados-votacion.index', $slugResultados !== '' ? ['jornada' => $slugResultados] : []) }}">Resultados de votación</a>
+        @unless(request()->routeIs('public.resultados-votacion.index'))
+            <span>Elección de caja de compensación y consulta de mutualidad</span>
+        @endunless
+    @endif
 </footer>
 @stack('scripts')
 </body>

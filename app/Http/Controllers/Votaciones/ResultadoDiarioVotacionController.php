@@ -58,12 +58,7 @@ class ResultadoDiarioVotacionController extends Controller
     public function publico(Request $request): View
     {
         $data = $request->validate(['jornada' => ['nullable', 'string', 'max:255'], 'fecha' => ['nullable', 'date_format:Y-m-d']]);
-        $jornadas = JornadaVotacion::query()->where('estado', '!=', JornadaVotacion::SUSPENDIDA)
-            ->where(function ($q): void {
-                $q->whereHas('resultadosConsolidados', fn ($c) => $c->publicados())
-                    ->orWhere(fn ($legacy) => $legacy->whereDoesntHave('resultadosConsolidados', fn ($c) => $c->whereNotNull('publicado_at'))
-                        ->whereHas('resultadosDiarios', fn ($d) => $d->whereNotNull('publicado_at')));
-            })
+        $jornadas = JornadaVotacion::query()->conResultadosPublicos()
             ->orderByDesc('fecha')->get(['id', 'slug', 'nombre']);
         $jornada = ! empty($data['jornada']) ? $jornadas->firstWhere('slug', $data['jornada']) : $jornadas->first();
         abort_if(! empty($data['jornada']) && ! $jornada, 404);

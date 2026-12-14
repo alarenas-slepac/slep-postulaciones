@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.13.778',
+    'current_version' => '2026.12.13.779',
     'entries' => [
+        [
+            'version' => '2026.12.13.779',
+            'title' => 'Enlace de resultados de la segunda vuelta CCAF',
+            'summary' => 'La consulta de local identifica los resultados de la primera vuelta mientras estén disponibles y cambia a los de la segunda cuando se publican.',
+            'roles' => ['admin'],
+            'published_at' => '2026-12-13',
+        ],
         [
             'version' => '2026.12.13.778',
             'title' => 'Segunda vuelta CCAF y configuración de papeletas',
