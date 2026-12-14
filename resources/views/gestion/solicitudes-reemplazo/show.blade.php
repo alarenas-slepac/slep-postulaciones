@@ -1637,25 +1637,55 @@
     @endif
 
     @if ($canRetornarDerivadaSlep ?? false)
-        <div class="card mb-4 border-danger">
-            <div class="card-header fw-semibold text-danger">Reiniciar gestión SLEP</div>
-            <div class="card-body">
+        <section class="card mb-4 rounded-4 shadow-sm overflow-hidden" aria-labelledby="reinicio-slep-titulo">
+            <div class="card-header bg-body-tertiary p-3">
+                <h2 id="reinicio-slep-titulo" class="h5 mb-0">
+                    <i class="bi bi-arrow-counterclockwise me-1" aria-hidden="true"></i> Reiniciar gestión SLEP
+                </h2>
+            </div>
+            <div class="card-body p-3 p-md-4">
                 @if ($tieneFiniquitoAsociado ?? false)
                     <div class="alert alert-danger mb-0">
                         La solicitud tiene un finiquito generado, firmado o pagado. No puede devolverse a
                         <strong>Derivada SLEP</strong> hasta regularizar ese antecedente.
                     </div>
                 @else
-                    <div class="alert alert-warning">
-                        Esta acción devuelve la solicitud desde <strong>{{ $s->estado === 'aceptada' ? 'Aceptada' : 'Cerrada' }}</strong>
-                        a <strong>Derivada SLEP</strong>. Se eliminarán la Orden de Trabajo, el contrato base o final y el contrato
-                        firmado asociados. El postulante y la derivación a GDP se conservarán para reiniciar la gestión.
+                    <div class="alert alert-warning rounded-3">
+                        <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
+                        La solicitud pasará de <strong>{{ $s->estado === 'aceptada' ? 'Aceptada' : 'Cerrada' }}</strong>
+                        a <strong>Derivada SLEP</strong>. Se eliminarán la Orden de Trabajo vigente, el contrato base o final
+                        y el contrato firmado. Se conservarán el postulante y la derivación a GDP.
                     </div>
 
                     <form method="POST"
                         action="{{ route('gestion.solicitudes-reemplazo.slep.retornar-derivada', $s) }}"
-                        onsubmit="return confirm('¿Confirma devolver la solicitud a Derivada SLEP y eliminar la Orden de Trabajo y el Contrato asociados?');">
+                        onsubmit="return confirm('¿Confirma devolver la solicitud a Derivada SLEP y eliminar la Orden de Trabajo y el contrato vigentes?'
+                            @if ($canRestaurarTermino ?? false)
+                                + (this.elements.restaurar_fecha_termino_original.checked ? '\nSe restaurará la fecha de término original del {{ $fechaTerminoOriginal->format('d/m/Y') }}.' : '')
+                            @endif
+                        );">
                         @csrf
+
+                        @if ($canRestaurarTermino ?? false)
+                            <div class="border rounded-3 bg-body-tertiary p-3 mb-3">
+                                <div class="form-check">
+                                    <input class="form-check-input @error('restaurar_fecha_termino_original') is-invalid @enderror"
+                                        type="checkbox" value="1" id="restaurar_fecha_termino_original"
+                                        name="restaurar_fecha_termino_original" @checked(old('restaurar_fecha_termino_original') === '1')
+                                        aria-describedby="restaurar-termino-ayuda restaurar-termino-error">
+                                    <label class="form-check-label fw-semibold" for="restaurar_fecha_termino_original">
+                                        Restaurar la fecha de término original ({{ $fechaTerminoOriginal->format('d/m/Y') }})
+                                    </label>
+                                    <div class="form-text" id="restaurar-termino-ayuda">
+                                        Si deja la casilla sin marcar, se conservará el término vigente del {{ $s->fecha_termino->format('d/m/Y') }}.
+                                        @if ($s->resolucion_docente_docx_path || $s->resolucion_docente_firmada_pdf_path)
+                                            Al restaurar la fecha, la resolución docente quedará en el historial y deberá generarse de nuevo.
+                                        @endif
+                                    </div>
+                                    <div class="invalid-feedback" id="restaurar-termino-error">@error('restaurar_fecha_termino_original'){{ $message }}@enderror</div>
+                                </div>
+                            </div>
+                        @endif
 
                         <div class="mb-3">
                             <label for="retorno_derivada_slep_motivo" class="form-label">
@@ -1681,13 +1711,13 @@
                             @enderror
                         </div>
 
-                        <button type="submit" class="btn btn-danger">
+                        <button type="submit" class="btn btn-danger fw-semibold rounded-3 py-2">
                             Devolver a Derivada SLEP
                         </button>
                     </form>
                 @endif
             </div>
-        </div>
+        </section>
     @endif
 
     {{-- Acciones UATP / Planificación al final --}}

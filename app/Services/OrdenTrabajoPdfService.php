@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\SolicitudReemplazo;
+use App\Models\SolicitudReemplazoModificacionTermino;
 use App\Models\SolicitudReemplazoProrroga;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\Storage;
@@ -55,6 +56,7 @@ class OrdenTrabajoPdfService
         ])->setPaper('letter', 'portrait');
 
         $dir = "private/solicitudes-reemplazo/{$s->id}";
+        $modificacionTerminoId ??= SolicitudReemplazoModificacionTermino::versionTrasRestauracion($s);
         $suffix = $modificacionTerminoId ? "_MODIFICACION_{$modificacionTerminoId}" : '';
         $filename = "ORDEN_TRABAJO_{$safeNumero}{$suffix}.pdf";
         $path = "{$dir}/{$filename}";

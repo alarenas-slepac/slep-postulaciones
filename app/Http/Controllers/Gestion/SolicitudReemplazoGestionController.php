@@ -26,6 +26,7 @@ use App\Mail\SolicitudReemplazoRechazadaUatp;
 use App\Mail\SolicitudReemplazoValidadaPlani;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use App\Support\NotificationAudit;
 use App\Support\ReemplazoDisponibilidadPostulante;
 use Illuminate\Validation\Rule;
@@ -490,7 +491,7 @@ class SolicitudReemplazoGestionController extends Controller
         ];
         $historialTerminoDisponible = Schema::hasTable('solicitudes_reemplazo_modificaciones_termino');
         if ($historialTerminoDisponible) {
-            $relacionesSolicitud['modificacionesTermino'] = fn ($query) => $query->with('reabiertaPor')->orderByDesc('id')
+            $relacionesSolicitud['modificacionesTermino'] = fn ($query) => $query->with('reabiertaPor')->reorder()->orderByDesc('id')
                 ->when(! $canVerAdelantoTermino, fn ($historial) => $historial
                     ->where('causal', '!=', SolicitudReemplazoModificacionTermino::ADELANTO_DERIVADA_SLEP));
         }
@@ -509,7 +510,7 @@ class SolicitudReemplazoGestionController extends Controller
         $modificacionesTermino = $historialTerminoDisponible
             ? $solicitud->modificacionesTermino
             : collect();
-        $fechaTerminoOriginal = $modificacionesTermino->sortBy('id')->first()?->fecha_termino_anterior;
+        $fechaTerminoOriginal = $modificacionesTermino->last()?->fecha_termino_anterior;
         $modificacionTerminoActiva = $modificacionesTermino->first(
             fn (SolicitudReemplazoModificacionTermino $modificacion) => $modificacion->finalizada_at === null
         );
@@ -782,6 +783,8 @@ class SolicitudReemplazoGestionController extends Controller
             'modificacionesTermino' => $modificacionesTermino,
             'canRetornarDerivadaSlep' => $canRetornarDerivadaSlep,
             'tieneFiniquitoAsociado' => $tieneFiniquitoAsociado,
+            'canRestaurarTermino' => $canRetornarDerivadaSlep && ! $tieneFiniquitoAsociado && $canVerAdelantoTermino
+                && $this->fechaTerminoRestaurable($solicitud, $modificacionesTermino) !== null,
             'mostrarSolicitudesAnterioresRelacionadas' => $mostrarSolicitudesAnterioresRelacionadas,
             'solicitudesAnterioresRelacionadas' => $solicitudesAnterioresRelacionadas,
             'canGestionarAutorizacionDocente' => $canGestionarAutorizacionDocente,
@@ -1233,7 +1236,66 @@ class SolicitudReemplazoGestionController extends Controller
         }
     }
 
+    /** El historial se ordena por id descendente para distinguir cambios del mismo segundo. */
+    private function fechaTerminoRestaurable(SolicitudReemplazo $solicitud, Collection $historial): ?Carbon
+    {
+        $primera = $historial->last();
+        $ultima = $historial->first();
+        $vigente = $solicitud->fecha_termino;
 
+        if (! $vigente || ! $primera?->esReduccionDeTermino() || ! $ultima?->esReduccionDeTermino()
+            || ! $ultima->fecha_termino_nueva->isSameDay($vigente)
+            || ! $primera->fecha_termino_anterior->gt($vigente)) {
+            return null;
+        }
+
+        return $primera->fecha_termino_anterior;
+    }
+
+    private function restaurarTerminoAlReiniciar(
+        SolicitudReemplazo $solicitud,
+        User $user,
+        string $motivo,
+    ): SolicitudReemplazoModificacionTermino {
+        $historial = Schema::hasTable('solicitudes_reemplazo_modificaciones_termino')
+            ? $solicitud->modificacionesTermino()->reorder()->orderByDesc('id')->lockForUpdate()->get()
+            : collect();
+        $original = $this->fechaTerminoRestaurable($solicitud, $historial);
+        if (! $original) {
+            throw ValidationException::withMessages([
+                'restaurar_fecha_termino_original' => 'El historial no permite restaurar la fecha de término original. Revise las fechas antes de reiniciar la gestión.',
+            ]);
+        }
+
+        // La reapertura queda sin efecto. No se registran regeneraciones que no ocurrieron.
+        $solicitud->modificacionesTermino()->whereNull('finalizada_at')->update(['finalizada_at' => now()]);
+        $restauracion = $solicitud->modificacionesTermino()->create([
+            'causal' => SolicitudReemplazoModificacionTermino::RESTAURACION_REINICIO_SLEP,
+            'estado_origen' => $solicitud->estado,
+            'fecha_termino_anterior' => $solicitud->fecha_termino,
+            'fecha_termino_nueva' => $original,
+            'motivo' => $motivo,
+            'resolucion_docente_docx_anterior_path' => $solicitud->resolucion_docente_docx_path,
+            'resolucion_docente_firmada_anterior_path' => $solicitud->resolucion_docente_firmada_pdf_path,
+            'reabierta_por_user_id' => $user->id,
+            'finalizada_at' => now(),
+        ]);
+
+        // Una resolución del período reducido no debe habilitar el cierre del nuevo período.
+        $solicitud->forceFill([
+            'fecha_termino' => $original,
+            'resolucion_docente_docx_path' => null,
+            'resolucion_docente_generada_por_user_id' => null,
+            'resolucion_docente_generada_at' => null,
+            'resolucion_docente_firmada_pdf_path' => null,
+            'resolucion_docente_firmada_subida_por_user_id' => null,
+            'resolucion_docente_firmada_subida_at' => null,
+            'resolucion_docente_notificada_por_user_id' => null,
+            'resolucion_docente_notificada_at' => null,
+        ]);
+
+        return $restauracion;
+    }
 
     /**
      * Devuelve una solicitud aceptada o cerrada a la etapa derivada_slep.
@@ -1266,6 +1328,7 @@ class SolicitudReemplazoGestionController extends Controller
         $data = $request->validate([
             'retorno_derivada_slep_motivo' => ['required', 'string', 'min:10', 'max:5000'],
             'confirmar_reinicio_derivada_slep' => ['accepted'],
+            'restaurar_fecha_termino_original' => ['sometimes', 'boolean'],
         ], [
             'retorno_derivada_slep_motivo.required' => 'Debe indicar el motivo administrativo del reinicio.',
             'retorno_derivada_slep_motivo.min' => 'El motivo administrativo debe tener al menos 10 caracteres.',
@@ -1273,6 +1336,7 @@ class SolicitudReemplazoGestionController extends Controller
         ], [
             'retorno_derivada_slep_motivo' => 'motivo administrativo',
             'confirmar_reinicio_derivada_slep' => 'confirmación de reinicio',
+            'restaurar_fecha_termino_original' => 'restauración de la fecha de término original',
         ]);
 
         $archivosAEliminar = [];
@@ -1292,12 +1356,23 @@ class SolicitudReemplazoGestionController extends Controller
                 || !empty($s->orden_trabajo_creada_at)
                 || !empty($s->orden_trabajo_creada_por_user_id);
             $teniaContrato = $this->hasContratoTrabajoAsociado($s);
+            $motivo = trim((string) $data['retorno_derivada_slep_motivo']);
+            $restauracion = ! empty($data['restaurar_fecha_termino_original'])
+                ? $this->restaurarTerminoAlReiniciar($s, $user, $motivo)
+                : null;
 
             foreach ([$s->orden_trabajo_pdf_path, $s->contrato_trabajo_docx_path, $s->contrato_trabajo_firmado_pdf_path] as $path) {
                 $path = trim((string) $path);
                 if ($path !== '') {
                     $archivosAEliminar[$path] = $path;
                 }
+            }
+
+            // Antes de regenerarla, la OT operativa puede ser también la copia histórica de la reapertura.
+            $ordenEnHistorial = $restauracion && $s->orden_trabajo_pdf_path
+                && $s->modificacionesTermino()->where('orden_trabajo_anterior_path', $s->orden_trabajo_pdf_path)->exists();
+            if ($ordenEnHistorial) {
+                unset($archivosAEliminar[$s->orden_trabajo_pdf_path]);
             }
 
             $s->forceFill([
@@ -1322,13 +1397,19 @@ class SolicitudReemplazoGestionController extends Controller
                 'aaee_categoria' => null,
             ])->save();
 
-            $motivo = trim((string) $data['retorno_derivada_slep_motivo']);
             $documentosEliminados = [];
             if ($teniaOrdenTrabajo) {
                 $documentosEliminados[] = 'Orden de Trabajo';
             }
             if ($teniaContrato) {
                 $documentosEliminados[] = 'Contrato de Trabajo';
+            }
+
+            $observacion = $motivo . (!empty($documentosEliminados)
+                ? "\nDocumentos reiniciados: " . implode(', ', $documentosEliminados) . '.'
+                : "\nLa solicitud no registraba archivos de Orden de Trabajo ni Contrato.");
+            if ($restauracion) {
+                $observacion .= "\nFecha de término restaurada de {$restauracion->fecha_termino_anterior->format('d/m/Y')} a {$restauracion->fecha_termino_nueva->format('d/m/Y')}.";
             }
 
             SolicitudReemplazoObservacion::create([
@@ -1338,16 +1419,16 @@ class SolicitudReemplazoGestionController extends Controller
                 'estado_origen' => $estadoOrigen,
                 'estado_destino' => 'derivada_slep',
                 'motivo' => $motivo,
-                'observacion' => $motivo . (!empty($documentosEliminados)
-                    ? "\nDocumentos reiniciados: " . implode(', ', $documentosEliminados) . '.'
-                    : "\nLa solicitud no registraba archivos de Orden de Trabajo ni Contrato."),
+                'observacion' => $observacion,
                 'user_id' => $user->id,
             ]);
 
             return [
                 'estado_origen' => $estadoOrigen,
                 'tenia_orden_trabajo' => $teniaOrdenTrabajo,
+                'orden_en_historial' => $ordenEnHistorial,
                 'tenia_contrato' => $teniaContrato,
+                'termino_restaurado' => $restauracion?->fecha_termino_nueva->format('d/m/Y'),
             ];
         });
 
@@ -1363,13 +1444,16 @@ class SolicitudReemplazoGestionController extends Controller
 
         $detalle = [];
         if (!empty($resultado['tenia_orden_trabajo'])) {
-            $detalle[] = 'Orden de Trabajo eliminada';
+            $detalle[] = $resultado['orden_en_historial'] ? 'Orden de Trabajo conservada en el historial' : 'Orden de Trabajo eliminada';
         }
         if (!empty($resultado['tenia_contrato'])) {
             $detalle[] = 'Contrato asociado eliminado';
         }
 
         $mensaje = 'Solicitud devuelta a la etapa Derivada SLEP.';
+        if ($resultado['termino_restaurado']) {
+            $mensaje .= ' Se restauró la fecha de término original del ' . $resultado['termino_restaurado'] . '.';
+        }
         if (!empty($detalle)) {
             $mensaje .= ' ' . implode(' y ', $detalle) . '.';
         }

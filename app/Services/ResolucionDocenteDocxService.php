@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\SolicitudReemplazo;
+use App\Models\SolicitudReemplazoModificacionTermino;
 use Illuminate\Support\Facades\Storage;
 
 class ResolucionDocenteDocxService
@@ -40,6 +41,7 @@ class ResolucionDocenteDocxService
         }
         $zip->close();
         $dir = "resoluciones-docentes/solicitudes/{$solicitud->id}";
+        $modificacionTerminoId ??= SolicitudReemplazoModificacionTermino::versionTrasRestauracion($solicitud);
         $suffix = $modificacionTerminoId ? "_MODIFICACION_{$modificacionTerminoId}" : '';
         $path = "{$dir}/RESOLUCION_DOCENTE_{$solicitud->numero_solicitud}{$suffix}.docx";
         Storage::disk('local')->put($path, file_get_contents($tmp)); @unlink($tmp);
