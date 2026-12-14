@@ -10,6 +10,10 @@ Por ejemplo, con 12 votos por Los Héroes, 8 por 18 de Septiembre, 2 nulos y 1 b
 
 La clave de la segunda vuelta es independiente de la primera. Conserva la jornada original y sus fechas. El enlace público de la segunda vuelta es `/resultados-votacion?jornada=ccaf_segunda_vuelta_2026` y solo estará disponible tras publicar.
 
+La consulta de local de la segunda vuelta muestra **Resultados de votación primera vuelta** mientras la segunda no tenga resultados públicos. El enlace apunta a la jornada anterior más reciente con resultados publicados de afiliación CCAF, aunque su padrón ya no esté abierto. Guardar días o preparar un consolidado no cambia el enlace.
+
+Al publicar, la siguiente carga de la consulta muestra **Resultados de votación segunda vuelta** y dirige a esa jornada. Si se retira la publicación, vuelve a aparecer la primera vuelta cuando está disponible. Si ninguna vuelta tiene resultados públicos, se muestra un aviso sin enlace.
+
 ## Configurar otros procesos
 
 1. Como administrador, abre **Votaciones → Configuración**. Busca el proceso y pulsa **Configurar papeletas**. Los procesos del catálogo tienen **Ver papeletas**.

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -85,5 +86,20 @@ class JornadaVotacion extends Model
     public function resultadosConsolidados(): HasMany
     {
         return $this->hasMany(ResultadoConsolidadoVotacion::class, 'jornada_votacion_id');
+    }
+
+    /** La consulta y la página de resultados deben reconocer las mismas publicaciones. */
+    public function scopeConResultadosPublicos(Builder $query, ?string $papeleta = null): Builder
+    {
+        return $query->where('estado', '!=', self::SUSPENDIDA)
+            ->where(function (Builder $q) use ($papeleta): void {
+                $q->whereHas('resultadosConsolidados', fn ($c) => $c->publicados()
+                    ->when($papeleta, fn ($c) => $c->whereNotNull('resumen->'.$papeleta)))
+                    // Retirar un consolidado no reactiva las publicaciones diarias anteriores.
+                    ->orWhere(fn ($legacy) => $legacy
+                        ->whereDoesntHave('resultadosConsolidados', fn ($c) => $c->whereNotNull('publicado_at'))
+                        ->whereHas('resultadosDiarios', fn ($d) => $d->whereNotNull('publicado_at')
+                            ->when($papeleta, fn ($d) => $d->whereNotNull('conteos->'.$papeleta))));
+            });
     }
 }

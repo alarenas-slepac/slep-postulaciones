@@ -11,7 +11,7 @@
     <section class="cv-intro" aria-labelledby="titulo-consulta">
         <span class="cv-eyebrow"><i class="bi bi-check2-square" aria-hidden="true"></i> Votaciones institucionales</span>
         <h1 id="titulo-consulta">Tu participación<br><span>comienza aquí.</span></h1>
-        <p class="cv-lead">Consulta tu local de votación para la elección de caja de compensación y la consulta de mutualidad.</p>
+        <p class="cv-lead">{{ $esSegundaVuelta ? 'Consulta tu local de votación para la segunda vuelta de la elección de caja de compensación.' : 'Consulta tu local de votación para la elección de caja de compensación y la consulta de mutualidad.' }}</p>
         <div class="cv-steps" aria-label="Cómo consultar">
             <div><span class="cv-step-number">1</span><p><strong>Ingresa tu RUT</strong><small>Incluye el dígito verificador.</small></p></div>
             <div><span class="cv-step-number">2</span><p><strong>Revisa tu asignación</strong><small>Local, grupo y día de votación.</small></p></div>

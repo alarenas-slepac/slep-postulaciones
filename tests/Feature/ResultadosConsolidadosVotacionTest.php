@@ -406,6 +406,79 @@ class ResultadosConsolidadosVotacionTest extends IsolatedSecurityTestCase
         $this->assertSame($votos, $dia->viewData('resumen')[$clave]['conteos']);
     }
 
+    public function test_consulta_de_segunda_vuelta_cambia_el_enlace_solo_al_publicar_y_lo_restaura_al_retirar(): void
+    {
+        $segunda = $this->consultaSegundaVuelta();
+        $consulta = route('public.consulta-votacion.index', ['jornada' => $segunda->slug]);
+        $primeraUrl = $this->rutaPublica();
+        $segundaUrl = route('public.resultados-votacion.index', ['jornada' => $segunda->slug]);
+        $primera = 'href="'.$primeraUrl.'">Resultados de votación primera vuelta</a>';
+        $actual = 'href="'.$segundaUrl.'">Resultados de votación segunda vuelta</a>';
+        $this->get($consulta)->assertOk()->assertSee('Resultados de votación aún no publicados')
+            ->assertDontSee('href="'.route('public.resultados-votacion.index'), false);
+
+        $this->guardar();
+        $this->publicar($this->consolidar());
+        $this->get(route('public.consulta-votacion.index'))->assertOk()->assertSee($primera, false);
+        $this->get($consulta)->assertOk()->assertSee($primera, false)->assertDontSee($segundaUrl);
+        $this->get($primeraUrl)->assertOk()->assertSee('Afiliación CCAF');
+        $rut = '99000001'.\App\Support\RutChile::dv(99000001);
+        $form = ['jornada' => $segunda->slug, 'rut' => $rut];
+        $this->post(route('public.consulta-votacion.consultar'), $form)->assertOk()
+            ->assertSee($primera, false)->assertDontSee($rut);
+
+        $datos = ['fecha' => '2026-10-30', 'version' => 0, 'conteos' => [
+            'segunda_vuelta_ccaf_2026' => ['los_heroes' => 8, '18_septiembre' => 7, 'nulos' => 1, 'blancos' => 0],
+        ]];
+        app(ResultadoDiarioService::class)->guardar($segunda, $datos, $this->admin);
+        $this->get($consulta)->assertOk()->assertSee($primera, false);
+        $servicio = app(ResultadoConsolidadoService::class);
+        $consolidado = $servicio->consolidar($segunda, $servicio->huella($segunda->resultadosDiarios()->get()), $this->admin);
+        $this->get($consulta)->assertOk()->assertSee($primera, false);
+        $this->get($segundaUrl)->assertNotFound();
+
+        $servicio->publicar($segunda, $consolidado, true, $this->admin);
+        $this->get($consulta)->assertOk()->assertSee($actual, false)->assertDontSee($primeraUrl);
+        $this->get(route('public.consulta-votacion.index'))->assertOk()->assertSee($actual, false);
+        $this->post(route('public.consulta-votacion.consultar'), $form)->assertOk()->assertSee($actual, false);
+        $this->get($segundaUrl)->assertOk()->assertSee('Segunda vuelta CCAF');
+
+        $this->jornada->forceFill(['consulta_publica' => true])->save();
+        $this->post(route('public.consulta-votacion.consultar'), ['jornada' => $this->jornada->slug, 'rut' => $rut])
+            ->assertOk()->assertSee('href="'.$primeraUrl.'">Resultados de votación</a>', false)->assertDontSee($segundaUrl);
+        $this->get($consulta)->assertOk()->assertSee($actual, false);
+
+        $servicio->publicar($segunda, $consolidado, false, $this->admin);
+        $this->get($consulta)->assertOk()->assertSee($primera, false)->assertDontSee($segundaUrl);
+    }
+
+    public function test_enlace_de_primera_vuelta_admite_publicacion_diaria_y_descarta_mutualidades_y_suspendidas(): void
+    {
+        $segunda = $this->consultaSegundaVuelta();
+        $consulta = route('public.consulta-votacion.index', ['jornada' => $segunda->slug]);
+        $mutual = JornadaVotacion::create(['nombre' => 'Otra consulta', 'slug' => 'otra-consulta', 'fecha' => '2026-10-29']);
+        $mutual->resultadosDiarios()->create([
+            'fecha' => '2026-10-29', 'conteos' => ['mutualidad' => $this->datos()['conteos']['mutualidad']],
+            'publicado_at' => now(),
+        ]);
+        $dia = $this->guardar();
+        app(ResultadoDiarioService::class)->publicar($this->jornada, $dia, true, 1, $this->admin);
+        $this->get($consulta)->assertOk()->assertSee('href="'.$this->rutaPublica().'">Resultados de votación primera vuelta</a>', false)
+            ->assertDontSee('otra-consulta');
+        $this->jornada->update(['estado' => JornadaVotacion::SUSPENDIDA]);
+        $this->get($consulta)->assertOk()->assertSee('Resultados de votación aún no publicados')->assertDontSee($this->rutaPublica());
+    }
+
+    private function consultaSegundaVuelta(): JornadaVotacion
+    {
+        (require database_path('migrations/2026_10_21_210000_create_consulta_local_votacion.php'))->up();
+        $segunda = JornadaVotacion::create(['nombre' => 'Segunda vuelta', 'slug' => 'ccaf_segunda_vuelta_2026', 'fecha' => '2026-10-30']);
+        $segunda->procesos()->attach(ProcesoVotacion::where('codigo', 'CCAF')->firstOrFail());
+        $segunda->forceFill(['consulta_publica' => true])->save();
+
+        return $segunda;
+    }
+
     public function test_codigo_de_segunda_vuelta_no_reemplaza_un_dia_historico(): void
     {
         $this->guardar();

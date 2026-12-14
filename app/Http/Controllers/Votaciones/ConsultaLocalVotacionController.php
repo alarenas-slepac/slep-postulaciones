@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Votaciones;
 
 use App\Http\Controllers\Controller;
 use App\Models\JornadaVotacion;
+use App\Support\Votaciones\PapeletasVotacion;
 use App\Support\Votaciones\RutConsulta;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -53,10 +54,31 @@ class ConsultaLocalVotacionController extends Controller
 
     private function pantalla(Request $request, $resultados = null, ?JornadaVotacion $consultada = null, ?string $error = null, int $status = 200): Response
     {
+        $jornadas = $this->publicadas()->with(['procesos' => fn ($q) => $q->where('activo', true)])
+            ->orderByDesc('fecha')->orderByDesc('id')->get(['id', 'nombre', 'slug', 'fecha']);
+        $seleccionada = $consultada?->slug ?? (is_string($request->input('jornada')) ? $request->input('jornada') : '');
+        $actual = $jornadas->firstWhere('slug', $seleccionada) ?? $jornadas->first();
+        $esSegundaVuelta = $actual && isset(PapeletasVotacion::para($actual)['segunda_vuelta_ccaf_2026']);
+
         return response()->view('public.votaciones.consulta-local', [
-            'jornadas' => $this->publicadas()->with(['procesos' => fn ($q) => $q->where('activo', true)])->orderByDesc('fecha')->get(['id', 'nombre', 'slug']),
-            'seleccionada' => $consultada?->slug ?? (is_string($request->input('jornada')) ? $request->input('jornada') : ''),
+            'jornadas' => $jornadas, 'seleccionada' => $seleccionada,
+            'esSegundaVuelta' => $esSegundaVuelta,
+            'enlaceVuelta' => $esSegundaVuelta ? $this->enlaceVuelta($actual) : null,
             'resultados' => $resultados, 'consultada' => $consultada, 'errorConsulta' => $error,
         ], $status);
+    }
+
+    private function enlaceVuelta(JornadaVotacion $segunda): ?array
+    {
+        if (JornadaVotacion::query()->whereKey($segunda)->conResultadosPublicos('segunda_vuelta_ccaf_2026')->exists()) {
+            return ['slug' => $segunda->slug, 'texto' => 'Resultados de votación segunda vuelta'];
+        }
+
+        // La primera vuelta puede conservar sus resultados aunque su padrón ya no se consulte.
+        $primera = JornadaVotacion::query()->conResultadosPublicos('afiliacion')
+            ->whereKeyNot($segunda)->where('fecha', '<=', $segunda->fecha->toDateString())
+            ->orderByDesc('fecha')->orderByDesc('id')->value('slug');
+
+        return $primera ? ['slug' => $primera, 'texto' => 'Resultados de votación primera vuelta'] : null;
     }
 }
