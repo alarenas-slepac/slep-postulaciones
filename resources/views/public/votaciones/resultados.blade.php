@@ -6,7 +6,7 @@
 
 @section('content')
 <div class="vr-shell">
-    <header class="cv-panel cv-page-header mb-4"><div><span class="cv-eyebrow"><i class="bi bi-bar-chart" aria-hidden="true"></i> CCAF · Consulta de Mutualidades</span><h1>Resultados de votación</h1><p class="mb-0">{{ $publicado ? 'Consolidado de todos los días incluidos en la versión publicada por la organización.' : 'Escrutinios generales publicados por la organización.' }}</p></div><a class="btn cv-secondary" href="{{ route('public.consulta-votacion.index', $jornada ? ['jornada' => $jornada->slug] : []) }}"><i class="bi bi-geo-alt" aria-hidden="true"></i> Consulta tu local</a></header>
+    <header class="cv-panel cv-page-header mb-4"><div><span class="cv-eyebrow"><i class="bi bi-bar-chart" aria-hidden="true"></i> {{ count($resumen) === 1 ? \Illuminate\Support\Arr::first($resumen)['titulo'] : 'Votaciones' }}</span><h1>Resultados de votación</h1><p class="mb-0">{{ $publicado ? 'Consolidado de todos los días incluidos en la versión publicada por la organización.' : 'Escrutinios generales publicados por la organización.' }}</p></div><a class="btn cv-secondary" href="{{ route('public.consulta-votacion.index', $jornada ? ['jornada' => $jornada->slug] : []) }}"><i class="bi bi-geo-alt" aria-hidden="true"></i> Consulta tu local</a></header>
     @if(!$jornada)
         <section class="cv-panel cv-empty"><i class="bi bi-hourglass-split" aria-hidden="true"></i><h2>Aún no hay resultados publicados</h2><p>Los resultados estarán disponibles después de su revisión y publicación por la organización.</p></section>
     @else

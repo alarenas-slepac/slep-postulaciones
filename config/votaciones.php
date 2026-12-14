@@ -20,6 +20,15 @@ return [
             'pregunta' => 'Deseo afiliarme a mutual de seguridad laboral',
             'opciones' => ['achs' => 'ACHS', 'isl' => 'ISL', 'ist' => 'IST', 'mutual' => 'Mutual'],
         ],
+        'segunda_vuelta_ccaf_2026' => [
+            'proceso' => 'CCAF_SEGUNDA_VUELTA_2026', 'titulo' => 'Segunda vuelta CCAF',
+            'pregunta' => '¿A qué caja de compensación deseas afiliarte?',
+            'opciones' => ['los_heroes' => 'Los Héroes', '18_septiembre' => '18 de Septiembre'],
+        ],
+    ],
+    // Una jornada con papeleta exclusiva puede tener un código de proceso distinto del slug.
+    'papeleta_por_jornada' => [
+        'ccaf_segunda_vuelta_2026' => 'segunda_vuelta_ccaf_2026',
     ],
     'routing' => [
         'enabled' => env('VOTACIONES_ROUTING_ENABLED', true),

@@ -13,7 +13,7 @@ class ProcesoVotacion extends Model
 
     protected function casts(): array
     {
-        return ['activo' => 'boolean'];
+        return ['activo' => 'boolean', 'papeleta' => 'array'];
     }
 
     public function jornadas(): BelongsToMany

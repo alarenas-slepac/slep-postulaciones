@@ -29,18 +29,25 @@
     @if(!$jornada)
         <section class="cv-panel cv-empty"><i class="bi bi-calendar-plus" aria-hidden="true"></i><h2>Aún no hay jornadas</h2><p>Crea una jornada antes de ingresar resultados.</p><a class="btn cv-primary mt-3" href="{{ route('votaciones.admin.jornadas.create') }}">Crear jornada</a></section>
     @elseif(!$papeletas)
-        <section class="cv-panel cv-empty"><i class="bi bi-info-circle" aria-hidden="true"></i><h2>No hay papeletas configuradas</h2><p>Esta jornada debe incluir el proceso CCAF, Consulta de Mutualidades o ambos para registrar estos resultados.</p></section>
+        <section class="cv-panel cv-empty">
+            <i class="bi bi-info-circle" aria-hidden="true"></i>
+            <h2>No hay papeletas configuradas</h2>
+            <p>Configura la papeleta de un proceso asociado a esta jornada antes de registrar votos.</p>
+            @can('votaciones.admin')
+                <a class="btn cv-primary mt-3" href="{{ route('votaciones.admin.procesos.index') }}">Ir a Configuración</a>
+            @endcan
+        </section>
     @else
         <section class="mb-4" aria-labelledby="escrutinio-titulo">
             <div class="vr-section-heading mb-3"><div><span class="cv-eyebrow">{{ $jornada->nombre }}</span><h2 id="escrutinio-titulo">Escrutinio del {{ \Carbon\Carbon::parse($fecha)->format('d-m-Y') }}</h2><p class="text-secondary mb-0">Totales de todos los locales del día. Registra cero cuando una opción no tenga votos.</p></div><span class="cv-badge {{ $resultado ? '' : 'cv-badge-muted' }}">{{ $resultado ? 'Día guardado' : 'Sin registrar' }}</span></div>
             @if($resultado)
-                @include('votaciones.partials.participacion', ['participacion' => $participacionDia, 'tituloParticipacion' => 'Participación del día guardado', 'prefijoParticipacion' => 'participacion-dia'])
+                @include('votaciones.partials.participacion', ['participacion' => $participacionDia, 'resumen' => $papeletas, 'tituloParticipacion' => 'Participación del día guardado', 'prefijoParticipacion' => 'participacion-dia'])
             @endif
             <form method="POST" action="{{ route('votaciones.admin.resultados.guardar', $jornada) }}" data-vr-form>
                 @csrf
                 <input type="hidden" name="fecha" value="{{ $fecha }}">
                 <input type="hidden" name="version" value="{{ old('version', $resultado?->version ?? 0) }}">
-                <div class="vr-ballots">
+                <div @class(['vr-ballots', 'd-block col-xl-8 mx-auto' => count($papeletas) === 1])>
                     @foreach($papeletas as $clave => $papeleta)
                         <section class="cv-panel vr-ballot" aria-labelledby="papeleta-{{ $clave }}" data-vr-ballot>
                             <div class="vr-ballot-heading"><span class="cv-icon" aria-hidden="true"><i class="bi bi-ui-checks"></i></span><span class="cv-eyebrow mb-0">Papeleta {{ $loop->iteration }}</span></div>

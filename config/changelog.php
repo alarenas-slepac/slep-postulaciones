@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.12.777',
+    'current_version' => '2026.12.13.778',
     'entries' => [
+        [
+            'version' => '2026.12.13.778',
+            'title' => 'Segunda vuelta CCAF y configuración de papeletas',
+            'summary' => 'La segunda vuelta registra Los Héroes, 18 de Septiembre, nulos y blancos en una sola papeleta. En Votaciones se pueden definir las alternativas de nuevos procesos antes del primer escrutinio.',
+            'roles' => ['admin'],
+            'published_at' => '2026-12-13',
+        ],
         [
             'version' => '2026.12.12.777',
             'title' => 'Tablas 39, 47 y 48 del Borrador PAL 2027 por establecimiento',

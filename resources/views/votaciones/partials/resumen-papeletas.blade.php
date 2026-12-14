@@ -1,4 +1,4 @@
-<div class="vr-ballots">
+<div @class(['vr-ballots', 'd-block col-xl-8 mx-auto' => count($resumen) === 1])>
     @foreach($resumen as $clave => $papeleta)
         <section class="cv-panel vr-ballot" aria-labelledby="{{ $prefijo }}-{{ $clave }}">
             <div class="vr-ballot-heading"><span class="cv-icon" aria-hidden="true"><i class="bi bi-ui-checks"></i></span><span class="cv-eyebrow mb-0">Papeleta {{ $loop->iteration }}</span></div>
