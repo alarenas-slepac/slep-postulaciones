@@ -3,11 +3,14 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Schema;
 
 class SolicitudReemplazoModificacionTermino extends Model
 {
     public const REDUCCION_LICENCIA_REPOSO = 'reduccion_licencia_reposo';
     public const ADELANTO_DERIVADA_SLEP = 'adelanto_derivada_slep';
+    public const RESTAURACION_REINICIO_SLEP = 'restauracion_reinicio_slep';
+
     public const CAUSALES = [
         'reduccion_reposo_mutualidad' => 'Disminución de reposo médico por mutualidad',
         'renuncia_voluntaria' => 'Renuncia voluntaria del trabajador',
@@ -58,8 +61,28 @@ class SolicitudReemplazoModificacionTermino extends Model
     {
         return match ($this->causal) {
             self::ADELANTO_DERIVADA_SLEP => 'Término anticipado en gestión SLEP',
+            self::RESTAURACION_REINICIO_SLEP => 'Término original restaurado al reiniciar la gestión SLEP',
             default => self::CAUSALES[$this->causal] ?? (string) $this->causal,
         };
+    }
+
+    public function esReduccionDeTermino(): bool
+    {
+        return ($this->causal === self::ADELANTO_DERIVADA_SLEP || isset(self::CAUSALES[$this->causal]))
+            && $this->fecha_termino_anterior && $this->fecha_termino_nueva
+            && $this->fecha_termino_nueva->lt($this->fecha_termino_anterior);
+    }
+
+    /** Tras una restauración, el nombre sin versión puede pertenecer a un documento del historial. */
+    public static function versionTrasRestauracion(SolicitudReemplazo $solicitud): ?int
+    {
+        if (! Schema::hasTable('solicitudes_reemplazo_modificaciones_termino')) {
+            return null;
+        }
+
+        $historial = $solicitud->modificacionesTermino()->reorder()->orderByDesc('id')->get(['id', 'causal']);
+
+        return $historial->contains('causal', self::RESTAURACION_REINICIO_SLEP) ? $historial->first()->id : null;
     }
 
     public function reabiertaPor()

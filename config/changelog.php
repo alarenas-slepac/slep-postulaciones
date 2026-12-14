@@ -6594,8 +6594,19 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.13.780',
+    'current_version' => '2026.12.14.781',
     'entries' => [
+        [
+            'version' => '2026.12.14.781',
+            'title' => 'Fecha de término original al reiniciar la gestión SLEP',
+            'summary' => 'Permite recuperar la fecha anterior al primer adelanto o reapertura de una solicitud de reemplazo. Si se deja la casilla sin marcar, se conserva la fecha vigente.',
+            'roles' => ['admin', 'coordinador_gdp'],
+            'items' => [
+                'La restauración queda registrada en el historial con ambas fechas, el motivo y la persona responsable.',
+                'Al restaurar la fecha se cierra la reapertura pendiente y la resolución docente anterior queda en el historial.',
+            ],
+            'published_at' => '2026-12-14',
+        ],
         [
             'version' => '2026.12.13.780',
             'title' => 'Nombre público de la segunda vuelta CCAF',

@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Models\SolicitudReemplazo;
 use App\Models\SolicitudReemplazoModificacionTermino;
 use App\Models\SolicitudReemplazoObservacion;
+use App\Services\OrdenTrabajoPdfService;
+use App\Services\ResolucionDocenteDocxService;
 use App\Support\TipoReemplazo;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\UploadedFile;
@@ -41,9 +43,22 @@ class SolicitudReemplazoReduccionLicenciaTest extends IsolatedSecurityTestCase
             $table->string('tipo_reemplazo'); $table->string('estado'); $table->date('fecha_inicio'); $table->date('fecha_termino');
             $table->date('fecha_inicio_trabajo')->nullable(); $table->unsignedBigInteger('establecimiento_id')->nullable();
             $table->unsignedBigInteger('postulant_profile_id')->nullable(); $table->string('contrato_trabajo_docx_path')->nullable();
+            $table->unsignedBigInteger('contrato_trabajo_postulant_profile_id')->nullable();
+            $table->boolean('contrato_trabajo_is_final')->default(false);
+            $table->date('contrato_trabajo_fecha_inicio_trabajo')->nullable();
+            $table->string('contrato_trabajo_firmado_pdf_path')->nullable();
+            foreach (['orden_trabajo_creada', 'contrato_trabajo_subido', 'contrato_trabajo_firmado_subido',
+                'contrato_trabajo_firmado_enviado', 'resolucion_docente_generada', 'resolucion_docente_firmada_subida',
+                'resolucion_docente_notificada'] as $evento) {
+                $table->unsignedBigInteger($evento.'_por_user_id')->nullable();
+                $table->timestamp($evento.'_at')->nullable();
+            }
+            $table->string('aaee_categoria')->nullable();
+            $table->boolean('finiquito_pagado')->default(false);
             $table->boolean('propone_reemplazo')->default(false);
             $table->unsignedBigInteger('derivada_a_user_id')->nullable(); $table->unsignedBigInteger('cerrado_por_user_id')->nullable(); $table->timestamp('cerrado_at')->nullable();
-            $table->string('orden_trabajo_pdf_path')->nullable(); $table->timestamp('orden_trabajo_creada_at')->nullable();
+            $table->string('orden_trabajo_pdf_path')->nullable();
+            $table->json('orden_trabajo_firmante')->nullable();
             $table->string('resolucion_docente_docx_path')->nullable(); $table->string('resolucion_docente_firmada_pdf_path')->nullable(); $table->timestamps();
         });
         Schema::create('solicitudes_reemplazo_observaciones', function (Blueprint $table) {
@@ -167,6 +182,194 @@ class SolicitudReemplazoReduccionLicenciaTest extends IsolatedSecurityTestCase
             'estado' => 'derivada_slep', 'cerrado_at' => null, 'cerrado_por_user_id' => null,
             'orden_trabajo_pdf_path' => null, 'orden_trabajo_creada_at' => null, 'resolucion_docente_docx_path' => null,
         ]);
+    }
+
+    private function reiniciar(SolicitudReemplazo $solicitud, array $opciones = [])
+    {
+        return $this->from('/solicitud-prueba')->post(route('gestion.solicitudes-reemplazo.slep.retornar-derivada', $solicitud), $opciones + [
+            'retorno_derivada_slep_motivo' => 'Corrección del período de prueba.',
+            'confirmar_reinicio_derivada_slep' => '1',
+        ]);
+    }
+
+    public function test_reinicio_recupera_el_termino_previo_al_primer_adelanto_y_registra_ambas_fechas(): void
+    {
+        $this->withoutVite();
+        $gdp = $this->testUser(2, 10);
+        $this->actingAs($gdp)->withSession(['active_role' => 'coordinador_gdp']);
+        $s = $this->solicitudDerivada(['derivada_a_user_id' => $gdp->id, 'propone_reemplazo' => true]);
+        foreach (['2026-11-25', '2026-11-20'] as $termino) {
+            $this->patch(route('gestion.solicitudes-reemplazo.termino-anticipado', $s), [
+                'fecha_termino_anticipado' => $termino, 'motivo_termino_anticipado' => 'Adelanto de prueba',
+            ])->assertSessionHasNoErrors();
+        }
+        $s->refresh()->forceFill(['estado' => 'cerrada', 'fecha_inicio_trabajo' => '2026-11-02',
+            'orden_trabajo_pdf_path' => 'prueba/orden.pdf', 'contrato_trabajo_docx_path' => 'prueba/contrato.docx'])->save();
+        Storage::disk('local')->put('prueba/orden.pdf', 'Orden');
+        Storage::disk('local')->put('prueba/contrato.docx', 'Contrato');
+        $detalle = route('gestion.solicitudes-reemplazo.show', $s);
+        $this->get($detalle)->assertOk()->assertSee('Restaurar la fecha de término original (30/11/2026)')
+            ->assertSee('término vigente del 20/11/2026')->assertSee('name="restaurar_fecha_termino_original"', false)
+            ->assertDontSee('name="restaurar_fecha_termino_original" checked', false);
+
+        $this->reiniciar($s, ['restaurar_fecha_termino_original' => '1', 'fecha_termino' => '2027-12-31'])
+            ->assertRedirect($detalle)->assertSessionHasNoErrors()
+            ->assertSessionHas('status', fn ($mensaje) => str_contains($mensaje, '30/11/2026'));
+        $s->refresh();
+        $this->assertSame('derivada_slep', $s->estado);
+        $this->assertSame('2026-11-30', $s->fecha_termino->toDateString());
+        $this->assertSame($gdp->id, $s->derivada_a_user_id);
+        $this->assertNull($s->fecha_inicio_trabajo);
+        $this->assertNull($s->orden_trabajo_pdf_path);
+        $this->assertNull($s->contrato_trabajo_docx_path);
+        Storage::disk('local')->assertMissing(['prueba/orden.pdf', 'prueba/contrato.docx']);
+        $this->assertCount(3, $s->modificacionesTermino);
+        $restauracion = $s->modificacionesTermino->sortByDesc('id')->first();
+        $this->assertSame(SolicitudReemplazoModificacionTermino::RESTAURACION_REINICIO_SLEP, $restauracion->causal);
+        $this->assertSame('2026-11-20', $restauracion->fecha_termino_anterior->toDateString());
+        $this->assertSame('2026-11-30', $restauracion->fecha_termino_nueva->toDateString());
+        $this->assertSame($gdp->id, $restauracion->reabierta_por_user_id);
+        $this->assertNotNull($restauracion->finalizada_at);
+        $this->assertStringContainsString('20/11/2026 a 30/11/2026', $s->observacionesFlujo->first()->observacion);
+
+        $s->forceFill(['estado' => 'aceptada'])->save();
+        $this->get($detalle)->assertOk()->assertSee($restauracion->causal_label)
+            ->assertDontSee('name="restaurar_fecha_termino_original"', false);
+        $this->reiniciar($s, ['restaurar_fecha_termino_original' => 1])->assertSessionHasErrors('restaurar_fecha_termino_original');
+        $this->assertSame('aceptada', $s->fresh()->estado);
+    }
+
+    public function test_reapertura_posterior_a_un_adelanto_recupera_la_fecha_inicial_de_la_solicitud(): void
+    {
+        $s = $this->solicitudDerivada();
+        $this->patch(route('gestion.solicitudes-reemplazo.termino-anticipado', $s), [
+            'fecha_termino_anticipado' => '2026-11-22', 'motivo_termino_anticipado' => 'Primer adelanto de prueba',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $s->refresh()->forceFill(['estado' => 'aceptada'])->save();
+        $this->reabrir($s, $this->datos(['causal_modificacion_termino' => 'renuncia_voluntaria',
+            'carta_renuncia_pdf' => $this->pdf('carta.pdf'), 'resolucion_renuncia_pdf' => $this->pdf('resolucion.pdf')]))
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('2026-11-15', $s->refresh()->fecha_termino->toDateString());
+        $this->reiniciar($s, ['restaurar_fecha_termino_original' => '1'])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('2026-11-30', $s->refresh()->fecha_termino->toDateString());
+        $this->assertCount(3, $s->modificacionesTermino);
+        $this->assertCount(2, Storage::disk('local')->allFiles());
+    }
+
+    public function test_restaurar_tras_reapertura_cierra_pendientes_y_conserva_los_respaldos(): void
+    {
+        $this->withoutVite();
+        $s = $this->solicitud(['propone_reemplazo' => true, 'resolucion_docente_firmada_pdf_path' => 'prueba/firmada.pdf',
+            'resolucion_docente_notificada_at' => now()]);
+        $disco = Storage::disk('local');
+        $disco->put($s->orden_trabajo_pdf_path, 'Orden anterior');
+        $disco->put($s->resolucion_docente_firmada_pdf_path, 'Resolución anterior');
+        $this->reabrir($s, $this->datos(['respaldo_licencia_pdf' => $this->pdf()]))->assertSessionHasNoErrors();
+        $apertura = $s->modificacionesTermino()->firstOrFail();
+        $this->assertNull($apertura->finalizada_at);
+        $this->get(route('gestion.solicitudes-reemplazo.show', $s))->assertOk()
+            ->assertSee('Restaurar la fecha de término original (30/11/2026)');
+
+        $this->reiniciar($s, ['restaurar_fecha_termino_original' => '1'])->assertSessionHasNoErrors();
+        $s->refresh();
+        $this->assertSame('2026-11-30', $s->fecha_termino->toDateString());
+        $this->assertNull($s->resolucion_docente_firmada_pdf_path);
+        $this->assertNull($s->resolucion_docente_notificada_at);
+        $this->assertNotNull($apertura->refresh()->finalizada_at);
+        $this->assertNull($apertura->orden_trabajo_regenerada_at);
+        $this->assertNull($apertura->resolucion_docente_regenerada_at);
+        $disco->assertExists([$apertura->respaldo_licencia_path, $apertura->orden_trabajo_anterior_path,
+            $apertura->resolucion_docente_firmada_anterior_path]);
+        $this->get(route('gestion.solicitudes-reemplazo.show', $s))->assertOk()
+            ->assertDontSee('Modificación de término en curso')->assertSee('Adelantar fecha de término');
+    }
+
+    public function test_documentos_emitidos_tras_restaurar_no_sobrescriben_los_de_la_reapertura(): void
+    {
+        $s = $this->solicitud(['numero_solicitud' => '00001-2026',
+            'orden_trabajo_firmante' => json_encode(['nombre' => 'Firmante de prueba', 'cargo' => 'Prueba', 'archivo' => null])]);
+        $ordenes = app(OrdenTrabajoPdfService::class);
+        $resoluciones = app(ResolucionDocenteDocxService::class);
+        $orden = $ordenes->generateAndStore($s);
+        $resolucion = $resoluciones->generateAndStore($s);
+        $s->forceFill(['orden_trabajo_pdf_path' => $orden, 'resolucion_docente_docx_path' => $resolucion])->save();
+        $this->reabrir($s, $this->datos(['respaldo_licencia_pdf' => $this->pdf()]))->assertSessionHasNoErrors();
+        $this->reiniciar($s, ['restaurar_fecha_termino_original' => '1'])->assertRedirect()->assertSessionHasNoErrors();
+        $s->refresh()->forceFill(['estado' => 'aceptada'])->save();
+        $otraOrden = $ordenes->generateAndStore($s);
+        $otraResolucion = $resoluciones->generateAndStore($s);
+        $this->assertNotSame($orden, $otraOrden);
+        $this->assertNotSame($resolucion, $otraResolucion);
+        Storage::disk('local')->assertExists([$orden, $resolucion, $otraOrden, $otraResolucion]);
+    }
+
+    public function test_fallo_del_reinicio_revierte_la_restauracion_y_conserva_los_documentos(): void
+    {
+        $s = $this->solicitud(['contrato_trabajo_docx_path' => 'prueba/contrato.docx']);
+        Storage::disk('local')->put($s->contrato_trabajo_docx_path, 'Contrato');
+        $this->reabrir($s, $this->datos(['respaldo_licencia_pdf' => $this->pdf()]))->assertSessionHasNoErrors();
+        SolicitudReemplazoObservacion::creating(fn () => throw new \RuntimeException('Fallo de prueba'));
+        $this->withoutExceptionHandling();
+        try {
+            $this->reiniciar($s, ['restaurar_fecha_termino_original' => '1']);
+            $this->fail('Debió fallar la auditoría del reinicio.');
+        } catch (\RuntimeException $error) {
+            $this->assertSame('Fallo de prueba', $error->getMessage());
+        } finally {
+            SolicitudReemplazoObservacion::flushEventListeners();
+        }
+        $this->assertSame('aceptada', $s->refresh()->estado);
+        $this->assertSame('2026-11-15', $s->fecha_termino->toDateString());
+        $this->assertCount(1, $s->modificacionesTermino);
+        $this->assertNull($s->modificacionesTermino->first()->finalizada_at);
+        Storage::disk('local')->assertExists($s->contrato_trabajo_docx_path);
+    }
+
+    public function test_reinicio_sin_marcar_conserva_la_fecha_reducida_y_el_historial(): void
+    {
+        $s = $this->solicitud(['orden_trabajo_pdf_path' => null, 'resolucion_docente_docx_path' => null]);
+        $this->reabrir($s, $this->datos(['respaldo_licencia_pdf' => $this->pdf()]))->assertSessionHasNoErrors();
+        $this->reiniciar($s)->assertSessionHasNoErrors();
+        $this->assertSame('derivada_slep', $s->refresh()->estado);
+        $this->assertSame('2026-11-15', $s->fecha_termino->toDateString());
+        $this->assertCount(1, $s->modificacionesTermino);
+    }
+
+    public function test_reinicio_rechaza_restauracion_sin_historial_o_con_fecha_inconsistente(): void
+    {
+        $this->withoutVite();
+        $s = $this->solicitud();
+        $opcion = ['restaurar_fecha_termino_original' => '1'];
+        $this->get(route('gestion.solicitudes-reemplazo.show', $s))->assertOk()
+            ->assertDontSee('name="restaurar_fecha_termino_original"', false);
+        $this->reiniciar($s, $opcion)->assertSessionHasErrors('restaurar_fecha_termino_original');
+        $this->assertSame('cerrado', $s->fresh()->estado);
+        $this->reabrir($s, $this->datos(['respaldo_licencia_pdf' => $this->pdf()]))->assertSessionHasNoErrors();
+        $s->refresh()->forceFill(['fecha_termino' => '2026-11-16'])->save();
+        $this->reiniciar($s, $opcion)->assertSessionHasErrors('restaurar_fecha_termino_original');
+        $this->assertSame('aceptada', $s->fresh()->estado);
+        $this->assertNull($s->modificacionesTermino()->firstOrFail()->finalizada_at);
+        $this->assertDatabaseMissing('solicitudes_reemplazo_observaciones', ['accion' => 'retorno_derivada_slep']);
+    }
+
+    public function test_restaurar_respeta_permisos_confirmacion_y_bloqueo_por_finiquito(): void
+    {
+        $this->withoutVite();
+        $s = $this->solicitud(['propone_reemplazo' => true]);
+        $this->reabrir($s, $this->datos(['respaldo_licencia_pdf' => $this->pdf()]))->assertSessionHasNoErrors();
+        $opcion = ['restaurar_fecha_termino_original' => '1'];
+        $this->reiniciar($s, $opcion + ['confirmar_reinicio_derivada_slep' => '0'])->assertSessionHasErrors('confirmar_reinicio_derivada_slep');
+        $this->reiniciar($s, ['restaurar_fecha_termino_original' => '2026-11-30'])->assertSessionHasErrors('restaurar_fecha_termino_original');
+        $s->refresh()->forceFill(['finiquito_pagado' => true])->save();
+        $this->get(route('gestion.solicitudes-reemplazo.show', $s))->assertOk()
+            ->assertDontSee('name="restaurar_fecha_termino_original"', false);
+        $this->reiniciar($s, $opcion)->assertSessionHasErrors('retorno_derivada_slep_motivo');
+        $s->forceFill(['finiquito_pagado' => false])->save();
+        $this->actingAs($this->testUser(2, 11))->withSession(['active_role' => 'funcionario_slep']);
+        $this->reiniciar($s, $opcion)->assertForbidden();
+        $this->assertSame('aceptada', $s->refresh()->estado);
+        $this->assertSame('2026-11-15', $s->fecha_termino->toDateString());
+        $this->assertCount(1, $s->modificacionesTermino);
     }
 
     public function test_nueva_causal_exige_solo_respaldo_y_conserva_documentos_y_auditoria(): void
