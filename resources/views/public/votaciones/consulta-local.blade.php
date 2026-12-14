@@ -30,9 +30,23 @@
                 @csrf
                 @if($jornadas->count() === 1)
                     <input type="hidden" name="jornada" value="{{ $jornadas->first()->slug }}">
-                    <div class="cv-context mb-4"><span class="cv-eyebrow">Jornada</span><strong>{{ $jornadas->first()->nombre }}</strong><small>{{ $jornadas->first()->procesos->pluck('nombre')->join(' · ') }}</small></div>
+                    <div class="cv-context mb-4">
+                        <span class="cv-eyebrow">Jornada</span>
+                        <strong>{{ $jornadas->first()->nombrePublico() }}</strong>
+                        @unless($esSegundaVuelta)
+                            <small>{{ $jornadas->first()->procesos->pluck('nombre')->join(' · ') }}</small>
+                        @endunless
+                    </div>
                 @else
-                    <div class="mb-4"><label class="form-label" for="jornada">Jornada de votación</label><select class="form-select" name="jornada" id="jornada" required><option value="">Selecciona una jornada</option>@foreach($jornadas as $j)<option value="{{ $j->slug }}" @selected($seleccionada === $j->slug)>{{ $j->nombre }} · {{ $j->procesos->pluck('codigo')->join(' / ') }}</option>@endforeach</select></div>
+                    <div class="mb-4">
+                        <label class="form-label" for="jornada">Jornada de votación</label>
+                        <select class="form-select" name="jornada" id="jornada" required>
+                            <option value="">Selecciona una jornada</option>
+                            @foreach($jornadas as $j)
+                                <option value="{{ $j->slug }}" @selected($seleccionada === $j->slug)>{{ $j->nombrePublico(incluirCodigos: true) }}</option>
+                            @endforeach
+                        </select>
+                    </div>
                 @endif
                 <div class="mb-4">
                     <label class="form-label" for="rut">Tu RUT</label>
@@ -47,7 +61,7 @@
 </div>
 @if($resultados !== null)
     <section id="resultado-consulta" class="cv-results mt-4 mt-md-5" aria-labelledby="resultado-titulo" aria-live="polite" tabindex="-1">
-        <div class="d-flex align-items-start gap-3 mb-3"><span class="cv-icon"><i class="bi bi-person-check" aria-hidden="true"></i></span><div><h2 id="resultado-titulo">Resultado de tu consulta</h2><p class="text-secondary mb-0">{{ $consultada->nombre }}</p></div></div>
+        <div class="d-flex align-items-start gap-3 mb-3"><span class="cv-icon"><i class="bi bi-person-check" aria-hidden="true"></i></span><div><h2 id="resultado-titulo">Resultado de tu consulta</h2><p class="text-secondary mb-0">{{ $consultada->nombrePublico() }}</p></div></div>
         @forelse($resultados as $votante)
             @php($ubicacion = \App\Support\Votaciones\UbicacionLocalConsulta::para($votante->local))
             <article class="cv-panel cv-result-card mb-3">
