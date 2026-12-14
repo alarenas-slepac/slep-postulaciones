@@ -26,7 +26,9 @@
 <footer class="container cv-footer py-4">
     <span>© {{ now()->year }} {{ config('brand.org_name', 'SLEP Andalién Costa') }}</span>
     <a href="{{ route('public.resultados-votacion.index', request()->filled('jornada') ? ['jornada' => request()->query('jornada')] : []) }}">Resultados de votación</a>
-    <span>Elección de caja de compensación y consulta de mutualidad</span>
+    @unless(request()->routeIs('public.resultados-votacion.index'))
+        <span>Elección de caja de compensación y consulta de mutualidad</span>
+    @endunless
 </footer>
 @stack('scripts')
 </body>

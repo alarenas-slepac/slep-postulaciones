@@ -88,11 +88,12 @@ class ChangeLogLazyTest extends TestCase
     public function test_sidebar_has_no_help_card_and_keeps_changelog_access_outside_it(): void
     {
         $layout = file_get_contents(resource_path('views/layouts/app.blade.php'));
-        $this->assertSame(1, preg_match('/<aside class="slep-sidebar".*?<\/aside>/s', $layout, $matches));
+        $this->assertSame(1, preg_match('/<aside class="slep-sidebar\b[^"]*".*?<\/aside>/s', $layout, $matches));
 
         foreach ([true, false] as $visible) {
             $html = \Illuminate\Support\Facades\Blade::render($matches[0], [
                 'layoutSidebarLogoUrl' => '/branding/test.svg',
+                'layoutSidebarSections' => null,
                 'layoutMenuGroups' => [],
                 'hasVisibleChangeLogEntries' => $visible,
             ]);

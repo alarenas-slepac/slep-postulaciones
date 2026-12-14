@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\JornadaVotacion;
+use App\Models\ProcesoVotacion;
 use App\Models\ResultadoConsolidadoVotacion;
 use App\Models\ResultadoDiarioVotacion;
 use App\Models\User;
@@ -39,6 +40,7 @@ class ResultadosConsolidadosVotacionTest extends IsolatedSecurityTestCase
         (require database_path('migrations/2026_08_27_210000_create_votaciones_module_tables.php'))->up();
         (require database_path('migrations/2026_10_22_010000_create_votacion_resultados_diarios.php'))->up();
         (require database_path('migrations/2026_10_22_020000_create_votacion_resultados_consolidados.php'))->up();
+        (require database_path('migrations/2026_12_13_120000_add_papeleta_to_procesos_votacion.php'))->up();
         $this->jornada = JornadaVotacion::create(['nombre' => 'Jornada de prueba', 'slug' => 'consolidado-prueba', 'fecha' => '2026-10-23']);
         $this->jornada->procesos()->attach(DB::table('procesos_votacion')->pluck('id'));
         $this->admin = $this->testUser(1, 3);
@@ -353,6 +355,128 @@ class ResultadosConsolidadosVotacionTest extends IsolatedSecurityTestCase
         $this->assertSame(21, $this->get($this->rutaPublica(['fecha' => '2026-10-23']))->assertOk()->viewData('participacion')['votantes']);
         DB::table('votacion_padron_consulta')->insert(['jornada_votacion_id' => $this->jornada->id, 'rut' => '99001000K', 'nombre' => 'PADRON_PRIVADO']);
         $this->assertSame(101, $this->get($this->rutaPublica())->assertOk()->viewData('participacion')['padron']);
+    }
+
+    public function test_segunda_vuelta_por_slug_solo_admite_dos_cajas_nulos_y_blancos_y_publica_sobre_validos(): void
+    {
+        $this->jornada->update(['slug' => 'ccaf_segunda_vuelta_2026']);
+        $this->padronParticipacion(100);
+        $this->habilitarConfiguracion();
+        $proceso = ProcesoVotacion::create(['codigo' => 'OTRO_CODIGO', 'nombre' => 'Consulta de prueba']);
+        $this->jornada->procesos()->attach($proceso);
+        $this->get(route('votaciones.admin.procesos.index'))->assertOk()
+            ->assertSee(route('votaciones.admin.resultados.index', ['jornada' => 'ccaf_segunda_vuelta_2026']));
+        $this->get(route('votaciones.admin.procesos.papeleta.edit', $proceso))->assertOk()
+            ->assertSee('Segunda vuelta CCAF')->assertSee('Abrir resultados diarios');
+        $form = $this->get($this->rutaAdmin())->assertOk()->assertSee('Segunda vuelta CCAF')
+            ->assertDontSee('La Araucana')->assertDontSee('Desafiliación CCAF')->assertDontSee('Consulta Mutual');
+        $clave = 'segunda_vuelta_ccaf_2026';
+        $this->assertSame([$clave], array_keys($form->viewData('papeletas')));
+        $this->assertSame(['Los Héroes', '18 de Septiembre', 'Nulos', 'Blancos'],
+            array_values($form->viewData('papeletas')[$clave]['campos']));
+        $dom = new \DOMDocument;
+        @$dom->loadHTML('<?xml encoding="UTF-8">'.$form->getContent());
+        $xpath = new \DOMXPath($dom);
+        $this->assertSame(1, $xpath->query('//*[@data-vr-ballot]')->length);
+        $this->assertSame(4, $xpath->query('//input[@data-vr-count and @required and @id = //label/@for]')->length);
+        $this->assertSame(2, $xpath->query('//input[@data-valid-vote="1"]')->length);
+        $ruta = route('votaciones.admin.resultados.guardar', $this->jornada);
+        $votos = ['los_heroes' => 12, '18_septiembre' => 8, 'nulos' => 2, 'blancos' => 1];
+        $datos = ['fecha' => '2026-10-23', 'version' => 0, 'conteos' => [$clave => $votos]];
+        $this->post($ruta, $this->datos())->assertSessionHasErrors('conteos');
+        $invalido = $datos;
+        unset($invalido['conteos'][$clave]['blancos']);
+        $invalido['conteos'][$clave]['la_araucana'] = 0;
+        $this->post($ruta, $invalido)->assertSessionHasErrors(["conteos.$clave", "conteos.$clave.blancos"]);
+        $this->post($ruta, $datos)->assertSessionHasNoErrors();
+        $datos['fecha'] = '2026-10-26';
+        $this->post($ruta, $datos)->assertSessionHasNoErrors();
+        $this->get($this->rutaPublica())->assertNotFound();
+        $revision = $this->get($this->rutaAdmin())->assertOk()->assertDontSee('consulta sobre mutualidades');
+        $this->post(route('votaciones.admin.resultados.consolidar', $this->jornada), ['huella' => $revision->viewData('huella')])->assertSessionHasNoErrors();
+        $this->patch($this->rutaPublicacion(ResultadoConsolidadoVotacion::sole()), ['publicar' => 1])->assertSessionHasNoErrors();
+        $this->app['auth']->forgetGuards();
+        $publico = $this->get($this->rutaPublica())->assertOk()->assertSee('Los Héroes')->assertSee('18 de Septiembre')
+            ->assertSee('60,0 %')->assertSee('40,0 %')->assertDontSee('La Araucana')->assertDontSee('mutualidad')
+            ->assertDontSee('desafiliación')->assertDontSee('Mutualidades');
+        $this->assertSame(40, $publico->viewData('resumen')[$clave]['validos']);
+        $this->assertSame(46, $publico->viewData('resumen')[$clave]['emitidos']);
+        $this->assertSame(46.0, $publico->viewData('participacion')['porcentaje']);
+        $dia = $this->get($this->rutaPublica(['fecha' => '2026-10-23']))->assertOk();
+        $this->assertSame($votos, $dia->viewData('resumen')[$clave]['conteos']);
+    }
+
+    public function test_codigo_de_segunda_vuelta_no_reemplaza_un_dia_historico(): void
+    {
+        $this->guardar();
+        $proceso = ProcesoVotacion::create(['codigo' => 'ccaf_segunda_vuelta_2026', 'nombre' => 'Segunda vuelta']);
+        $this->jornada->procesos()->sync([$proceso->id]);
+        $this->actingAs($this->admin)->get($this->rutaAdmin())->assertOk()
+            ->assertSee('La Araucana')->assertSee('Desafiliación CCAF')->assertDontSee('Segunda vuelta CCAF');
+        $nuevo = $this->get(route('votaciones.admin.resultados.index', ['jornada' => $this->jornada->slug, 'fecha' => '2026-10-26']))->assertOk();
+        $this->assertSame(['segunda_vuelta_ccaf_2026'], array_keys($nuevo->viewData('papeletas')));
+    }
+
+    public function test_papeleta_personalizada_protege_historial_y_rechaza_formularios_anteriores(): void
+    {
+        $this->habilitarConfiguracion();
+        $proceso = ProcesoVotacion::create(['nombre' => 'Nueva consulta', 'codigo' => 'NUEVA']);
+        $this->jornada->procesos()->sync([$proceso->id]);
+        $this->get(route('votaciones.admin.procesos.index'))->assertOk()->assertSee('Configurar papeletas');
+        $this->get($this->rutaAdmin())->assertOk()->assertSee('No hay papeletas configuradas');
+        $url = route('votaciones.admin.procesos.papeleta.update', $proceso);
+        $opciones = ['titulo' => 'Consulta', 'pregunta' => '¿Qué prefieres?', 'opciones' => "Norte\r\nSur", 'version' => 'nueva'];
+        $this->put($url, $opciones)->assertSessionHasNoErrors();
+        $anterior = $proceso->refresh()->papeleta['clave'];
+        $this->put($url, $opciones)->assertSessionHasErrors('papeleta');
+        $opciones['version'] = $anterior;
+        $opciones['opciones'] = "Norte\nCentro\nSur";
+        $this->put($url, $opciones)->assertSessionHasNoErrors();
+        $actual = $proceso->refresh()->papeleta['clave'];
+        $this->get($this->rutaAdmin())->assertOk()->assertSee('Centro')->assertDontSee('La Araucana');
+        $votos = ['opcion_1' => 3, 'opcion_2' => 4, 'opcion_3' => 5, 'nulos' => 0, 'blancos' => 0];
+        $ruta = route('votaciones.admin.resultados.guardar', $this->jornada);
+        $datos = ['fecha' => '2026-10-23', 'version' => 0];
+        $this->post($ruta, $datos + ['conteos' => [$anterior => $votos]])->assertSessionHasErrors('conteos');
+        $this->post($ruta, $datos + ['conteos' => [$actual => $votos]])->assertSessionHasNoErrors();
+        $this->jornada->procesos()->detach($proceso);
+        $opciones['version'] = $actual;
+        $this->put($url, $opciones)->assertSessionHasErrors('papeleta');
+        $this->get($url)->assertOk()->assertSee('Ya hay escrutinios')->assertDontSee('Guardar papeleta');
+        $this->get($this->rutaAdmin())->assertOk()->assertSee('Centro');
+        $this->publicar($this->consolidar());
+        $respuesta = $this->get($this->rutaPublica())->assertOk()->assertSee('Centro')->assertDontSee('SUSESO');
+        $this->assertSame(12, $respuesta->viewData('resumen')[$actual]['validos']);
+    }
+
+    public function test_permisos_alternativas_reservadas_catalogo_y_reintento_de_migracion(): void
+    {
+        $proceso = ProcesoVotacion::create(['nombre' => 'Nueva consulta', 'codigo' => 'NUEVA']);
+        $url = route('votaciones.admin.procesos.papeleta.update', $proceso);
+        $data = ['titulo' => 'Consulta', 'pregunta' => '¿Qué prefieres?', 'version' => 'nueva'];
+        $this->put($url, $data)->assertRedirect(route('login'));
+        $this->actingAs($this->testUser(2, 2))->put($url, $data)->assertForbidden();
+        $this->actingAs($this->admin)->put($url, $data)->assertForbidden();
+        $this->habilitarConfiguracion();
+        foreach (["Uno\nUNO ", "Uno\nNulos", "Uno\nBlancos", "Uno\n\n"] as $opciones) {
+            $this->put($url, $data + ['opciones' => $opciones])->assertSessionHasErrors('opciones');
+        }
+        $ccaf = ProcesoVotacion::where('codigo', 'CCAF')->firstOrFail();
+        $this->put(route('votaciones.admin.procesos.papeleta.update', $ccaf), $data + ['opciones' => "A\nB"])->assertSessionHasErrors('papeleta');
+        $this->put($url, $data + ['opciones' => "A\nB"])->assertSessionHasNoErrors();
+        $original = $proceso->refresh()->papeleta;
+        (require database_path('migrations/2026_12_13_120000_add_papeleta_to_procesos_votacion.php'))->up();
+        $this->assertSame($original, $proceso->refresh()->papeleta);
+    }
+
+    private function habilitarConfiguracion(): void
+    {
+        foreach (['votaciones.manage-jornadas', 'votaciones.admin'] as $permiso) {
+            $id = DB::table('permissions')->insertGetId(['name' => $permiso, 'guard_name' => 'web']);
+            DB::table('role_has_permissions')->insert(['permission_id' => $id, 'role_id' => 3]);
+        }
+        app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
+        $this->actingAs($this->admin->fresh());
     }
 
     private function padronParticipacion(int $cantidad): void

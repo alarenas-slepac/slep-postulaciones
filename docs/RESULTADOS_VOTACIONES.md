@@ -1,14 +1,30 @@
-# Escrutinios diarios de CCAF y Consulta Mutual
+# Escrutinios diarios y papeletas de Votaciones
 
 En **Votaciones → Resultados diarios**, la pantalla **Resultados y consolidación** permite al administrador registrar **un total general de todos los locales por jornada y fecha**, guardar varios días, consolidarlos y publicar un único resultado general. No se registra un voto individual, no se pregunta qué eligió una persona y no se modifica el padrón de consulta ni el seguimiento territorial.
 
-## Papeletas
+## Segunda vuelta CCAF 2026
+
+En **Votaciones → Resultados diarios**, selecciona la jornada con slug `ccaf_segunda_vuelta_2026`, elige la fecha y pulsa **Abrir día**. Para cada fecha nueva se presenta únicamente **Segunda vuelta CCAF**, aunque el proceso asociado tenga otro código. Completa Los Héroes, 18 de Septiembre, Nulos y Blancos. Usa 0 si una cantidad es cero. Guarda el día y, tras registrar todas las fechas, consolida y revisa antes de publicar.
+
+Por ejemplo, con 12 votos por Los Héroes, 8 por 18 de Septiembre, 2 nulos y 1 blanco, hay 20 votos válidos y 23 papeletas emitidas. Las barras muestran 60 % y 40 %. La participación considera las 23 papeletas.
+
+La clave de la segunda vuelta es independiente de la primera. Conserva la jornada original y sus fechas. El enlace público de la segunda vuelta es `/resultados-votacion?jornada=ccaf_segunda_vuelta_2026` y solo estará disponible tras publicar.
+
+## Configurar otros procesos
+
+1. Como administrador, abre **Votaciones → Configuración**. Busca el proceso y pulsa **Configurar papeletas**. Los procesos del catálogo tienen **Ver papeletas**.
+2. Indica el título, la pregunta y entre 2 y 20 alternativas distintas, una por línea. El sistema añade **Nulos** y **Blancos**. Pulsa **Guardar papeleta**.
+3. En **Jornadas**, asocia el proceso a la jornada en borrador. Cada proceso personalizado aporta una papeleta. Si hay una papeleta exclusiva por slug, la pantalla de configuración la identifica y ofrece acceso directo al escrutinio.
+4. Revisa las alternativas antes de guardar el primer día. Cuando se utiliza la papeleta, queda en modo de lectura incluso si se desasocia el proceso o se desactiva. Para cambiar de alternativas después de ese momento, crea otro proceso y una jornada independiente.
+
+## Papeletas predefinidas
 
 | Papeleta | Opciones | Proceso de la jornada |
 | --- | --- | --- |
 | Desafiliación CCAF | Sí / No a desafiliarse de CCAF Los Andes | `CCAF` |
 | Afiliación CCAF | Los Héroes / 18 de Septiembre / La Araucana | `CCAF` |
 | Consulta Mutual | ACHS / ISL / IST / Mutual | `CONSULTA_MUTUALIDADES` |
+| Segunda vuelta CCAF | Los Héroes / 18 de Septiembre | `CCAF_SEGUNDA_VUELTA_2026` o slug exclusivo `ccaf_segunda_vuelta_2026` |
 
 Cada papeleta registra además **nulos y blancos**. Votos válidos = suma de sus opciones. Total de papeletas = válidos + nulos + blancos. Los porcentajes se calculan sobre los válidos de cada papeleta; con cero válidos se muestra 0 %. No se suman las tres papeletas para calcular personas ni se presupone que deban tener igual total. No se aplican umbrales legales ni se proclaman ganadores.
 
@@ -28,7 +44,7 @@ Con padrón ausente o vacío se conservan los votantes y se muestra «—» en e
 
 Las barras, votos, totales y porcentajes se animan una sola vez al entrar en pantalla, con el patrón documentado en `docs/DESIGN_SYSTEM.md`. La duración es un segundo y no se altera la base de cálculo de las opciones: sus porcentajes siguen usando votos válidos. Sin JavaScript, con movimiento reducido o al imprimir, los resultados finales permanecen legibles. Se reutilizan los tonos azules institucionales y los paneles claros existentes.
 
-El catálogo está en `config/votaciones.php`, sección `papeletas`. Las claves son persistentes: no renombrarlas o reutilizarlas para opciones distintas si existen resultados históricos. Una jornada con sólo un proceso presenta únicamente las papeletas correspondientes. No es necesario volver a importar el Excel.
+El catálogo predefinido está en `config/votaciones.php`, secciones `papeletas` y `papeleta_por_jornada`. Las claves históricas se conservan sin reutilizarlas. La columna `procesos_votacion.papeleta` guarda la definición personalizada y su clave de revisión. No es necesario volver a importar el Excel.
 
 Los días ya guardados conservan sus papeletas aunque posteriormente se cambien los procesos de la jornada. Las nuevas fechas utilizan los procesos vigentes; los acumulados leen las papeletas efectivamente registradas, sin descartar las anteriores.
 
@@ -38,7 +54,7 @@ Los días ya guardados conservan sus papeletas aunque posteriormente se cambien 
 2. Completar **todas** las cantidades como enteros de 0 a 1.000.000, incluyendo ceros expresos. El navegador calcula los totales al instante; el servidor valida los valores.
 3. Pulsar **Guardar escrutinio del día**. Seleccionar otra fecha arriba y repetir. Por ejemplo, guardar el 23, 26, 27, 28 y 29 de octubre después del cierre de cada fecha. Los días anteriores se conservan; guardarlos no publica resultados.
 4. Revisar **Días registrados que se van a consolidar**. La tabla presenta cada fecha, los totales de cada papeleta y la suma general. Se incluyen **todos los días guardados de esa jornada**, aunque sigan en borrador. La aplicación no supone que ya se hayan ingresado todas las fechas previstas: el administrador debe comprobar la lista.
-5. Pulsar **Consolidar todos los días**. Se prepara una versión que conserva fechas, opciones y sumas. Revisar las tres papeletas consolidadas y pulsar **Publicar consolidado**. No hay que publicar cada día por separado.
+5. Pulsar **Consolidar todos los días**. Se prepara una versión que conserva fechas, opciones y sumas. Revisar las papeletas consolidadas y pulsar **Publicar consolidado**. No hay que publicar cada día por separado.
 6. Para corregir, pulsar **Editar día**, modificar y guardar. **El público conserva la última versión publicada**, sin incluir las correcciones ni nuevas fechas pendientes. Volver a consolidar y publicar para actualizar los resultados. Si alguien modifica los días entre la revisión y la publicación, se rechaza la versión desactualizada y se pide reconsolidar.
 
 La combinación jornada/fecha es única. Las operaciones bloquean la jornada en una transacción y usan una versión del registro diario y una huella de los datos consolidados. Si otro administrador cambió el día, el formulario anterior se rechaza con un aviso de recarga; nunca se acumula el mismo envío ni se sobrescribe silenciosamente. Repetir la consolidación de los mismos datos reutiliza la versión ya preparada; repetir una publicación activa no duplica la bitácora. No hay acción de eliminación. Guardados, correcciones, consolidaciones, publicaciones y retiros quedan en la bitácora existente. Un fallo de bitácora revierte la operación completa.
@@ -59,7 +75,19 @@ Las rutas de ingreso y publicación exigen autenticación, correo verificado, ro
 
 Se muestra el logo del local de votación y del lugar de trabajo. Ambos se obtienen de `admision_establecimientos.logo_path` mediante `Establecimiento.admisionPerfil.logoUrl()`, como en Centro de Operaciones. El destino se busca por `RBD_LUGAR_DE_VOTACION` y el origen por el `RBD` del padrón, nunca por el ID interno del establecimiento. Si falta el catálogo o el logo, aparece un icono de establecimiento. Completar el perfil de Admisión existente actualiza la siguiente consulta. No se copian imágenes al padrón ni se crean columnas para logos.
 
-## Despliegue en cPanel
+## Despliegue de las papeletas en cPanel
+
+Con las tablas de procesos, resultados diarios y consolidados ya instaladas, respaldar la base y revisar las migraciones pendientes. El parche añade una columna opcional de texto a `procesos_votacion` para las papeletas personalizadas. No cambia registros, índices ni claves foráneas. Reutiliza los recursos compilados del módulo.
+
+```bash
+cd /home/slepac/apps/slep_postulaciones
+/opt/cpanel/ea-php83/root/usr/bin/php artisan migrate:status
+/opt/cpanel/ea-php83/root/usr/bin/php artisan migrate --path=database/migrations/2026_12_13_120000_add_papeleta_to_procesos_votacion.php --force
+/opt/cpanel/ea-php83/root/usr/bin/php artisan optimize:clear
+/opt/cpanel/ea-php83/root/usr/bin/php artisan route:list --path=gestion/votaciones/admin/procesos
+```
+
+## Instalación previa de resultados diarios y consolidados
 
 Requiere las tablas existentes del módulo de Votaciones y `votacion_resultados_diarios` del parche anterior. Esta ampliación agrega `votacion_resultados_consolidados`, sin modificar ni borrar los resultados diarios existentes y sin variables `.env` nuevas. Desplegar código, respaldar la base de datos y revisar primero las pendientes:
 

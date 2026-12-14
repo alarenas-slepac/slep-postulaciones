@@ -3,6 +3,7 @@
 namespace App\Support\Votaciones;
 
 use App\Models\JornadaVotacion;
+use App\Models\ProcesoVotacion;
 use App\Models\ResultadoDiarioVotacion;
 use Illuminate\Support\Collection;
 
@@ -13,17 +14,61 @@ final class PapeletasVotacion
         if ($dia) {
             return self::deDias(collect([$dia]));
         }
-        $codigos = $jornada->procesos->pluck('codigo')->all();
-        $papeletas = array_filter(config('votaciones.papeletas'), fn (array $p) => in_array($p['proceso'], $codigos, true));
+        $exclusiva = self::exclusiva($jornada);
+        if ($exclusiva) {
+            return self::conCampos($exclusiva);
+        }
+
+        $papeletas = self::catalogo($jornada->procesos->pluck('codigo')->all());
+        foreach ($jornada->procesos->sortBy('id') as $proceso) {
+            $papeletas += self::personalizada($proceso);
+        }
 
         return self::conCampos($papeletas);
+    }
+
+    public static function exclusiva(JornadaVotacion $jornada): array
+    {
+        $clave = config('votaciones.papeleta_por_jornada')[strtolower($jornada->slug)] ?? null;
+
+        return $clave ? [$clave => config('votaciones.papeletas')[$clave]] : [];
+    }
+
+    public static function catalogo(array $codigos): array
+    {
+        $codigos = array_map('strtoupper', $codigos);
+
+        return array_filter(config('votaciones.papeletas'), fn (array $p) => in_array($p['proceso'], $codigos, true));
+    }
+
+    private static function personalizada(ProcesoVotacion $proceso): array
+    {
+        $papeleta = $proceso->papeleta;
+
+        return $papeleta ? [$papeleta['clave'] => $papeleta] : [];
+    }
+
+    public static function enUso(ProcesoVotacion $proceso): bool
+    {
+        // También protege días de jornadas que ya no tienen asociado este proceso.
+        return $proceso->papeleta && ResultadoDiarioVotacion::query()
+            ->whereNotNull('conteos->'.$proceso->papeleta['clave'])->exists();
     }
 
     public static function deDias(Collection $dias): array
     {
         $claves = $dias->flatMap(fn ($dia) => array_keys($dia->conteos))->unique()->all();
+        $papeletas = array_intersect_key(config('votaciones.papeletas'), array_flip($claves));
+        $personalizadas = array_filter($claves, fn ($clave) => str_starts_with($clave, 'proceso_'));
+        if ($personalizadas) {
+            // El orden debe ser el mismo en la revisión y en la huella del consolidado.
+            $procesos = ProcesoVotacion::query()->whereIn('papeleta->clave', $personalizadas)->orderBy('id')->get();
+            foreach ($procesos as $proceso) {
+                $papeletas += self::personalizada($proceso);
+            }
+        }
 
-        return self::conCampos(array_intersect_key(config('votaciones.papeletas'), array_flip($claves)));
+        return self::conCampos($papeletas);
     }
 
     private static function conCampos(array $papeletas): array

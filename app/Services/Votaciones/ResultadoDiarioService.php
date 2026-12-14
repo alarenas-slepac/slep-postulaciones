@@ -19,11 +19,18 @@ class ResultadoDiarioService
             // El bloqueo padre serializa también dos primeras altas del mismo día.
             $jornada = JornadaVotacion::query()->lockForUpdate()->findOrFail($jornada->id);
             $resultado = $jornada->resultadosDiarios()->whereDate('fecha', $data['fecha'])->lockForUpdate()->first();
+            if (! $resultado) {
+                // Serializa la primera carga con una posible edición de la papeleta.
+                $jornada->setRelation('procesos', $jornada->procesos()->orderBy('procesos_votacion.id')->lockForUpdate()->get());
+            }
             $papeletas = PapeletasVotacion::para($jornada, $resultado);
             if (! $papeletas) {
                 throw ValidationException::withMessages(['jornada' => 'Esta jornada no tiene procesos con papeletas de resultados configuradas.']);
             }
             $this->comprobarVersion($resultado, (int) $data['version']);
+            if (array_diff_key($data['conteos'], $papeletas) || array_diff_key($papeletas, $data['conteos'])) {
+                throw ValidationException::withMessages(['conteos' => 'La papeleta cambió. Vuelve a abrir el día y revisa las alternativas.']);
+            }
             $conteos = [];
             foreach ($papeletas as $clave => $papeleta) {
                 foreach ($papeleta['campos'] as $opcion => $label) {

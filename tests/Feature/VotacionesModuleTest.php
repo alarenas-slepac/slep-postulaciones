@@ -46,6 +46,7 @@ class VotacionesModuleTest extends TestCase
             $table->string('apellido_paterno');
             $table->string('apellido_materno');
             $table->string('email')->unique();
+            $table->timestamp('email_verified_at')->nullable();
             $table->string('password');
             $table->timestamps();
             $table->softDeletes();
@@ -70,6 +71,7 @@ class VotacionesModuleTest extends TestCase
         $this->permissionMigration->up();
         $this->migration = require database_path('migrations/2026_08_27_210000_create_votaciones_module_tables.php');
         $this->migration->up();
+        (require database_path('migrations/2026_12_13_120000_add_papeleta_to_procesos_votacion.php'))->up();
         (require database_path('migrations/2026_10_22_200000_add_periodos_to_votaciones.php'))->up();
         $this->travelTo(\Carbon\CarbonImmutable::parse('2026-08-27 12:00:00', config('votaciones.timezone')));
         $this->operator = $this->crearUsuario('111111111', 'Operador', 'de', 'Prueba', 'operador@example.test');
@@ -573,7 +575,6 @@ class VotacionesModuleTest extends TestCase
     private function withoutAccessMiddleware(): void
     {
         $this->withoutMiddleware([
-            \Illuminate\Auth\Middleware\EnsureEmailIsVerified::class,
             \App\Http\Middleware\EnsureModuleAccess::class,
             \App\Http\Middleware\TouchLastSeen::class,
             \Spatie\Permission\Middleware\PermissionMiddleware::class,
@@ -588,6 +589,7 @@ class VotacionesModuleTest extends TestCase
             'apellido_paterno' => $apellidoPaterno,
             'apellido_materno' => $apellidoMaterno,
             'email' => $email,
+            'email_verified_at' => now(),
             'password' => 'x',
             'created_at' => now(),
             'updated_at' => now(),
