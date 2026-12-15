@@ -69,7 +69,8 @@ class DescuentoCgrObservacionService
             }
 
             $certificado = array_intersect_key($registro->getAttributes(), array_flip([
-                'certificado_generado_en', 'certificado_generado_por_id', 'certificado_interes_nominal', 'certificado_residuo_utm_aceptado',
+                'certificado_generado_en', 'certificado_generado_por_id', 'certificado_interes_nominal', 'certificado_interes_desde',
+                'certificado_residuo_utm_aceptado',
                 'certificado_firmado_path', 'certificado_firmado_nombre', 'certificado_firmado_en', 'certificado_firmado_por_id',
             ]));
             $validadas = $registro->archivos->where('tipo', 'liquidacion_validada');

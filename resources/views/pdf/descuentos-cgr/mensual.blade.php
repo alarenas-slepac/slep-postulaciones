@@ -84,11 +84,20 @@
         <tr><th>Valor UTM del período</th><td>{{ $fila['valor_utm'] === null ? 'Pendiente' : $pesos($fila['valor_utm']) }}</td></tr>
         <tr><th>Saldo inicial</th><td>{{ $utm($fila['saldo_inicial_utm']) }} UTM&nbsp;&nbsp;|&nbsp;&nbsp;{{ $pesos($fila['saldo_inicial_pesos']) }}</td></tr>
         <tr><th>Capital de la cuota</th><td>{{ $utm($fila['capital_utm']) }} UTM&nbsp;&nbsp;|&nbsp;&nbsp;{{ $pesos($fila['capital_pesos']) }}</td></tr>
-        <tr><th>Interés del mes ({{ number_format((float) $descuentoCgr->tasa_interes_mensual, 4, ',', '.') }}%)</th><td>{{ $pesos($fila['interes_pesos']) }}</td></tr>
+        @if ($fila['es_nominal'] && $fila['saldo_favor_inicial_pesos'] > 0)
+            <tr><th>Saldo a favor inicial</th><td>{{ $pesos($fila['saldo_favor_inicial_pesos']) }}</td></tr>
+            <tr><th>Interés nominal del mes</th><td>{{ $pesos($fila['interes_nominal_pesos']) }}</td></tr>
+            <tr><th>Abono al interés</th><td>−{{ $pesos($fila['abono_pesos']) }}</td></tr>
+            <tr><th>Saldo a favor final</th><td>{{ $pesos($fila['saldo_favor_final_pesos']) }}</td></tr>
+        @endif
+        <tr><th>Interés a descontar</th><td>{{ $pesos($fila['interes_pesos']) }}</td></tr>
         <tr class="total"><th>Descuento total del mes</th><td>{{ $pesos($fila['descuento_pesos']) }}</td></tr>
         <tr><th>Saldo final</th><td>{{ $utm($fila['saldo_final_utm']) }} UTM</td></tr>
     </table>
-    <div class="formula">Descuento total del mes = capital reajustado por UTM + interés mensual sobre {{ $descuentoCgr->usaInteresNominal() ? 'el saldo nominal en pesos' : 'el saldo inicial reajustado en pesos' }}.</div>
+    <div class="formula">Descuento total del mes = capital reajustado por UTM + {{ $fila['abono_pesos'] > 0 ? 'interés nominal después del abono' : ($fila['es_nominal'] ? 'interés sobre el saldo nominal' : 'interés sobre el saldo inicial reajustado') }}.</div>
+    @if ($fila['excedente_pesos'] > 0)
+        <div class="formula">El interés nominal de referencia es {{ $pesos($fila['interes_nominal_pesos']) }}. Esta cuota aporta {{ $pesos($fila['excedente_pesos']) }} al excedente de interés.</div>
+    @endif
 </div>
 
 <div class="section">

@@ -7,6 +7,7 @@
         $utm = fn ($valor) => number_format((float) $valor, 4, ',', '.');
         $tasaEsperada = round((float) $descuentoCgr->tasa_interes_anual / 12, 4);
         $estado = $descuentoCgr->estadoActual();
+        $ajuste = $calculo['ajuste'];
         $puedeRegistrar = auth()->user()?->hasAnyRole(['admin', 'funcionario_slep']) && $estado === 'ingresado';
         $puedeFinanzas = auth()->user()?->hasAnyRole(['admin', 'funcionario_daf']) && $estado === 'descuentos_realizados';
         $puedeAuditoria = auth()->user()?->hasAnyRole(['admin', 'auditoria_slep']) && $estado === 'en_auditoria';
@@ -83,12 +84,42 @@
             <div class="card-header d-flex justify-content-between align-items-center gap-2 flex-wrap">
                 <span><i class="bi bi-calendar3 me-2 text-primary" aria-hidden="true"></i>Cronograma de descuentos</span>
                 <div class="d-flex flex-wrap align-items-center gap-2">
-                    <span class="text-muted small">{{ $descuentoCgr->usaInteresNominal() ? 'Interés sobre saldo nominal · Montos en pesos enteros' : 'Montos en pesos redondeados visualmente' }}</span>
+                    <span class="text-muted small">
+                        @if ($descuentoCgr->inicioInteresNominal())
+                            Interés sobre saldo reajustado hasta 11-2026 y sobre saldo nominal desde 12-2026
+                        @elseif ($descuentoCgr->usaInteresNominal())
+                            Interés sobre saldo nominal
+                        @else
+                            Interés sobre saldo reajustado por UTM
+                        @endif
+                    </span>
                     @if ($puedeAuditoria || $estado === 'cerrado')
                         <a href="{{ route('descuentos-cgr.expediente.zip', $descuentoCgr) }}" class="btn btn-sm btn-outline-primary"><i class="bi bi-download me-1" aria-hidden="true"></i>Descargar respaldos ZIP</a>
                     @endif
                 </div>
             </div>
+            @if ($ajuste['excedente_pesos'] > 0)
+                <div class="alert {{ $ajuste['pendiente_pesos'] > 0 ? 'alert-warning' : 'alert-info' }} m-3" role="note">
+                    <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
+                    <strong>Excedente de interés de {{ $pesos($ajuste['excedente_pesos']) }}</strong>
+                    <p class="mb-1">Se suman las diferencias a favor del funcionario de las cuotas con UTM registrada hasta noviembre de 2026.</p>
+                    @if ($ajuste['abono_diciembre_pesos'] !== null)
+                        El abono al interés de diciembre es de <strong>{{ $pesos($ajuste['abono_diciembre_pesos']) }}</strong>.
+                        @if ($ajuste['abono_pesos'] > $ajuste['abono_diciembre_pesos'])
+                            El cronograma destina <strong>{{ $pesos($ajuste['abono_pesos'] - $ajuste['abono_diciembre_pesos']) }}</strong> a los intereses de los meses siguientes.
+                        @endif
+                        Se mantiene el capital reajustado por UTM.
+                    @endif
+                    @if ($ajuste['pendiente_pesos'] > 0)
+                        Quedan <strong>{{ $pesos($ajuste['pendiente_pesos']) }}</strong> pendientes.
+                        @if ($ajuste['abono_diciembre_pesos'] === null)
+                            El cronograma no tiene cuota en diciembre de 2026.
+                        @else
+                            El excedente supera los intereses de las cuotas restantes.
+                        @endif
+                    @endif
+                </div>
+            @endif
             <div class="table-responsive">
                 <table class="table table-sm align-middle mb-0">
                     <thead class="table-light text-center align-middle">
@@ -105,7 +136,18 @@
                                 <td class="text-end">{{ $utm($fila['saldo_final_utm']) }}</td>
                                 <td class="text-end">{{ $pesos($fila['saldo_inicial_pesos']) }}</td>
                                 <td class="text-end">{{ $pesos($fila['capital_pesos']) }}</td>
-                                <td class="text-end">{{ $pesos($fila['interes_pesos']) }}</td>
+                                <td class="text-end">
+                                    {{ $pesos($fila['interes_pesos']) }}
+                                    @if ($fila['excedente_pesos'] > 0 || $fila['abono_pesos'] > 0)
+                                        <div class="small text-muted text-nowrap">Nominal {{ $pesos($fila['interes_nominal_pesos']) }}</div>
+                                    @endif
+                                    @if ($fila['excedente_pesos'] > 0)
+                                        <div class="small fw-semibold text-nowrap">Excedente {{ $pesos($fila['excedente_pesos']) }}</div>
+                                    @elseif ($fila['abono_pesos'] > 0)
+                                        <div class="small text-success text-nowrap">Abono −{{ $pesos($fila['abono_pesos']) }}</div>
+                                        <div class="small text-nowrap">Saldo a favor {{ $pesos($fila['saldo_favor_final_pesos']) }}</div>
+                                    @endif
+                                </td>
                                 <td class="text-end fw-semibold">{{ $pesos($fila['descuento_pesos']) }}</td>
                                 <td class="text-center"><a href="{{ route('descuentos-cgr.cronograma.pdf', [$descuentoCgr, $fila['numero']]) }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-danger text-nowrap"><i class="bi bi-file-earmark-pdf me-1"></i>Ver PDF</a></td>
                                 <td class="cgr-respaldos">

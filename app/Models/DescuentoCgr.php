@@ -9,6 +9,8 @@ use Illuminate\Support\Str;
 
 class DescuentoCgr extends Model
 {
+    public const INTERES_NOMINAL_DESDE = '2026-12';
+
     public const ETAPAS = [
         'ingresado' => 'Ingresados',
         'descuentos_realizados' => 'En registro de Finanzas',
@@ -50,6 +52,7 @@ class DescuentoCgr extends Model
         'certificado_generado_en',
         'certificado_generado_por_id',
         'certificado_interes_nominal',
+        'certificado_interes_desde',
         'certificado_residuo_utm_aceptado',
         'certificado_firmado_path',
         'certificado_firmado_nombre',
@@ -130,6 +133,22 @@ class DescuentoCgr extends Model
     public function usaInteresNominal(): bool
     {
         return $this->estadoActual() !== 'cerrado' || (bool) $this->certificado_interes_nominal;
+    }
+
+    // Un cierre anterior conserva su método original (UTM o nominal en todo el cronograma).
+    public function inicioInteresNominal(): ?string
+    {
+        return $this->estadoActual() === 'cerrado'
+            ? $this->certificado_interes_desde
+            : self::INTERES_NOMINAL_DESDE;
+    }
+
+    public function certificadoConCalculoVigente(): bool
+    {
+        return $this->certificado_interes_nominal && (
+            $this->certificado_interes_desde === self::INTERES_NOMINAL_DESDE
+            || $this->fecha_primer_descuento->format('Y-m') >= self::INTERES_NOMINAL_DESDE
+        );
     }
 
     public function etiquetaEstado(): string

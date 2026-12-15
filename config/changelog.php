@@ -6594,8 +6594,20 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.14.781',
+    'current_version' => '2026.12.15.782',
     'entries' => [
+        [
+            'version' => '2026.12.15.782',
+            'title' => 'Abono por exceso de interés en Descuentos CGR',
+            'summary' => 'Conserva el interés histórico hasta noviembre de 2026 y aplica el interés sobre saldo nominal desde diciembre. Cada registro abierto rebaja el excedente del interés de diciembre y de los meses siguientes hasta agotarlo, sin afectar el capital.',
+            'roles' => ['admin', 'funcionario_slep', 'funcionario_daf', 'auditoria_slep'],
+            'items' => [
+                'Cada cuota anterior con UTM registrada aporta la diferencia positiva respecto del interés nominal, aunque falte la liquidación.',
+                'La bandeja y el cronograma muestran el excedente, la rebaja y cualquier saldo pendiente. Los documentos y las nóminas incluyen el descuento neto.',
+                'Los registros ya cerrados conservan el cálculo de su certificado.',
+            ],
+            'published_at' => '2026-12-15',
+        ],
         [
             'version' => '2026.12.14.781',
             'title' => 'Fecha de término original al reiniciar la gestión SLEP',

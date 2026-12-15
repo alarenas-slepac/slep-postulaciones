@@ -54,12 +54,14 @@ class DescuentosCgrEtapaExport
             'Interés mensual (%)', 'Primer mes de descuento', 'Último mes de descuento',
             'Capital calculado ($)', 'Interés calculado ($)', 'Descuento calculado ($)',
             'Saldo final (UTM)', 'Cuotas sin valor UTM', 'Observaciones',
-        ], [14, 28, 16, 35, 25, 24, 29, 19, 18, 22, 24, 22, 15, 19, 20, 25, 26, 22, 22, 24, 18, 22, 42]);
+            'Excedente a 11-2026 ($)', 'Abonos desde 12-2026 ($)', 'Excedente pendiente ($)',
+        ], [14, 28, 16, 35, 25, 24, 29, 19, 18, 22, 24, 22, 15, 19, 20, 25, 26, 22, 22, 24, 18, 22, 42, 26, 24, 26]);
         $cuotas = $libro->addSheet('Cuotas', [
             'ID registro', 'RUT', 'N.º resolución', 'N.º de cuota', 'Período', 'Valor UTM ($)',
             'Saldo inicial (UTM)', 'Capital (UTM)', 'Saldo final (UTM)', 'Saldo inicial ($)',
             'Capital ($)', 'Interés ($)', 'Descuento ($)', 'Estado del cálculo',
-        ], [14, 16, 19, 15, 14, 18, 22, 18, 20, 21, 20, 20, 20, 24]);
+            'Excedente del mes ($)', 'Abono al interés ($)', 'Saldo a favor final ($)', 'Interés nominal de referencia ($)',
+        ], [14, 16, 19, 15, 14, 18, 22, 18, 20, 21, 20, 20, 20, 24, 24, 22, 26, 32]);
         $origenes = ReemplazoPersonalRutService::opcionesOrigen();
 
         foreach (DescuentoCgr::query()->where('estado', $estado)->lazyById() as $descuento) {
@@ -81,6 +83,7 @@ class DescuentosCgrEtapaExport
                 $totales['capital_pesos'] ?? null, $totales['interes_pesos'] ?? null,
                 $totales['descuento_pesos'] ?? null, $calculo['saldo_final_utm'],
                 $faltantes, $descuento->observaciones,
+                $calculo['ajuste']['excedente_pesos'], $calculo['ajuste']['abono_pesos'], $calculo['ajuste']['pendiente_pesos'],
             ]);
 
             foreach ($filas as $fila) {
@@ -90,6 +93,8 @@ class DescuentosCgrEtapaExport
                     $fila['capital_utm'], $fila['saldo_final_utm'], $fila['saldo_inicial_pesos'],
                     $fila['capital_pesos'], $fila['interes_pesos'], $fila['descuento_pesos'],
                     $fila['pendiente_utm'] ? 'UTM pendiente' : 'Calculado',
+                    $fila['pendiente_utm'] ? null : $fila['excedente_pesos'], $fila['abono_pesos'],
+                    $fila['saldo_favor_final_pesos'], $fila['interes_nominal_pesos'],
                 ]);
             }
         }

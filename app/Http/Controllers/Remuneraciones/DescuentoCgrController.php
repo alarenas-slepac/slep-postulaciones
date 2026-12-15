@@ -149,7 +149,9 @@ class DescuentoCgrController extends Controller
 
         $filtrosActivos = $buscar !== '' || $origen !== '' || $anio > 0 || $ultimoMes !== '' || $mesDescuento !== '';
 
-        return view('remuneraciones.descuentos-cgr.index', compact('descuentos', 'buscar', 'anio', 'anios', 'origen', 'origenes', 'estado', 'conteos', 'ultimoMes', 'mesDescuento', 'filtrosActivos', 'indicadores'));
+        $ajustes = app(CronogramaDescuentoCgrService::class)->ajustesParaListado($descuentos->getCollection());
+
+        return view('remuneraciones.descuentos-cgr.index', compact('descuentos', 'buscar', 'anio', 'anios', 'origen', 'origenes', 'estado', 'conteos', 'ultimoMes', 'mesDescuento', 'filtrosActivos', 'indicadores', 'ajustes'));
     }
 
     public function create(): View

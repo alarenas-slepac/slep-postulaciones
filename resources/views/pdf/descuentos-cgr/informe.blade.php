@@ -97,8 +97,15 @@
 
 <div class="section">
     <h2>Cronograma de descuentos</h2>
-    @if ($descuentoCgr->usaInteresNominal())
+    @if ($descuentoCgr->inicioInteresNominal())
+        <p>Interés sobre saldo reajustado por UTM hasta 11-2026 y sobre saldo nominal desde 12-2026. El capital se reajusta por UTM en todos los períodos.</p>
+    @elseif ($descuentoCgr->usaInteresNominal())
         <p>Interés sobre el saldo nominal en pesos y capital reajustado por la UTM de cada cuota.</p>
+    @endif
+    @if ($calculo['ajuste']['excedente_pesos'] > 0)
+        <p>Excedente a noviembre de 2026 <strong>{{ $pesos($calculo['ajuste']['excedente_pesos']) }}</strong>
+            · Abonos al interés desde diciembre <strong>{{ $pesos($calculo['ajuste']['abono_pesos']) }}</strong>
+            · Pendiente <strong>{{ $pesos($calculo['ajuste']['pendiente_pesos']) }}</strong></p>
     @endif
     <table class="data-table">
         <thead><tr><th>N°</th><th>Mes</th><th>Valor UTM</th><th>Saldo inicial UTM</th><th>Capital UTM</th><th>Saldo final UTM</th><th>Saldo inicial $</th><th>Capital $</th><th>Interés mes $</th><th>Descuento total $</th></tr></thead>
@@ -113,7 +120,14 @@
                     <td class="right">{{ $utm($fila['saldo_final_utm']) }}</td>
                     <td class="right">{{ $pesos($fila['saldo_inicial_pesos']) }}</td>
                     <td class="right">{{ $pesos($fila['capital_pesos']) }}</td>
-                    <td class="right">{{ $pesos($fila['interes_pesos']) }}</td>
+                    <td class="right">{{ $pesos($fila['interes_pesos']) }}
+                        @if ($fila['excedente_pesos'] > 0)<br>Excedente {{ $pesos($fila['excedente_pesos']) }}@endif
+                        @if ($fila['abono_pesos'] > 0)
+                            <br>Nominal {{ $pesos($fila['interes_nominal_pesos']) }}
+                            <br>Abono −{{ $pesos($fila['abono_pesos']) }}
+                            <br>Saldo a favor {{ $pesos($fila['saldo_favor_final_pesos']) }}
+                        @endif
+                    </td>
                     <td class="right"><strong>{{ $pesos($fila['descuento_pesos']) }}</strong></td>
                 </tr>
             @endforeach
