@@ -67,6 +67,7 @@ class DescuentoCgrWorkflowService
                         'certificado_generado_en' => null,
                         'certificado_generado_por_id' => null,
                         'certificado_interes_nominal' => false,
+                        'certificado_interes_desde' => null,
                         'certificado_residuo_utm_aceptado' => null,
                         'certificado_firmado_path' => null,
                         'certificado_firmado_nombre' => null,

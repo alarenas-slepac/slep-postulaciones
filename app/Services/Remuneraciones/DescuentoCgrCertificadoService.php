@@ -64,6 +64,17 @@ class DescuentoCgrCertificadoService
                     $documentos .= ', y comprobantes de transferencia a '.$institucion.' correspondientes a '.$mesesTransferencia;
                 }
                 $monto = (int) $descuento->deuda_definitiva_pesos;
+                $ajuste = $calculo['ajuste'];
+                $nota = '';
+                if ($ajuste['excedente_pesos'] > 0) {
+                    $nota = 'El excedente de interés hasta noviembre de 2026 asciende a $'.$this->pesos($ajuste['excedente_pesos']).'.';
+                    if ($ajuste['abono_pesos'] > 0) {
+                        $nota .= ' Los intereses desde diciembre de 2026 incluyen una rebaja de $'.$this->pesos($ajuste['abono_pesos']).' en total.';
+                    }
+                    if ($ajuste['pendiente_pesos'] > 0) {
+                        $nota .= ' Quedan $'.$this->pesos($ajuste['pendiente_pesos']).' pendientes de compensación.';
+                    }
+                }
                 $palabras = (new NumberFormatter('es_CL', NumberFormatter::SPELLOUT))->format($monto);
                 $reemplazos = [
                     '{XX-XX-XXXX}' => $hoy->format('d-m-Y'),
@@ -87,7 +98,7 @@ class DescuentoCgrCertificadoService
                     '{mes y año Último descuento}' => $periodoFin,
                     '{Año Fecha resolución}' => $descuento->fecha_resolucion?->format('Y') ?? 'año no informado',
                     '{NOMBRE USUARIO AUDITORIA_SLEP}' => $auditor->nombre_completo ?: $auditor->name ?: 'Auditoría Interna',
-                    '{Insertar cronograma con lo solicitado en tabla inferior, crear tantas filas como cuotas de cronograma}' => '',
+                    '{Insertar cronograma con lo solicitado en tabla inferior, crear tantas filas como cuotas de cronograma}' => $nota,
                 ];
                 foreach ($xpath->query('//w:p') as $parrafo) {
                     foreach ($reemplazos as $buscar => $valor) {

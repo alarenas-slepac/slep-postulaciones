@@ -157,6 +157,9 @@ class DescuentoCgrPdfService
             'saldo_final_utm' => $calculo['saldo_final_utm'],
             'utm_faltantes' => $calculo['utm_faltantes'],
         ];
+        if ($calculo['ajuste']['excedente_pesos'] > 0) {
+            $contenido['ajuste'] = $calculo['ajuste'];
+        }
 
         return hash('sha256', json_encode(
             $contenido,
@@ -200,6 +203,10 @@ class DescuentoCgrPdfService
                 'pendiente_utm' => $fila['pendiente_utm'],
             ],
         ];
+        if ($fila['es_nominal'] && $fila['saldo_favor_inicial_pesos'] > 0) {
+            $contenido['cuota']['saldo_favor_inicial_pesos'] = $fila['saldo_favor_inicial_pesos'];
+            $contenido['cuota']['abono_pesos'] = $fila['abono_pesos'];
+        }
 
         return hash('sha256', json_encode(
             $contenido,

@@ -77,6 +77,11 @@ class DescuentosCgrMensualExport
                     'capital_pesos' => $fila['capital_pesos'],
                     'interes_pesos' => $fila['interes_pesos'],
                     'descuento_pesos' => $fila['descuento_pesos'],
+                    'excedente_pesos' => $fila['pendiente_utm'] ? null : $fila['excedente_pesos'],
+                    'saldo_favor_inicial_pesos' => $fila['saldo_favor_inicial_pesos'],
+                    'abono_pesos' => $fila['abono_pesos'],
+                    'saldo_favor_final_pesos' => $fila['saldo_favor_final_pesos'],
+                    'interes_nominal_pesos' => $fila['interes_nominal_pesos'],
                 ];
             })
             ->filter()
@@ -107,9 +112,14 @@ class DescuentosCgrMensualExport
             'Capital',
             'Interés mes',
             'Descuento total',
+            'Excedente del mes',
+            'Saldo a favor inicial',
+            'Abono al interés',
+            'Saldo a favor final',
+            'Interés nominal de referencia',
         ];
         $hoja->fromArray([$encabezados], null, 'A1');
-        $hoja->getStyle('A1:L1')->applyFromArray([
+        $hoja->getStyle('A1:Q1')->applyFromArray([
             'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
             'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '1F4E78']],
             'alignment' => [
@@ -137,12 +147,12 @@ class DescuentosCgrMensualExport
         }
 
         $ultimaFila = max(1, $filas->count() + 1);
-        $hoja->setAutoFilter("A1:L{$ultimaFila}");
+        $hoja->setAutoFilter("A1:Q{$ultimaFila}");
         $hoja->freezePane('A2');
         if ($ultimaFila >= 2) {
-            $hoja->getStyle("A2:L{$ultimaFila}")->getAlignment()->setVertical(Alignment::VERTICAL_TOP);
+            $hoja->getStyle("A2:Q{$ultimaFila}")->getAlignment()->setVertical(Alignment::VERTICAL_TOP);
             $hoja->getStyle("F2:H{$ultimaFila}")->getNumberFormat()->setFormatCode('0.0000');
-            foreach (['E', 'I', 'J', 'K', 'L'] as $columna) {
+            foreach (['E', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q'] as $columna) {
                 $hoja->getStyle("{$columna}2:{$columna}{$ultimaFila}")
                     ->getNumberFormat()->setFormatCode('$ #,##0');
             }
@@ -160,6 +170,11 @@ class DescuentosCgrMensualExport
             'J' => 18,
             'K' => 18,
             'L' => 20,
+            'M' => 21,
+            'N' => 26,
+            'O' => 20,
+            'P' => 22,
+            'Q' => 24,
         ] as $columna => $ancho) {
             $hoja->getColumnDimension($columna)->setWidth($ancho);
         }

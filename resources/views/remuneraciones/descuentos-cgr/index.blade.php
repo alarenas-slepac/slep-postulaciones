@@ -181,7 +181,23 @@
                                     <span class="badge {{ $claseOrigen }}">{{ $etiquetaOrigen }}</span>
                                 </td>
                                 <td>{{ $descuento->numero_resolucion }}<br><span class="text-muted small">{{ $descuento->fecha_resolucion?->format('d-m-Y') ?? 'Sin fecha' }}</span></td>
-                                <td class="text-end">${{ number_format($descuento->deuda_definitiva_pesos, 0, ',', '.') }}<br><span class="text-muted small">{{ number_format((float) $descuento->deuda_equivalente_utm, 4, ',', '.') }} UTM</span></td>
+                                <td class="text-end">
+                                    ${{ number_format($descuento->deuda_definitiva_pesos, 0, ',', '.') }}<br>
+                                    <span class="text-muted small">{{ number_format((float) $descuento->deuda_equivalente_utm, 4, ',', '.') }} UTM</span>
+                                    @php $ajuste = $ajustes[$descuento->id] ?? null; @endphp
+                                    @if ($ajuste && $ajuste['excedente_pesos'] > 0)
+                                        <div class="small fw-semibold mt-1">Excedente de interés ${{ number_format($ajuste['excedente_pesos'], 0, ',', '.') }}</div>
+                                        @if ($ajuste['abono_diciembre_pesos'] > 0)
+                                            <div class="small text-success">Abono 12-2026 ${{ number_format($ajuste['abono_diciembre_pesos'], 0, ',', '.') }}</div>
+                                        @endif
+                                        @if ($ajuste['abono_pesos'] > $ajuste['abono_diciembre_pesos'])
+                                            <div class="small text-success">Meses siguientes ${{ number_format($ajuste['abono_pesos'] - $ajuste['abono_diciembre_pesos'], 0, ',', '.') }}</div>
+                                        @endif
+                                        @if ($ajuste['pendiente_pesos'] > 0)
+                                            <div class="small text-warning-emphasis">Pendiente ${{ number_format($ajuste['pendiente_pesos'], 0, ',', '.') }}</div>
+                                        @endif
+                                    @endif
+                                </td>
                                 <td class="text-end">{{ number_format((float) $descuento->cuota_utm, 4, ',', '.') }}<br><span class="text-muted small">{{ $descuento->numero_cuotas }} cuotas</span></td>
                                 <td>{{ $descuento->fecha_primer_descuento->translatedFormat('m-Y') }}</td>
                                 <td>{{ $descuento->fecha_primer_descuento->copy()->addMonthsNoOverflow(max(0, $descuento->numero_cuotas - 1))->format('m-Y') }}</td>

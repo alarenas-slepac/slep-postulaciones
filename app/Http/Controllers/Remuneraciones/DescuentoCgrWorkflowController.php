@@ -156,6 +156,7 @@ class DescuentoCgrWorkflowController extends Controller
             $firmadoAnterior = $registro->certificado_firmado_path;
             $registro->update(['certificado_generado_en' => now(), 'certificado_generado_por_id' => $request->user()->id,
                 'certificado_interes_nominal' => $registro->usaInteresNominal(),
+                'certificado_interes_desde' => $registro->inicioInteresNominal(),
                 'certificado_residuo_utm_aceptado' => $aceptarResiduo ? $saldo : null,
                 'certificado_firmado_path' => null, 'certificado_firmado_nombre' => null, 'certificado_firmado_en' => null, 'certificado_firmado_por_id' => null]);
 
@@ -274,7 +275,7 @@ class DescuentoCgrWorkflowController extends Controller
 
     private function exigirCertificadoConInteresNominal(DescuentoCgr $descuento): void
     {
-        if (! $descuento->certificado_interes_nominal) {
+        if (! $descuento->certificadoConCalculoVigente()) {
             throw ValidationException::withMessages(['certificado_pdf' => 'Genera el certificado Word con el interés recalculado y carga el PDF firmado para continuar.']);
         }
     }
