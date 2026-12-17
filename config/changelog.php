@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.17.784',
+    'current_version' => '2026.12.17.785',
     'entries' => [
+        [
+            'version' => '2026.12.17.785',
+            'title' => 'Profesionales en apoyo a matrícula escolar',
+            'summary' => 'Al elegir apoyo a matrícula escolar en Labores esenciales, también puedes seleccionar asistentes del escalafón profesional del padrón vigente. Las demás labores siguen disponibles para auxiliares, administrativos y técnicos.',
+            'roles' => ['admin', 'funcionario_slep', 'coordinador_gdp', 'funcionario_estab', 'funcionario_establecimiento', 'funcionario_directivo_estab', 'funcionario_directivo_establecimiento'],
+            'published_at' => '2026-12-17',
+        ],
         [
             'version' => '2026.12.17.784',
             'title' => 'Labores esenciales de verano',

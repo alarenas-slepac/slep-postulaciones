@@ -87,26 +87,61 @@ class LaboresEsencialesTest extends IsolatedSecurityTestCase
         $this->contrato(3);
         $this->contrato(4, ['escalafon' => 'Profesional']);
         $this->contrato(4, ['rut' => '99000004K']);
-        $this->contrato(5, ['estatuto' => 'Docente']);
-        $this->contrato(6, ['mes' => 11]);
+        $this->contrato(5, ['estatuto' => 'Docente', 'escalafon' => 'PROFESIONAL']);
+        $this->contrato(6, ['mes' => 11, 'escalafon' => 'PROFESIONAL']);
         $this->contrato(7, ['vigente' => false]);
-        $this->contrato(8, ['establecimiento_id' => 2, 'rbd' => 99992]);
+        $this->contrato(8, ['establecimiento_id' => 2, 'rbd' => 99992, 'escalafon' => 'PROFESIONAL']);
         $this->contrato(9, ['fecha_termino' => '2026-12-16']);
 
         $pagina = $this->get(self::URL.'?establecimiento_id=2')->assertOk()->assertViewIs('labores-esenciales.registro')
             ->assertSee('Escuela de prueba 1')->assertSee('Verano 2027')->assertDontSee('Escuela de prueba 2')
-            ->assertSee('3 asistentes disponibles')->assertDontSee('Descargar Excel');
-        $this->assertSame(['Técnico', 'Administrativo', 'Auxiliar'], $pagina->viewData('elegibles')->pluck('categoria')->all());
+            ->assertSee('4 asistentes disponibles')->assertDontSee('Descargar Excel');
+        $this->assertSame(['Técnico', 'Administrativo', 'Auxiliar', 'Profesional'], $pagina->viewData('elegibles')->pluck('categoria')->all());
+        $this->assertSame('matricula', $pagina->viewData('elegibles')->get('99000004K')['solo_labor']);
         foreach (LaborEsencial::LABORES as $texto) {
             $pagina->assertSee($texto);
         }
-        foreach (range(4, 9) as $n) {
+        foreach (range(5, 9) as $n) {
             $pagina->assertDontSee('Asistente de prueba '.$n);
-            $this->putJson(self::URL, $this->datos([['rut' => '9900000'.$n.'K', 'labor' => 'seguridad']]))
+            $this->putJson(self::URL, $this->datos([['rut' => '9900000'.$n.'K', 'labor' => 'matricula']]))
                 ->assertUnprocessable()->assertJsonValidationErrors('asignaciones.0.rut');
         }
         $this->get(self::URL.'/excel')->assertForbidden();
         $this->assertDatabaseCount('labores_esenciales', 0);
+    }
+
+    public function test_profesionales_solo_para_matricula_aunque_tengan_otro_contrato(): void
+    {
+        $this->ingresar('funcionario_directivo_estab', 1);
+        $this->contrato(1, ['escalafon' => ' Profesional ']);
+        $this->contrato(2, ['escalafon' => 'PROFESIONALES', 'estatuto' => 'ASISTENTE DE LA EDUCACIÓN']);
+        $this->contrato(2, ['rut' => '99000002K', 'escalafon' => 'TÉCNICO']);
+        $this->get(self::URL)->assertOk()->assertSee('2 asistentes disponibles')->assertSee('data-solo-labor="matricula"', false);
+
+        $filas = [['rut' => '99000001K', 'labor' => 'matricula'], ['rut' => '99000002K', 'labor' => 'matricula']];
+        $this->put(self::URL, $this->datos($filas))->assertRedirect(self::URL)->assertSessionHasNoErrors();
+        $this->assertSame(2, LaborEsencial::where('categoria', 'Profesional')->where('labor', 'matricula')->count());
+        $this->get(self::URL)->assertOk()->assertSee('value="99000001K" selected', false)->assertSee('value="99000002K" selected', false);
+        foreach (['mantencion', 'seguridad', 'administrativas'] as $labor) {
+            $filas[1]['labor'] = $labor;
+            $this->putJson(self::URL, $this->datos($filas, 1))->assertUnprocessable()->assertJsonValidationErrors('asignaciones.1.rut');
+        }
+        $this->assertSame(2, LaborEsencial::where('revision', 1)->where('labor', 'matricula')->count());
+    }
+
+    public function test_cambio_de_escalafon_a_profesional_exige_revisar_la_labor_guardada(): void
+    {
+        $this->ingresar('funcionario_estab', 1);
+        $this->contrato(1);
+        $fila = ['rut' => '99000001K', 'labor' => 'administrativas'];
+        $this->put(self::URL, $this->datos([$fila]))->assertSessionHasNoErrors();
+        $this->contrato(1, ['escalafon' => 'PROFESIONAL', 'anio' => 2027, 'mes' => 1]);
+        $this->get(self::URL)->assertOk()->assertSee('ahora figura como profesional')->assertDontSee('value="99000001K" selected', false);
+        $this->putJson(self::URL, $this->datos([$fila], 1))->assertUnprocessable()->assertJsonValidationErrors('asignaciones.0.rut');
+        $this->assertSame('administrativas', LaborEsencial::sole()->labor);
+        $fila['labor'] = 'matricula';
+        $this->put(self::URL, $this->datos([$fila], 1))->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('labores_esenciales', ['categoria' => 'Profesional', 'labor' => 'matricula', 'revision' => 2]);
     }
 
     public function test_ambos_roles_comparten_de_uno_a_cuatro_asistentes_y_pueden_repetir_labor(): void
@@ -269,7 +304,7 @@ class LaboresEsencialesTest extends IsolatedSecurityTestCase
     public function test_consulta_central_y_excel_comparten_filtros_y_protegen_los_textos(): void
     {
         $this->ingresar('funcionario_estab', 1);
-        $this->contrato(1, ['nombre' => '=1+1', 'escalafon' => 'TECNICO']);
+        $this->contrato(1, ['nombre' => '=1+1', 'escalafon' => 'PROFESIONAL']);
         $this->contrato(2);
         $this->put(self::URL, $this->datos([
             ['rut' => '99000001K', 'labor' => 'matricula'], ['rut' => '99000002K', 'labor' => 'seguridad'],
@@ -287,7 +322,7 @@ class LaboresEsencialesTest extends IsolatedSecurityTestCase
             $this->get(self::URL.'?establecimiento_id=1')->assertOk()->assertSee('2 registros')->assertDontSee('Asistente de prueba 3');
             $this->get(self::URL.'?labor=matricula')->assertOk()->assertSee('2 registros')->assertDontSee('Asistente de prueba 2');
             $this->get(self::URL.'?comuna=Sur&establecimiento_id=1')->assertOk()->assertSee('No hay registros para esta selección');
-            $this->get(self::URL.'?'.http_build_query($filtros))->assertOk()->assertSee('=1+1')->assertSee(e($excel), false);
+            $this->get(self::URL.'?'.http_build_query($filtros))->assertOk()->assertSee('=1+1')->assertSee('Profesional')->assertSee(e($excel), false);
             $respuesta = $this->get($excel)->assertOk()->assertDownload('labores_esenciales_verano_2027.xlsx');
         }
         $this->assertStringContainsString('no-store', $respuesta->headers->get('Cache-Control'));
@@ -298,7 +333,7 @@ class LaboresEsencialesTest extends IsolatedSecurityTestCase
             $this->assertSame(4, $hoja->getHighestDataRow());
             $this->assertSame('A3:H4', $hoja->getAutoFilter()->getRange());
             $this->assertSame(DataType::TYPE_STRING, $hoja->getCell('E4')->getDataType());
-            $this->assertSame(['Norte', '99991', 'Escuela de prueba 1', '99.000.001-K', '=1+1', 'Técnico',
+            $this->assertSame(['Norte', '99991', 'Escuela de prueba 1', '99.000.001-K', '=1+1', 'Profesional',
                 'Labores de apoyo a matrícula escolar', '12/2026'], $hoja->rangeToArray('A4:H4')[0]);
         } finally {
             $libro->disconnectWorksheets();
