@@ -126,6 +126,7 @@ class DotacionInformeContratasVacantes2027
                     if ($renovar > 0) {
                         $bloques[$bloque][$clave] = [
                             'nombre' => $docente['nombre'], 'rut' => $rut, 'establecimiento_id' => $ee->id,
+                            'fecha_antiguedad' => $docente['fecha_antiguedad'] ?? null, 'tramo' => $docente['tramo'] ?? null,
                             'establecimiento' => $ee->nombre_establecimiento, 'renovar' => $renovar,
                         ];
                     }
@@ -141,6 +142,7 @@ class DotacionInformeContratasVacantes2027
         $filas = collect($renovaciones);
         foreach ($ajustes as $docente) {
             $clave = $docente['origen_id'].'|'.$docente['rut'];
+            $renovacion = $filas->get($clave, []);
             $titulares = $docente['por_desvincular']['titular'];
             $destinadas = $docente['destinaciones']->groupBy('tipo_horas')->map->sum('horas');
             $pendiente = 0;
@@ -149,6 +151,8 @@ class DotacionInformeContratasVacantes2027
             }
             $fila = [
                 'nombre' => $docente['nombre'], 'rut' => $docente['rut'], 'establecimiento_id' => $docente['origen_id'],
+                'fecha_antiguedad' => $docente['fecha_antiguedad'] ?: ($renovacion['fecha_antiguedad'] ?? null),
+                'tramo' => $docente['tramo'] ?: ($renovacion['tramo'] ?? null),
                 'establecimiento' => $docente['establecimiento'], 'horas' => $docente['horas'],
                 'destinacion' => round(array_sum($docente['por_destinar']), 2),
                 'pendiente_destinacion' => round($pendiente, 2),
@@ -163,7 +167,7 @@ class DotacionInformeContratasVacantes2027
                 };
                 $fila[$tipo] = $titulares;
             }
-            $filas->put($clave, $fila + $filas->get($clave, []));
+            $filas->put($clave, $fila + $renovacion);
         }
 
         return $filas->map(fn ($fila) => $fila + ['horas' => 0, 'destinos' => collect(), 'propuestas' => collect()]

@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.15.782',
+    'current_version' => '2026.12.17.783',
     'entries' => [
+        [
+            'version' => '2026.12.17.783',
+            'title' => 'Antigüedad y tramo en el informe de contratas y vacantes 2027',
+            'summary' => 'La hoja Docentes del informe Excel incluye la fecha de antigüedad y el tramo al final de cada fila. Se puede ordenar y filtrar por ambos datos.',
+            'roles' => ['admin', 'coordinador_gdp', 'coordinador_uatp', 'supervisor_plani'],
+            'published_at' => '2026-12-17',
+        ],
         [
             'version' => '2026.12.15.782',
             'title' => 'Abono por exceso de interés en Descuentos CGR',

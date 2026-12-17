@@ -8,6 +8,7 @@ use App\Support\DotacionEstablecimientoCalculator;
 use Illuminate\Support\Collection;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\Shared\Date;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
@@ -37,6 +38,7 @@ class DotacionInformeContratasVacantes2027Export
             'Docente' => 37, 'RUT' => 15, 'Establecimiento de origen' => 36, 'RBD' => 12, 'Bloque' => 25, 'Horas con ajuste' => 16,
         ] + $this->columnasHoras(Informe::DECISIONES) + [
             'Destinaciones registradas' => 18, 'Horas registradas de destinación' => 20, 'Destinos y observaciones' => 76,
+            'Fecha de antigüedad' => 20, 'Tramo' => 24,
         ], $this->docentes($informe, $establecimientos));
 
         return response()->streamDownload(function () use ($libro): void {
@@ -103,6 +105,7 @@ class DotacionInformeContratasVacantes2027Export
                     $establecimientos->get($docente['establecimiento_id'])?->rbd, $nombre, $docente['horas'],
                     ...array_map(fn ($tipo) => $docente[$tipo], array_keys(Informe::DECISIONES)),
                     $docente['destinos']->count(), (float) $docente['destinos']->sum('horas'), $destinos->implode("\n"),
+                    $this->fechaExcel($docente['fecha_antiguedad'] ?? null), $docente['tramo'] ?? null,
                 ];
             }
         }
@@ -153,9 +156,22 @@ class DotacionInformeContratasVacantes2027Export
             $hoja->getColumnDimension($letra)->setWidth($ancho);
             if (str_starts_with($columna, 'Horas')) {
                 $hoja->getStyle($letra.'5:'.$letra.$ultimaFila)->getNumberFormat()->setFormatCode('#,##0.00');
+            } elseif ($columna === 'Fecha de antigüedad') {
+                $hoja->getStyle($letra.'5:'.$letra.$ultimaFila)->getNumberFormat()->setFormatCode('dd-mm-yyyy');
             }
         }
         $hoja->freezePane('C5');
+    }
+
+    private function fechaExcel(?string $valor): float|string|null
+    {
+        if ($valor === null || $valor === '') {
+            return null;
+        }
+
+        $fecha = \DateTimeImmutable::createFromFormat('!Y-m-d', $valor);
+
+        return $fecha && $fecha->format('Y-m-d') === $valor ? Date::PHPToExcel($fecha) : $valor;
     }
 
     private function columnasHoras(array $indicadores): array

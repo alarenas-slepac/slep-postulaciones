@@ -24,6 +24,7 @@ use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Shared\Date;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -1409,6 +1410,10 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
     public function test_informe_por_bloque_concilia_cupos_ajustes_y_renovaciones_con_sus_detalles(): void
     {
         $this->habilitarCoberturaVacantes();
+        Schema::table('reemplazos_personal', function (Blueprint $table): void {
+            $table->date('fecha_antiguedad')->nullable();
+            $table->string('tramo')->nullable();
+        });
         $comuna = 'Comuna sintética & del informe';
         foreach ([$this->origen, $this->destino] as $escuela) {
             $escuela->update(['comuna' => $comuna]);
@@ -1442,7 +1447,8 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
                     ['id' => 91, 'nombre' => 'Destino propuesto sintético', 'horas' => 2.25],
                     ['id' => 92, 'nombre' => 'Segundo destino propuesto', 'horas' => 2.75],
                 ]]),
-            $this->fila(['anio' => 2027, 'nombre' => 'Docente en ajuste parvulario', 'rut' => '99000006K', 'bloque' => 'parvularia', 'horas' => 6]),
+            $this->fila(['anio' => 2027, 'nombre' => 'Docente en ajuste parvulario', 'rut' => '99000006K', 'bloque' => 'parvularia', 'horas' => 6,
+                'fecha_antiguedad' => null, 'tramo' => null]),
         ];
         foreach ([
             [0, 8, ['tipo' => 'cupos', 'clave' => $this->claveCupo('plan_estudio', 'VACANTE_'.$mixto)]],
@@ -1461,6 +1467,7 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
             DB::table('reemplazos_personal')->insert([
                 'establecimiento_id' => $this->destino->id, 'rbd' => $this->destino->rbd, 'rut' => '99000020-K',
                 'nombre' => 'Contrata sintética a renovar', 'anio' => 2026, 'mes' => 11, 'jornada' => $horas, 'tipocontrato' => $tipo,
+                'fecha_antiguedad' => '2014-03-17', 'tramo' => 'Avanzado',
                 'estatuto' => 'DOCENTE', 'escalafon' => 'DOCENTE', 'row_hash' => 'informe-renovacion-'.$tipo,
             ]);
         }
@@ -1532,6 +1539,16 @@ class DotacionDisposicionTest extends IsolatedSecurityTestCase
 
             $hojaDocentes = $libro->getSheet(2);
             $docentesExcel = collect($hojaDocentes->toArray(null, false, false))->keyBy(fn ($fila) => $fila[1]);
+            $this->assertSame('Fecha de antigüedad', $hojaDocentes->getCell('Q4')->getValue());
+            $this->assertSame('Tramo', $hojaDocentes->getCell('R4')->getValue());
+            $this->assertSame('A4:R'.$hojaDocentes->getHighestDataRow(), $hojaDocentes->getAutoFilter()->getRange());
+            $this->assertSame('dd-mm-yyyy', $hojaDocentes->getStyle('Q5')->getNumberFormat()->getFormatCode());
+            $this->assertSame('2010-01-01', Date::excelToDateTimeObject($docentesExcel['99000001K'][16])->format('Y-m-d'));
+            $this->assertSame('Inicial', $docentesExcel['99000001K'][17]);
+            $this->assertSame('2014-03-17', Date::excelToDateTimeObject($docentesExcel['99000020K'][16])->format('Y-m-d'));
+            $this->assertSame('Avanzado', $docentesExcel['99000020K'][17]);
+            $this->assertNull($docentesExcel['99000006K'][16]);
+            $this->assertNull($docentesExcel['99000006K'][17]);
             $this->assertEquals(8, $docentesExcel['99000020K'][10]);
             $this->assertStringContainsString('Motivo sintético para el informe.', $docentesExcel['99000001K'][15]);
             $this->assertStringContainsString('Destino propuesto sintético · 2,25 h propuestas', $docentesExcel['99000005K'][15]);
