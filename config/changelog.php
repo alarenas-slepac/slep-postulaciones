@@ -6594,8 +6594,20 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.17.785',
+    'current_version' => '2026.12.17.786',
     'entries' => [
+        [
+            'version' => '2026.12.17.786',
+            'title' => 'Labores esenciales · Vacaciones Verano 2027',
+            'summary' => 'Cada establecimiento debe enviar un reporte por día del 1 al 15 de enero, incluidos fines de semana y feriados. Puedes informar las fechas por adelantado.',
+            'items' => [
+                'Selecciona hasta cuatro asistentes por día. Si no habrá personal, marca la opción de cero personas y envía el reporte.',
+                'El calendario distingue los días pendientes de los enviados. Cada corrección afecta solo a la fecha elegida.',
+                'La consulta central permite filtrar por fecha y descargar la nómina junto con un resumen diario. Las nóminas anteriores siguen disponibles sin fecha.',
+            ],
+            'roles' => ['admin', 'funcionario_slep', 'coordinador_gdp', 'funcionario_estab', 'funcionario_establecimiento', 'funcionario_directivo_estab', 'funcionario_directivo_establecimiento'],
+            'published_at' => '2026-12-17',
+        ],
         [
             'version' => '2026.12.17.785',
             'title' => 'Profesionales en apoyo a matrícula escolar',
