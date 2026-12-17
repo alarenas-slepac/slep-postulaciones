@@ -2,9 +2,9 @@
 
 @section('content')
 <div class="slep-listing" data-slep-listing>
+    @php($diario = ! isset($filtros['verano']))
     @include('labores-esenciales._encabezado', [
-        'verano' => $filtros['verano'],
-        'descripcion' => 'Consulta las nóminas informadas por los establecimientos y descarga los resultados filtrados.',
+        'descripcion' => $diario ? 'Reportes del 1 al 15 de enero de 2027. Cada envío corresponde a un día y un establecimiento.' : 'Estas nóminas se registraron antes de habilitar el reporte diario.',
     ])
 
     <section class="slep-listing__panel" aria-labelledby="filtros-titulo">
@@ -13,17 +13,32 @@
         </div>
         <form class="slep-listing__filters" method="get" action="{{ route('labores-esenciales.index') }}" data-slep-filter-form>
             <div class="row g-3">
-                <div class="col-12 col-md-4 col-xl-2">
-                    <label for="verano" class="form-label">Verano</label>
+                @if ($veranos->isNotEmpty())
+                <div class="col-12 col-md-6 col-xl-4">
+                    <label for="verano" class="form-label">Proceso</label>
                     <select id="verano" name="verano" class="form-select @error('verano') is-invalid @enderror"
                             @error('verano') aria-invalid="true" aria-describedby="verano-error" @enderror>
+                        <option value="">{{ \App\Models\ReporteLaborEsencial::PROCESO }}</option>
                         @foreach ($veranos as $anio)
-                            <option value="{{ $anio }}" @selected((int) $filtros['verano'] === (int) $anio)>{{ $anio }}</option>
+                            <option value="{{ $anio }}" @selected((int) ($filtros['verano'] ?? 0) === (int) $anio)>Verano {{ $anio }} · Sin fecha</option>
                         @endforeach
                     </select>
                     @error('verano')<div id="verano-error" class="invalid-feedback">{{ $message }}</div>@enderror
                 </div>
-                <div class="col-12 col-md-8 col-xl-2">
+                @endif
+                @if ($diario)
+                <div class="col-12 col-md-6 {{ $veranos->isEmpty() ? 'col-xl-2' : 'col-xl-4' }}">
+                    <label for="fecha" class="form-label">Fecha del reporte</label>
+                    <select id="fecha" name="fecha" class="form-select @error('fecha') is-invalid @enderror">
+                        <option value="">Todas</option>
+                        @foreach ($dias as $clave => $dia)
+                            <option value="{{ $clave }}" @selected(($filtros['fecha'] ?? null) === $clave)>{{ $dia->format('d/m/Y') }}</option>
+                        @endforeach
+                    </select>
+                    @error('fecha')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                </div>
+                @endif
+                <div class="col-12 col-md-6 {{ $veranos->isEmpty() ? 'col-xl-2' : 'col-xl-4' }}">
                     <label for="comuna" class="form-label">Comuna</label>
                     <select id="comuna" name="comuna" class="form-select @error('comuna') is-invalid @enderror"
                             @error('comuna') aria-invalid="true" aria-describedby="comuna-error" @enderror>
@@ -71,34 +86,58 @@
 
     <section class="slep-listing__panel" aria-labelledby="resultados-titulo">
         <div class="slep-listing__panel-header">
-            <h2 id="resultados-titulo">Nómina de asistentes</h2>
+            <h2 id="resultados-titulo">{{ $diario ? 'Reportes enviados' : 'Nómina de asistentes' }}</h2>
             <span class="slep-listing__chip">{{ $nomina->total() }} {{ $nomina->total() === 1 ? 'registro' : 'registros' }}</span>
         </div>
+        @if ($diario)
+            <div class="slep-listing__legend small">
+                @if (isset($filtros['labor']))
+                    Se muestran los asistentes de la labor elegida. La cantidad del día incluye todas las labores del establecimiento.
+                @else
+                    Los días sin envío aparecen como pendientes en la hoja «Resumen diario» del Excel. Los envíos sin personal registran cero personas.
+                @endif
+            </div>
+        @endif
         @if ($nomina->count())
             <div class="slep-listing__table-wrap">
                 <table class="slep-listing__table" role="table" aria-labelledby="resultados-titulo">
                     <thead role="rowgroup">
                         <tr role="row">
-                            @foreach (['Establecimiento', 'Comuna', 'Asistente', 'Labor esencial', 'Categoría'] as $columna)
+                            @foreach (['Establecimiento', $diario ? 'Fecha y total del día' : 'Comuna', 'Asistente', 'Labor esencial', 'Categoría'] as $columna)
                                 <th scope="col" role="columnheader">{{ $columna }}</th>
                             @endforeach
                         </tr>
                     </thead>
                     <tbody role="rowgroup">
                         @foreach ($nomina as $registro)
-                            <tr role="row">
-                                <td role="cell" data-label="Establecimiento">
-                                    <strong>{{ $registro->nombre_establecimiento }}</strong>
-                                    <div class="slep-listing__muted">RBD {{ $registro->rbd }}</div>
-                                </td>
-                                <td role="cell" data-label="Comuna">{{ $registro->comuna ?: 'Sin informar' }}</td>
-                                <td role="cell" data-label="Asistente">
-                                    <strong>{{ $registro->nombre }}</strong>
-                                    <div class="slep-listing__muted">{{ \App\Support\Rut::format($registro->rut) }}</div>
-                                </td>
-                                <td role="cell" data-label="Labor esencial">{{ $labores[$registro->labor] }}</td>
-                                <td role="cell" data-label="Categoría" class="text-nowrap">{{ $registro->categoria }}</td>
-                            </tr>
+                            @foreach ($diario && $registro->cantidad ? $registro->asignaciones : [$registro] as $persona)
+                                <tr role="row">
+                                    <td role="cell" data-label="Establecimiento">
+                                        <strong>{{ $registro->nombre_establecimiento }}</strong>
+                                        <div class="slep-listing__muted">RBD {{ $registro->rbd }} @if ($diario) · {{ $registro->comuna ?: 'Sin comuna' }} @endif</div>
+                                    </td>
+                                    @if ($diario)
+                                        <td role="cell" data-label="Fecha y total del día">
+                                            <strong>{{ $dias[$registro->fecha]->format('d/m/Y') }}</strong>
+                                            <div class="slep-listing__muted">{{ $registro->cantidad }} {{ $registro->cantidad === 1 ? 'persona' : 'personas' }}</div>
+                                        </td>
+                                    @else
+                                        <td role="cell" data-label="Comuna">{{ $registro->comuna ?: 'Sin informar' }}</td>
+                                    @endif
+                                    @if ($diario && ! $registro->cantidad)
+                                        <td role="cell" colspan="3" data-label="Estado">
+                                            <span class="slep-status-pill slep-status-pill--neutral">Enviado sin personal</span>
+                                        </td>
+                                    @else
+                                        <td role="cell" data-label="Asistente">
+                                            <strong>{{ $persona->nombre }}</strong>
+                                            <div class="slep-listing__muted">{{ \App\Support\Rut::format($persona->rut) }}</div>
+                                        </td>
+                                        <td role="cell" data-label="Labor esencial">{{ $labores[$persona->labor] }}</td>
+                                        <td role="cell" data-label="Categoría" class="text-nowrap">{{ $persona->categoria }}</td>
+                                    @endif
+                                </tr>
+                            @endforeach
                         @endforeach
                     </tbody>
                 </table>
@@ -110,7 +149,7 @@
                 <p class="mb-0 slep-listing__muted">Prueba otros filtros o vuelve a consultar cuando los establecimientos hayan informado sus nóminas.</p>
             </div>
         @endif
-        @include('partials.ui.paginacion', ['paginador' => $nomina, 'etiqueta' => 'Páginas de la nómina de labores esenciales', 'unidad' => 'registros'])
+        @include('partials.ui.paginacion', ['paginador' => $nomina, 'etiqueta' => 'Páginas de la nómina de labores esenciales', 'unidad' => $diario ? 'reportes' : 'registros'])
     </section>
 </div>
 @endsection

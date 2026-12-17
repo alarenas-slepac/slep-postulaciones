@@ -6,18 +6,24 @@
         'descripcion' => $establecimiento->nombre_establecimiento.' · RBD '.$establecimiento->rbd.' · '.$establecimiento->comuna,
     ])
 
-    <section class="slep-listing__panel" aria-labelledby="nomina-titulo">
+    @include('labores-esenciales._calendario')
+
+    @php
+        $usarAnterior = ! $errors->has('revision') && old('fecha') === $fecha;
+        $sinPersonal = $usarAnterior ? old('sin_personal') == 1 : $reporte?->cantidad === 0;
+    @endphp
+    <section class="slep-listing__panel" id="reporte" aria-labelledby="nomina-titulo">
         <div class="slep-listing__panel-header">
             <div>
-                <h2 id="nomina-titulo">Nómina del establecimiento</h2>
-                <p class="slep-listing__muted mb-0">Registra de uno a cuatro asistentes. Elige primero la labor y luego a la persona.</p>
+                <h2 id="nomina-titulo">{{ ucfirst($dias[$fecha]->isoFormat('dddd D [de] MMMM [de] YYYY')) }}</h2>
+                <p class="slep-listing__muted mb-0">Puedes informar hasta cuatro asistentes por día. Elige primero la labor y luego a la persona.</p>
             </div>
-            @if ($nomina->isNotEmpty())
+            @if ($reporte)
                 <span class="slep-status-pill slep-status-pill--success">
-                    <i class="bi bi-check-circle" aria-hidden="true"></i> Guardada el {{ $nomina->first()->updated_at->format('d/m/Y H:i') }}
+                    <i class="bi bi-check-circle" aria-hidden="true"></i> Enviado el {{ $reporte->updated_at->format('d/m/Y H:i') }}
                 </span>
             @else
-                <span class="slep-status-pill slep-status-pill--neutral">Sin registrar</span>
+                <span class="slep-status-pill slep-status-pill--neutral">Pendiente de envío</span>
             @endif
         </div>
         @if ($elegibles->isEmpty())
@@ -26,7 +32,7 @@
                 <h3>No hay asistentes disponibles</h3>
                 <p class="slep-listing__muted mb-0">El último padrón vigente del establecimiento no tiene asistentes habilitados para estas labores.</p>
                 @if ($nomina->isNotEmpty())
-                    <p class="mb-0 mt-2">Se conserva la nómina anterior con {{ $nomina->count() }} {{ $nomina->count() === 1 ? 'asistente' : 'asistentes' }}.</p>
+                    <p class="mb-0 mt-2">Se conserva la nómina anterior con {{ $nomina->count() }} {{ $nomina->count() === 1 ? 'asistente' : 'asistentes' }}. Enviar sin personal reemplazará esa nómina.</p>
                 @endif
             </div>
         @else
@@ -37,17 +43,29 @@
                 </span>
                 <span class="small">Padrón {{ substr($elegibles->first()['periodo_padron'], -2) }}/{{ substr($elegibles->first()['periodo_padron'], 0, 4) }} · Los profesionales solo están disponibles para apoyo a matrícula escolar.</span>
             </div>
-            <form id="nomina-verano" class="slep-listing__filters" action="{{ route('labores-esenciales.guardar') }}"
-                  method="post" data-slep-saving="Guardando…" autocomplete="off">
-                @csrf
-                @method('PUT')
-                <input type="hidden" name="verano" value="{{ $verano }}">
-                <input type="hidden" name="revision" value="{{ $revision }}">
-                <p class="mb-3 small" id="nomina-ayuda">Cada persona puede tener una sola labor. Puedes repetir una labor entre personas. Deja vacías las filas que no uses.</p>
+        @endif
+        <form id="nomina-verano" class="slep-listing__filters" action="{{ route('labores-esenciales.guardar') }}"
+              method="post" data-slep-saving="Enviando…" autocomplete="off">
+            @csrf
+            @method('PUT')
+            <input type="hidden" name="fecha" value="{{ $fecha }}">
+            <input type="hidden" name="revision" value="{{ $revision }}">
+            <div class="form-check mb-3">
+                <input type="checkbox" class="form-check-input @error('sin_personal') is-invalid @enderror"
+                       id="sin-personal" name="sin_personal" value="1" @checked($sinPersonal) aria-describedby="ayuda-sin-personal">
+                <label for="sin-personal" class="form-check-label fw-bold">Este día no habrá personal (0 personas)</label>
+                <div id="ayuda-sin-personal" class="form-text">
+                    Marca esta opción y envía el reporte para informar cero personas.
+                    @if ($nomina->isNotEmpty()) El envío reemplazará la nómina de este día. @endif
+                    <noscript>Deja las filas vacías para informar cero.</noscript>
+                </div>
+                @error('sin_personal')<div class="invalid-feedback">{{ $message }}</div>@enderror
+            </div>
+            @if ($elegibles->isNotEmpty())
+                <p class="mb-3 small" id="nomina-ayuda">Asigna una labor por persona. Puedes repetir una labor entre personas y seleccionar al mismo asistente en otros días.</p>
                 @for ($i = 0; $i < $maximo; $i++)
                     @php
                         $guardado = $nomina->get($i);
-                        $usarAnterior = ! $errors->has('revision') && ! $errors->has('verano') && session()->hasOldInput('asignaciones');
                         $rut = $usarAnterior ? old("asignaciones.$i.rut") : $guardado?->rut;
                         $labor = $usarAnterior ? old("asignaciones.$i.labor") : $guardado?->labor;
                         $inscrito = $guardado ? $elegibles->get($guardado->rut) : null;
@@ -94,20 +112,20 @@
                         </div>
                     </fieldset>
                 @endfor
-                <div class="slep-listing__filter-actions mt-0">
-                    <p class="mb-0 slep-listing__muted">
-                        <span class="slep-listing__chip" aria-live="polite" data-cantidad hidden></span>
-                        Al guardar se actualiza la nómina de todo el establecimiento.
-                    </p>
-                    <div class="slep-listing__actions">
-                        <a href="{{ route('labores-esenciales.index') }}" class="slep-listing__button slep-listing__button--secondary">Cancelar cambios</a>
-                        <button type="submit" class="slep-listing__button slep-listing__button--primary">
-                            <i class="bi bi-check-lg" aria-hidden="true"></i> <span data-slep-save-label>Guardar nómina</span>
-                        </button>
-                    </div>
+            @endif
+            <div class="slep-listing__filter-actions mt-0">
+                <p class="mb-0 slep-listing__muted">
+                    <span class="slep-listing__chip" aria-live="polite" data-cantidad hidden></span>
+                    Este envío solo actualiza el {{ $dias[$fecha]->format('d/m/Y') }}.
+                </p>
+                <div class="slep-listing__actions">
+                    <a href="{{ route('labores-esenciales.index', ['fecha' => $fecha]) }}#reporte" class="slep-listing__button slep-listing__button--secondary">Cancelar cambios</a>
+                    <button type="submit" class="slep-listing__button slep-listing__button--primary">
+                        <i class="bi bi-send" aria-hidden="true"></i> <span data-slep-save-label>{{ $reporte ? 'Actualizar reporte' : 'Enviar reporte' }}</span>
+                    </button>
                 </div>
-            </form>
-        @endif
+            </div>
+        </form>
     </section>
 </div>
 @endsection

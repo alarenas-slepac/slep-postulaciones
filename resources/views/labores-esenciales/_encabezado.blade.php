@@ -6,7 +6,7 @@
     <div class="slep-listing__heading">
         <span class="slep-listing__icon" aria-hidden="true"><i class="bi bi-sun"></i></span>
         <div>
-            <p class="slep-listing__eyebrow">Asistentes de la educación · Verano {{ $verano }}</p>
+            <p class="slep-listing__eyebrow">{{ isset($filtros['verano']) ? 'Verano '.$filtros['verano'].' · Nómina anterior sin fecha' : \App\Models\ReporteLaborEsencial::PROCESO }}</p>
             <h1 class="mb-1">Labores esenciales</h1>
             <p class="slep-listing__muted mb-0">{{ $descripcion }}</p>
         </div>

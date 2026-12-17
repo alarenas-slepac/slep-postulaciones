@@ -4,6 +4,8 @@ namespace App\Services\Funcionarios;
 
 use App\Models\Establecimiento;
 use App\Models\LaborEsencial;
+use App\Models\LaborEsencialDiaria;
+use App\Models\ReporteLaborEsencial;
 use App\Models\User;
 use App\Services\Padron\PadronConciliador;
 use App\Services\Padron\PadronEscrituraService;
@@ -26,14 +28,6 @@ class LaboresEsencialesService
     public const MAXIMO = 4;
 
     public function __construct(private PadronVigenciaService $padron, private PadronEscrituraService $escritura) {}
-
-    public function veranoActual(): int
-    {
-        // El verano se identifica por el año de enero y febrero. En julio se abre el siguiente.
-        $hoy = today();
-
-        return $hoy->year + (int) ($hoy->month >= 7);
-    }
 
     public function establecimiento(User $usuario, bool $bloquear = false): Establecimiento
     {
@@ -87,68 +81,113 @@ class LaboresEsencialesService
             })->filter()->sortBy('nombre', SORT_NATURAL | SORT_FLAG_CASE);
     }
 
-    public function nomina(Establecimiento $establecimiento, int $verano): Builder
+    public function reportes(Establecimiento $establecimiento): Builder
     {
-        return LaborEsencial::query()->where('establecimiento_id', $establecimiento->id)->where('verano', $verano);
+        return ReporteLaborEsencial::query()
+            ->where('establecimiento_id', $establecimiento->id)
+            ->whereBetween('fecha', [ReporteLaborEsencial::INICIO, ReporteLaborEsencial::FIN]);
     }
 
-    public function guardar(User $usuario, int $verano, int $revision, array $asignaciones): void
+    public function guardar(User $usuario, string $fecha, int $revision, array $asignaciones, bool $sinPersonal): int
     {
-        $this->escritura->ejecutar(function () use ($usuario, $verano, $revision, $asignaciones): void {
-            DB::transaction(function () use ($usuario, $verano, $revision, $asignaciones): void {
-                // Ambos roles comparten la misma nómina, incluso antes del primer registro.
+        if (! isset(ReporteLaborEsencial::dias()[$fecha])) {
+            throw ValidationException::withMessages(['fecha' => 'Elige un día del proceso Vacaciones Verano 2027.']);
+        }
+
+        return $this->escritura->ejecutar(function () use ($usuario, $fecha, $revision, $asignaciones, $sinPersonal): int {
+            return DB::transaction(function () use ($usuario, $fecha, $revision, $asignaciones, $sinPersonal): int {
+                // Ambos roles comparten el reporte, incluso antes del primer envío de ese día.
                 $ee = $this->establecimiento($usuario, bloquear: true);
-                $nomina = $this->nomina($ee, $verano);
-                if ((int) (clone $nomina)->max('revision') !== $revision) {
+                $reporte = $this->reportes($ee)->where('fecha', $fecha)->lockForUpdate()->first();
+                if ((int) $reporte?->revision !== $revision) {
                     throw ValidationException::withMessages([
-                        'revision' => 'Otra persona actualizó la nómina. Revisa la versión guardada antes de volver a enviar.',
+                        'revision' => 'Otra persona actualizó este día. Revisa el reporte guardado antes de volver a enviarlo.',
                     ]);
                 }
 
-                $elegibles = $this->elegibles($ee);
-                $filas = [];
-                foreach ($asignaciones as $indice => $asignacion) {
-                    if (! isset($asignacion['rut'])) {
-                        continue;
-                    }
-                    $persona = $elegibles->get($asignacion['rut']);
-                    if (! $persona) {
-                        throw ValidationException::withMessages([
-                            "asignaciones.$indice.rut" => 'Selecciona a un asistente habilitado del padrón vigente de tu establecimiento.',
-                        ]);
-                    }
-                    if ($persona['solo_labor'] !== null && $persona['solo_labor'] !== $asignacion['labor']) {
-                        throw ValidationException::withMessages([
-                            "asignaciones.$indice.rut" => 'Los profesionales solo pueden realizar labores de apoyo a matrícula escolar.',
-                        ]);
-                    }
-                    unset($persona['solo_labor']);
-                    $filas[] = $persona + [
-                        'establecimiento_id' => $ee->id, 'verano' => $verano, 'labor' => $asignacion['labor'],
-                        'registrado_por' => $usuario->id, 'revision' => $revision + 1,
-                    ];
-                }
-                if (! $filas) {
-                    throw ValidationException::withMessages(['asignaciones' => 'Informa al menos un asistente y su labor.']);
+                $filas = $this->filasDelDia($ee, $asignaciones, $sinPersonal);
+                $reporte ??= new ReporteLaborEsencial;
+                $reporte->establecimiento_id = $ee->id;
+                $reporte->fecha = $fecha;
+                $reporte->cantidad = count($filas);
+                $reporte->registrado_por = $usuario->id;
+                $reporte->revision = $revision + 1;
+                $reporte->save();
+
+                // Cero personas conserva la cabecera y retira únicamente el detalle de esta fecha.
+                LaborEsencialDiaria::where('reporte_id', $reporte->id)->whereNotIn('rut', array_column($filas, 'rut'))->delete();
+                if ($filas) {
+                    $detalle = array_map(fn ($fila) => $fila + ['reporte_id' => $reporte->id], $filas);
+                    LaborEsencialDiaria::upsert($detalle, ['reporte_id', 'rut'], ['nombre', 'categoria', 'periodo_padron', 'labor']);
                 }
 
-                $nomina->whereNotIn('rut', array_column($filas, 'rut'))->delete();
-                LaborEsencial::upsert($filas, ['establecimiento_id', 'verano', 'rut'],
-                    ['nombre', 'categoria', 'periodo_padron', 'labor', 'registrado_por', 'revision']);
+                return $reporte->cantidad;
             });
         });
     }
 
+    private function filasDelDia(Establecimiento $ee, array $asignaciones, bool $sinPersonal): array
+    {
+        $asignaciones = array_filter($asignaciones, fn ($fila) => isset($fila['rut']) || isset($fila['labor']));
+        if ($sinPersonal && $asignaciones) {
+            throw ValidationException::withMessages(['sin_personal' => 'Limpia las filas o desmarca la opción de enviar sin personal.']);
+        }
+        if ($sinPersonal) {
+            return [];
+        }
+        if (! $asignaciones) {
+            throw ValidationException::withMessages(['asignaciones' => 'Selecciona asistentes o confirma que este día no habrá personal.']);
+        }
+
+        $elegibles = $this->elegibles($ee);
+        $filas = [];
+        foreach ($asignaciones as $indice => $asignacion) {
+            $persona = $elegibles->get($asignacion['rut']);
+            if (! $persona) {
+                throw ValidationException::withMessages([
+                    "asignaciones.$indice.rut" => 'Selecciona a un asistente habilitado del padrón vigente de tu establecimiento.',
+                ]);
+            }
+            if ($persona['solo_labor'] !== null && $persona['solo_labor'] !== $asignacion['labor']) {
+                throw ValidationException::withMessages([
+                    "asignaciones.$indice.rut" => 'Los profesionales solo pueden realizar labores de apoyo a matrícula escolar.',
+                ]);
+            }
+            unset($persona['solo_labor']);
+            $filas[] = $persona + ['labor' => $asignacion['labor']];
+        }
+
+        return $filas;
+    }
+
     public function consultaCentral(array $filtros): Builder
     {
-        return LaborEsencial::query()
-            ->join('establecimientos as ee', 'ee.id', '=', 'labores_esenciales.establecimiento_id')
-            ->select('labores_esenciales.*', 'ee.nombre_establecimiento', 'ee.comuna', 'ee.rbd')
-            ->where('verano', $filtros['verano'])
+        $labor = $filtros['labor'] ?? null;
+        if (isset($filtros['verano'])) {
+            // Las nóminas de verano anteriores siguen disponibles sin atribuirles una fecha.
+            $consulta = LaborEsencial::query()
+                ->join('establecimientos as ee', 'ee.id', '=', 'labores_esenciales.establecimiento_id')
+                ->select('labores_esenciales.*')
+                ->where('verano', $filtros['verano'])
+                ->when($labor, fn ($q) => $q->where('labor', $labor));
+        } else {
+            $consulta = ReporteLaborEsencial::query()
+                ->join('establecimientos as ee', 'ee.id', '=', 'labores_esenciales_reportes.establecimiento_id')
+                ->select('labores_esenciales_reportes.*')
+                ->whereBetween('fecha', [ReporteLaborEsencial::INICIO, ReporteLaborEsencial::FIN])
+                ->when($filtros['fecha'] ?? null, fn ($q, $fecha) => $q->where('fecha', $fecha))
+                ->orderBy('fecha');
+            if ($labor) {
+                $consulta->withWhereHas('asignaciones', fn ($q) => $q->where('labor', $labor));
+            } else {
+                $consulta->with('asignaciones');
+            }
+        }
+
+        return $consulta->addSelect('ee.nombre_establecimiento', 'ee.comuna', 'ee.rbd')
             ->when($filtros['comuna'] ?? null, fn ($q, $comuna) => $q->where('ee.comuna', $comuna))
-            ->when($filtros['establecimiento_id'] ?? null, fn ($q, $id) => $q->where('establecimiento_id', $id))
-            ->when($filtros['labor'] ?? null, fn ($q, $labor) => $q->where('labor', $labor))
-            ->orderBy('ee.comuna')->orderBy('ee.nombre_establecimiento')
-            ->orderBy('labores_esenciales.nombre')->orderBy('labores_esenciales.id');
+            ->when($filtros['establecimiento_id'] ?? null, fn ($q, $id) => $q->where('ee.id', $id))
+            ->orderBy('ee.comuna')->orderBy('ee.nombre_establecimiento')->orderBy('ee.id')
+            ->when(isset($filtros['verano']), fn ($q) => $q->orderBy('labores_esenciales.nombre')->orderBy('labores_esenciales.id'));
     }
 }
