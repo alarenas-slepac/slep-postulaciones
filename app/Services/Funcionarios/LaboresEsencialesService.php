@@ -57,20 +57,27 @@ class LaboresEsencialesService
         // La misma persona puede figurar en varias líneas de financiamiento.
         return $filas->groupBy(fn ($fila) => ltrim(Rut::normalize($fila->rut) ?? '', '0'))
             ->map(function (Collection $contratos, $rut): ?array {
-                if ($rut === '' || $contratos->contains(fn ($fila) => str_contains(PadronConciliador::text($fila->escalafon), 'PROFESIONAL'))) {
+                if ($rut === '') {
                     return null;
+                }
+                // Otro contrato del mismo RUT no debe habilitar labores ajenas al escalafón profesional.
+                $profesionales = $contratos->filter(fn ($fila) => str_contains(PadronConciliador::text($fila->escalafon), 'PROFESIONAL'));
+                if ($profesionales->isNotEmpty()) {
+                    $contratos = $profesionales;
                 }
                 foreach ($contratos as $fila) {
                     $categoria = match (PadronConciliador::text($fila->escalafon)) {
                         'AUXILIAR', 'AUXILIARES' => 'Auxiliar',
                         'ADMINISTRATIVO', 'ADMINISTRATIVA', 'ADMINISTRATIVOS' => 'Administrativo',
                         'TECNICO', 'TECNICA', 'TECNICOS' => 'Técnico',
+                        'PROFESIONAL', 'PROFESIONALES' => 'Profesional',
                         default => null,
                     };
                     $estatuto = str_replace('A A E E', 'AAEE', PadronConciliador::text($fila->estatuto));
                     if ($categoria && TramiteBieniosCarta::esAaee($estatuto, '')) {
                         return [
                             'rut' => (string) $rut, 'nombre' => $fila->nombre, 'categoria' => $categoria,
+                            'solo_labor' => $categoria === 'Profesional' ? 'matricula' : null,
                             'periodo_padron' => $fila->anio * 100 + $fila->mes,
                         ];
                     }
@@ -110,6 +117,12 @@ class LaboresEsencialesService
                             "asignaciones.$indice.rut" => 'Selecciona a un asistente habilitado del padrón vigente de tu establecimiento.',
                         ]);
                     }
+                    if ($persona['solo_labor'] !== null && $persona['solo_labor'] !== $asignacion['labor']) {
+                        throw ValidationException::withMessages([
+                            "asignaciones.$indice.rut" => 'Los profesionales solo pueden realizar labores de apoyo a matrícula escolar.',
+                        ]);
+                    }
+                    unset($persona['solo_labor']);
                     $filas[] = $persona + [
                         'establecimiento_id' => $ee->id, 'verano' => $verano, 'labor' => $asignacion['labor'],
                         'registrado_por' => $usuario->id, 'revision' => $revision + 1,

@@ -24,7 +24,7 @@
             <div class="slep-listing__empty">
                 <i class="bi bi-person-x" aria-hidden="true"></i>
                 <h3>No hay asistentes disponibles</h3>
-                <p class="slep-listing__muted mb-0">El último padrón vigente del establecimiento no tiene auxiliares, administrativos ni técnicos habilitados.</p>
+                <p class="slep-listing__muted mb-0">El último padrón vigente del establecimiento no tiene asistentes habilitados para estas labores.</p>
                 @if ($nomina->isNotEmpty())
                     <p class="mb-0 mt-2">Se conserva la nómina anterior con {{ $nomina->count() }} {{ $nomina->count() === 1 ? 'asistente' : 'asistentes' }}.</p>
                 @endif
@@ -35,7 +35,7 @@
                     <i class="bi bi-people" aria-hidden="true"></i>
                     {{ $elegibles->count() }} {{ $elegibles->count() === 1 ? 'asistente disponible' : 'asistentes disponibles' }}
                 </span>
-                <span class="small">Padrón {{ substr($elegibles->first()['periodo_padron'], -2) }}/{{ substr($elegibles->first()['periodo_padron'], 0, 4) }} · Auxiliares, administrativos y técnicos</span>
+                <span class="small">Padrón {{ substr($elegibles->first()['periodo_padron'], -2) }}/{{ substr($elegibles->first()['periodo_padron'], 0, 4) }} · Los profesionales solo están disponibles para apoyo a matrícula escolar.</span>
             </div>
             <form id="nomina-verano" class="slep-listing__filters" action="{{ route('labores-esenciales.guardar') }}"
                   method="post" data-slep-saving="Guardando…" autocomplete="off">
@@ -50,12 +50,14 @@
                         $usarAnterior = ! $errors->has('revision') && ! $errors->has('verano') && session()->hasOldInput('asignaciones');
                         $rut = $usarAnterior ? old("asignaciones.$i.rut") : $guardado?->rut;
                         $labor = $usarAnterior ? old("asignaciones.$i.labor") : $guardado?->labor;
-                        $fueraDePadron = $guardado && ! $elegibles->has($guardado->rut);
+                        $inscrito = $guardado ? $elegibles->get($guardado->rut) : null;
                     @endphp
                     <fieldset class="border-top py-3" data-asignacion aria-describedby="nomina-ayuda">
                         <legend class="float-none w-auto fs-6 fw-bold mb-0 pe-3">Asistente {{ $i + 1 }}</legend>
-                        @if ($fueraDePadron)
+                        @if ($guardado && ! $inscrito)
                             <p class="alert alert-warning rounded-3 small">La persona registrada ya no está habilitada en el padrón. Elige otra o limpia esta fila antes de guardar.</p>
+                        @elseif (isset($inscrito['solo_labor']) && $inscrito['solo_labor'] !== $guardado->labor)
+                            <p class="alert alert-warning rounded-3 small">La persona registrada ahora figura como profesional. Elige apoyo a matrícula escolar y vuelve a seleccionarla, o elige a otra persona.</p>
                         @endif
                         <div class="row g-3 align-items-start">
                             <div class="col-12 col-lg-5">
@@ -77,7 +79,8 @@
                                         @error("asignaciones.$i.rut") aria-invalid="true" aria-describedby="asistente-error-{{ $i }}" @enderror>
                                     <option value="">Selecciona un asistente</option>
                                     @foreach ($elegibles as $persona)
-                                        <option value="{{ $persona['rut'] }}" @selected($rut === $persona['rut'])>{{ $persona['nombre'] }} · {{ \App\Support\Rut::format($persona['rut']) }} · {{ $persona['categoria'] }}</option>
+                                        <option value="{{ $persona['rut'] }}" @selected($rut === $persona['rut'] && (! $persona['solo_labor'] || $persona['solo_labor'] === $labor))
+                                                @if ($persona['solo_labor']) data-solo-labor="{{ $persona['solo_labor'] }}" @endif>{{ $persona['nombre'] }} · {{ \App\Support\Rut::format($persona['rut']) }} · {{ $persona['categoria'] }}</option>
                                     @endforeach
                                 </select>
                                 @error("asignaciones.$i.rut")<div id="asistente-error-{{ $i }}" class="invalid-feedback">{{ $message }}</div>@enderror

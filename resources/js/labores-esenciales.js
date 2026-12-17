@@ -22,8 +22,18 @@ function actualizar() {
 }
 
 for (const { labor, persona, limpiar } of filas) {
+    const opciones = [...persona.options];
+    const filtrarPorLabor = () => {
+        const actual = persona.value;
+        const visibles = opciones.filter(opcion => !opcion.dataset.soloLabor || opcion.dataset.soloLabor === labor.value);
+        persona.replaceChildren(...visibles);
+        persona.value = labor.value && visibles.some(opcion => opcion.value === actual) ? actual : '';
+        selectQuery(persona).trigger('change.select2');
+    };
+    filtrarPorLabor();
+    window.addEventListener('pageshow', filtrarPorLabor);
     selectQuery(labor).on('change', () => {
-        if (!labor.value) selectQuery(persona).val('').trigger('change.select2');
+        filtrarPorLabor();
         actualizar();
     });
     selectQuery(persona).on('change', actualizar);
