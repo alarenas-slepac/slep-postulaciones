@@ -179,6 +179,7 @@ class DotacionDocentesJustificados2027
             return [
                 'nombre' => $docente['nombre'], 'establecimiento' => $docente['establecimiento'], 'rbd' => $docente['rbd'],
                 'origen_id' => $docente['origen_id'], 'rut' => $docente['rut'], 'titulo' => $docente['titulo'] ?? '',
+                'fecha_antiguedad' => $docente['fecha_antiguedad'] ?? null, 'tramo' => $docente['tramo'] ?? null,
                 'matricula' => $tendencia, 'areas_ensenanza' => $areasEnBloque->pluck('nombre')->filter()->unique()->values(),
                 'contrato' => $total, 'consideradas' => $consideradas, 'mantenidas' => $mantenidas,
                 'horas' => $horas, 'tipos' => $tipos,
