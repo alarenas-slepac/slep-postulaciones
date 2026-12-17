@@ -13,6 +13,7 @@ return Application::configure(basePath: dirname(__DIR__))
             \Illuminate\Support\Facades\Route::middleware('web')->group(__DIR__.'/../routes/dotacion_disposicion.php');
             \Illuminate\Support\Facades\Route::middleware('web')->group(__DIR__.'/../routes/dotacion_financiamiento.php');
             \Illuminate\Support\Facades\Route::middleware('web')->group(__DIR__.'/../routes/carpetas_funcionarias.php');
+            \Illuminate\Support\Facades\Route::middleware('web')->group(__DIR__.'/../routes/labores_esenciales.php');
         },
         api: __DIR__ . '/../routes/api.php',
         commands: __DIR__ . '/../routes/console.php',

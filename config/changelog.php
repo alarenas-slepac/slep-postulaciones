@@ -6594,8 +6594,19 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.17.783',
+    'current_version' => '2026.12.17.784',
     'entries' => [
+        [
+            'version' => '2026.12.17.784',
+            'title' => 'Labores esenciales de verano',
+            'summary' => 'Cada establecimiento puede registrar de uno a cuatro asistentes de la educación del padrón vigente y asignar una labor a cada persona.',
+            'items' => [
+                'El selector incluye auxiliares, administrativos y técnicos del establecimiento.',
+                'El equipo central puede consultar la nómina por verano, comuna, establecimiento y labor, y descargar los resultados en Excel.',
+            ],
+            'roles' => ['admin', 'funcionario_slep', 'coordinador_gdp', 'funcionario_estab', 'funcionario_establecimiento', 'funcionario_directivo_estab', 'funcionario_directivo_establecimiento'],
+            'published_at' => '2026-12-17',
+        ],
         [
             'version' => '2026.12.17.783',
             'title' => 'Antigüedad y tramo en el informe de contratas y vacantes 2027',

@@ -2460,6 +2460,16 @@
     "src": "resources/js/funcionario-consulta.js",
     "isEntry": true
   },
+  "resources/js/labores-esenciales.js": {
+    "file": "assets/labores-esenciales-2f9982a485.js",
+    "name": "labores-esenciales",
+    "src": "resources/js/labores-esenciales.js",
+    "isEntry": true,
+    "imports": [
+      "resources/js/slep-listados.js",
+      "__commonjsHelpers-92s3wAHG.js"
+    ]
+  },
   "resources/js/maternidad.js": {
     "file": "assets/maternidad-NjASipnv.js",
     "name": "maternidad",
