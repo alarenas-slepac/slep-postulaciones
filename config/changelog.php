@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.21.787',
+    'current_version' => '2026.12.21.788',
     'entries' => [
+        [
+            'version' => '2026.12.21.788',
+            'title' => 'Dotación 2027 · Estamento en la nómina de funciones normativas',
+            'summary' => 'El Excel de funciones directivas y técnico-pedagógicas normativas incluye a los asistentes de la educación y permite filtrar la columna Estamento por Docente o AAEE.',
+            'roles' => ['admin', 'coordinador_uatp', 'coordinador_gdp', 'supervisor_plani'],
+            'published_at' => '2026-12-21',
+        ],
         [
             'version' => '2026.12.21.787',
             'title' => 'Dotación docente 2027 · Nómina de funciones normativas',

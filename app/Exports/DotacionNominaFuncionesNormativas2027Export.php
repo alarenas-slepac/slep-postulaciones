@@ -22,11 +22,11 @@ class DotacionNominaFuncionesNormativas2027Export
         $libro = new Spreadsheet;
         $libro->getProperties()->setCreator('SGA SLEP Andalién Costa')->setTitle('Funciones normativas 2027');
         $hoja = $libro->getActiveSheet()->setTitle('Funciones normativas 2027');
-        $hoja->fromArray(['RUT', 'Nombre completo', 'RBD', 'Establecimiento', 'Función', 'Horas']);
-        $hoja->getStyle('A1:F1')->getFont()->setBold(true)->getColor()->setRGB('FFFFFF');
-        $hoja->getStyle('A1:F1')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('0B3D91');
+        $hoja->fromArray(['RUT', 'Nombre completo', 'RBD', 'Establecimiento', 'Función', 'Horas', 'Estamento']);
+        $hoja->getStyle('A1:G1')->getFont()->setBold(true)->getColor()->setRGB('FFFFFF');
+        $hoja->getStyle('A1:G1')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('0B3D91');
         $hoja->getRowDimension(1)->setRowHeight(26);
-        foreach (['A' => 18, 'B' => 44, 'C' => 12, 'D' => 48, 'E' => 44, 'F' => 13] as $columna => $ancho) {
+        foreach (['A' => 18, 'B' => 44, 'C' => 12, 'D' => 48, 'E' => 44, 'F' => 13, 'G' => 18] as $columna => $ancho) {
             $hoja->getColumnDimension($columna)->setWidth($ancho);
         }
 
@@ -47,16 +47,17 @@ class DotacionNominaFuncionesNormativas2027Export
                     $hoja->setCellValueExplicit([$indice + 1, $linea], $fila[$campo], DataType::TYPE_STRING);
                 }
                 $hoja->setCellValueExplicit('F'.$linea, $fila['horas'], DataType::TYPE_NUMERIC);
+                $hoja->setCellValueExplicit('G'.$linea, $fila['estamento'], DataType::TYPE_STRING);
                 if ($linea % 2 === 0) {
-                    $hoja->getStyle('A'.$linea.':F'.$linea)->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('F0F6FF');
+                    $hoja->getStyle('A'.$linea.':G'.$linea)->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('F0F6FF');
                 }
             }
         }
         if ($linea > 1) {
             $hoja->getStyle('F2:F'.$linea)->getNumberFormat()->setFormatCode('#,##0.00');
         }
-        $hoja->getStyle('A1:F'.$linea)->getAlignment()->setWrapText(true)->setVertical('center');
-        $hoja->setAutoFilter('A1:F'.$linea);
+        $hoja->getStyle('A1:G'.$linea)->getAlignment()->setWrapText(true)->setVertical('center');
+        $hoja->setAutoFilter('A1:G'.$linea);
         $hoja->freezePane('A2');
 
         return response()->streamDownload(function () use ($libro): void {
