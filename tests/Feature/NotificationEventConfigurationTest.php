@@ -91,6 +91,8 @@ class NotificationEventConfigurationTest extends IsolatedSecurityTestCase
         $this->actingAs($this->testUser(role: 3))->get('/admin/eventos-notificaciones')->assertOk()
             ->assertSee('Eventos de notificaciones')->assertSee('No disponible')->assertHeader('Cache-Control', 'no-store, private');
         $this->get('/admin/eventos-notificaciones/solicitud_reemplazo.created/editar')->assertOk()->assertSee('Guardar correo')->assertSee('Guardar WhatsApp');
+        $this->get('/admin/eventos-notificaciones?q=auth.temporary_password')->assertOk()->assertSee('Asignación de clave temporal');
+        $this->get('/admin/eventos-notificaciones/auth.temporary_password/editar')->assertOk()->assertDontSee('Guardar correo');
         $this->assertSame(0, NotificationEventSetting::count());
     }
 
@@ -104,7 +106,8 @@ class NotificationEventConfigurationTest extends IsolatedSecurityTestCase
     public function test_protected_access_events_ignore_settings_and_reject_mutations(): void
     {
         $this->actingAs($this->testUser(role: 3));
-        foreach (['auth.email_verification', 'auth.password_reset'] as $key) {
+        foreach (['auth.email_verification', 'auth.password_reset', 'auth.temporary_password'] as $key) {
+            $this->assertSame(['mail'], app(NotificationEventCatalog::class)->find($key)['channels']);
             $this->putJson("/admin/eventos-notificaciones/$key/mail", $this->data(['enabled' => false]))->assertForbidden();
             $this->postJson("/admin/eventos-notificaciones/$key/mail/restablecer", ['revision' => 0])->assertForbidden();
             $this->setting($key, 'mail')->update(['enabled' => false, 'additional_emails' => ['extra@example.test']]);
@@ -228,6 +231,7 @@ class NotificationEventConfigurationTest extends IsolatedSecurityTestCase
         }
         foreach ($catalog->mailClasses() as $class) $this->assertTrue($catalog->registeredClass($class), 'Registrar el nuevo evento en notification_events.php: '.$class);
         $this->assertSame('auth.password_reset', $catalog->resolveMail(['__laravel_notification' => \App\Notifications\Auth\CustomResetPassword::class, 'sga_event_key' => 'system.generic_mail']));
+        $this->assertSame('auth.temporary_password', $catalog->resolveMail(['__laravel_notification' => \App\Notifications\Auth\TemporaryPasswordAssigned::class, 'sga_event_key' => 'system.generic_mail']));
         $this->assertSame('auth.email_verification', $catalog->resolveMail(['__laravel_notification' => \App\Notifications\Auth\CustomVerifyEmail::class, 'sga_event_key' => 'system.generic_mail']));
         $this->assertSame('centro_operaciones.escalamiento', $catalog->resolveMail(['__laravel_mailable' => \App\Mail\CentroOperacionesTicketMail::class, 'evento' => 'escalamiento']));
         $this->assertSame('gestion.bolsa-trabajo.etapas.avance', $catalog->resolveMail(['__laravel_mailable' => \App\Mail\BolsaTrabajoEtapaPostulacionMail::class, 'tipo' => 'avance']));
@@ -340,7 +344,7 @@ class NotificationEventConfigurationTest extends IsolatedSecurityTestCase
     public function test_new_whatsapp_channels_are_available_but_disabled_by_default_and_reset(): void
     {
         $catalog = app(NotificationEventCatalog::class); $policy = app(NotificationEventPolicy::class);
-        $this->assertCount(92, $catalog->all());
+        $this->assertCount(93, $catalog->all());
         $this->assertCount(90, array_filter($catalog->all(), fn ($e) => in_array('whatsapp', $e['channels'], true)));
         $this->assertCount(78, array_filter($catalog->all(), fn ($e) => $e['whatsapp_from_mail'] ?? false));
         foreach ($catalog->all() as $key => $event) {

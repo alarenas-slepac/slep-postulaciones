@@ -1,6 +1,8 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\Admin\AssignTemporaryPasswordController;
+use App\Http\Controllers\Auth\TemporaryPasswordController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\RegisteredUserController;
 use App\Http\Controllers\Auth\WhatsAppVerificationController;
@@ -45,6 +47,19 @@ Route::middleware('guest')->group(function () {
     Route::get('/reset-password/{token}', [NewPasswordController::class, 'create'])->name('password.reset');
     Route::post('/reset-password', [NewPasswordController::class, 'store'])->name('password.store');
 });
+
+Route::post('/admin/users/{user}/clave-temporal', AssignTemporaryPasswordController::class)
+    ->middleware(['auth', 'verified', 'ensure.role:admin', 'ensure.active-role:admin', 'ensure.module', 'throttle:10,1,temporary-issue'])
+    ->whereNumber('user')->name('admin.users.temporary-password');
+
+// También permite cambiar la contraseña si la propia cuenta sigue conectada.
+Route::prefix('clave-temporal/{account}/{token}')
+    ->where(['account' => '[1-9][0-9]{0,17}', 'token' => '[A-Za-z0-9]{64}'])
+    ->name('password.temporary.')->group(function () {
+        Route::get('/', [TemporaryPasswordController::class, 'edit'])->name('edit');
+        Route::post('/', [TemporaryPasswordController::class, 'update'])
+            ->middleware('throttle:15,1,temporary-reset')->name('update');
+    });
 
 // Logout
 Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->middleware('auth')->name('logout');

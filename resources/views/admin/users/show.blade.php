@@ -85,6 +85,39 @@
         </div>
 
         <div class="col-lg-4">
+            @if (auth()->user()->activeRoleName() === 'admin' && !session()->has('tutorial_postulante_impersonation'))
+                <details class="card ur-panel mb-3" @if ($errors->has('password')) open @endif>
+                    <summary class="card-header">
+                        <span class="ur-panel-title"><i class="bi bi-key me-1" aria-hidden="true"></i> Restablecer contraseña</span>
+                    </summary>
+                    <div class="card-body">
+                        <p>Enviaremos una clave temporal y un enlace de un solo uso a <strong class="text-break">{{ $user->email }}</strong>.</p>
+                        <p class="small text-muted">El enlace vence en {{ \App\Services\Auth\TemporaryPasswordReset::minutes() }} minutos y reemplaza al anterior. La contraseña actual seguirá vigente hasta que la persona complete el cambio.</p>
+                        <form method="POST" action="{{ route('admin.users.temporary-password', $user) }}">
+                            @csrf
+                            <div class="mb-3">
+                                <label for="assigned-password" class="form-label">Clave temporal <span class="text-danger">*</span></label>
+                                <input id="assigned-password" type="password" name="password" autocomplete="new-password"
+                                    class="form-control @error('password') is-invalid @enderror" minlength="8" maxlength="64"
+                                    aria-describedby="assigned-help @error('password') assigned-error @enderror" required>
+                                <div id="assigned-help" class="form-text">Usa entre 8 y 64 caracteres sin espacios.</div>
+                                @error('password')
+                                    <div id="assigned-error" class="invalid-feedback" role="alert">{{ $message }}</div>
+                                @enderror
+                            </div>
+                            <div class="mb-3">
+                                <label for="assigned-confirmation" class="form-label">Confirmar clave temporal <span class="text-danger">*</span></label>
+                                <input id="assigned-confirmation" class="form-control" type="password" name="password_confirmation"
+                                    autocomplete="new-password" minlength="8" maxlength="64" required>
+                            </div>
+                            <button type="submit" class="btn btn-primary w-100">
+                                <i class="bi bi-envelope me-1" aria-hidden="true"></i> Enviar clave y enlace
+                            </button>
+                        </form>
+                    </div>
+                </details>
+            @endif
+
             <div class="card ur-panel mb-3">
                 <div class="card-header"><div class="ur-panel-kicker">Seguimiento</div><h2 class="ur-panel-title">Auditoría</h2></div>
                 <div class="card-body">
