@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Exports\DotacionInformeFuncionesExport;
 use App\Exports\DotacionInformePlanesExport;
 use App\Exports\DotacionInformePlanesNivelesExport;
+use App\Exports\DotacionNominaFuncionesNormativas2027Export;
 use App\Http\Controllers\Controller;
 use App\Models\DotacionFinanciamientoExportacion;
 use App\Models\Establecimiento;
@@ -19,11 +20,15 @@ class DotacionInformeFuncionesController extends Controller
     {
         // Control adicional al botón: una URL copiada no otorga acceso.
         abort_unless(DotacionInformeFunciones::puedeVer($request->user()?->activeRoleName()), 403);
+        $exportarNormativas = $request->boolean('export_funciones_normativas');
         $data = $request->validate([
-            'anio' => ['sometimes', 'required', 'integer', Rule::in([2026, 2027])],
+            'anio' => $exportarNormativas
+                ? ['required', 'integer', Rule::in([2027])]
+                : ['sometimes', 'required', 'integer', Rule::in([2026, 2027])],
             'q' => ['nullable', 'string', 'max:150'],
             'comuna' => ['nullable', 'string', 'max:100'],
             'export_excel' => ['sometimes', 'boolean'],
+            'export_funciones_normativas' => ['sometimes', 'boolean'],
             'export_planes' => ['sometimes', 'boolean'],
             'export_planes_niveles' => ['sometimes', 'boolean'],
             'export_financiamiento' => ['sometimes', 'boolean'],
@@ -35,6 +40,9 @@ class DotacionInformeFuncionesController extends Controller
             return redirect()->route('admin.dotacion-establecimiento.financiamiento.create', compact('anio', 'q', 'comuna'));
         }
         $filtrados = DotacionInformeFunciones::establecimientosFiltrados($q, $comuna);
+        if ($exportarNormativas) {
+            return app(DotacionNominaFuncionesNormativas2027Export::class)->download($filtrados);
+        }
         if ($request->boolean('export_planes_niveles')) {
             return app(DotacionInformePlanesNivelesExport::class)->download($filtrados, $anio, ['q' => $q, 'comuna' => $comuna]);
         }

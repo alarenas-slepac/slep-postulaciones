@@ -58,6 +58,59 @@ class DotacionInformeFunciones
         ];
     }
 
+    /** Una fila por docente y función normativa del establecimiento. */
+    public function nominaFuncionesNormativas2027(Establecimiento $establecimiento): array
+    {
+        $docentes = $this->docentesComputables($this->nomina($establecimiento, 2027));
+        $porId = $porNombre = [];
+        foreach (DotacionFuncionesCalculator::sugerencias($establecimiento, 2027) as $item) {
+            if (! in_array($item['categoria'], ['directiva', 'tecnico_pedagogica'], true)
+                || $item['codigo'] === 'coordinador_pie') {
+                continue;
+            }
+            $regla = $item['regla'];
+            $porId[$regla->id] = $regla->nombre;
+            // Algunas asignaciones históricas solo conservan el nombre anterior de la regla.
+            foreach ([$regla->nombre, $regla->getRawOriginal('nombre')] as $nombre) {
+                $porNombre[Str::lower(Str::squish($nombre))] = $regla->nombre;
+            }
+        }
+
+        $filas = [];
+        foreach ($docentes->sortBy('nombre') as $docente) {
+            $rut = $this->rut($docente);
+            if (ContratacionHabilitacionService::esRutVirtual($rut)) {
+                continue;
+            }
+            $porFuncion = [];
+            foreach ($docente['asignaciones'] ?? [] as $asignacion) {
+                $horas = (float) $asignacion->horas_contrato;
+                if ($horas <= 0 || ! DotacionAsignacionCalculator::esAsignacionDocenteReal($asignacion)
+                    || ! DotacionAsignacionCalculator::esAsignacionNormativaAula($asignacion)
+                    || ! in_array($this->grupo($asignacion), ['directiva', 'tecnico_pedagogica'], true)) {
+                    continue;
+                }
+                $id = (int) $asignacion->dotacion_funcion_regla_id;
+                $funcion = $id > 0
+                    ? ($porId[$id] ?? null)
+                    : ($porNombre[Str::lower(Str::squish((string) $asignacion->asignatura_nombre))] ?? null);
+                if ($funcion !== null) {
+                    $porFuncion[$funcion] = ($porFuncion[$funcion] ?? 0.0) + $horas;
+                }
+            }
+            ksort($porFuncion);
+            foreach ($porFuncion as $funcion => $horas) {
+                $filas[] = [
+                    'rut' => Rut::format($rut), 'nombre' => $docente['nombre'],
+                    'rbd' => (string) $establecimiento->rbd, 'establecimiento' => $establecimiento->nombre_establecimiento,
+                    'funcion' => $funcion, 'horas' => round($horas, 2),
+                ];
+            }
+        }
+
+        return $filas;
+    }
+
     /** @return array<string, float> Saldos de contrato elegible por RUT. */
     public function saldosSinAsignar(Establecimiento $establecimiento, int $anio): array
     {
