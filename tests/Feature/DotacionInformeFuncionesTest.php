@@ -24,6 +24,8 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionProperty;
 use Tests\Support\IsolatedSecurityTestCase;
@@ -87,16 +89,144 @@ class DotacionInformeFuncionesTest extends IsolatedSecurityTestCase
     {
         $this->usarRol($rol); // La cuenta también tiene admin: no debe eludir el rol activo.
         $respuesta = $this->get($this->url(2027));
+        $nomina = $this->get($this->url(2027, ['export_funciones_normativas' => 1]));
         if ($permitido) {
-            $respuesta->assertOk()->assertViewIs('admin.dotacion-establecimiento.informe-funciones');
+            $respuesta->assertOk()->assertViewIs('admin.dotacion-establecimiento.informe-funciones')->assertSee('Nómina de funciones normativas 2027');
+            $nomina->assertOk()->assertDownload('nomina_funciones_normativas_2027.xlsx');
         } else {
             $respuesta->assertForbidden();
+            $nomina->assertForbidden();
         }
         $html = view('admin.dotacion-establecimiento.index', [
             'establecimientos' => new LengthAwarePaginator([], 0, 20), 'anio' => 2027,
             'activeRole' => $rol, 'q' => '', 'comuna' => '', 'comunas' => collect(),
         ])->render();
         $this->assertSame($permitido, str_contains($html, 'Informe de dotación por funciones'));
+        $this->assertSame($permitido, str_contains($html, 'Nómina de funciones normativas 2027'));
+    }
+
+    public function test_nomina_suma_solo_horas_normativas_por_docente_establecimiento_y_funcion(): void
+    {
+        $reglas = DB::table('dotacion_funciones_reglas')->pluck('id', 'codigo');
+        $rut = '99000001-K';
+        $this->personal($rut, 44, ['nombre' => '=Docente de prueba']);
+        $director = ['dotacion_funcion_regla_id' => $reglas['director']];
+        $this->asignacion(2027, $rut, 'funcion_directiva', 'Dirección', 10.25, $director);
+        $this->asignacion(2027, '99.000.001-k', 'funcion_directiva', 'Director(a)', 2.5, ['subvencion' => 'SEP']);
+        $this->asignacion(2027, $rut, 'funcion_tecnico_pedagogica', 'Encargado(a) de Convivencia Escolar', 6);
+        $this->asignacion(2027, $rut, 'funcion_tecnico_pedagogica', 'Jefe(a) UTP', 4);
+        $this->asignacion(2027, $rut, 'funcion_directiva', 'Director(a)', 7, ['dotacion_funcion_id' => 123] + $director);
+        $this->asignacion(2027, $rut, 'funcion_directiva', 'Director(a)', 7, ['estado' => 'inactiva']);
+        $this->asignacion(2027, $rut, 'funcion_directiva', 'Director(a)', 7, ['estamento_cobertura' => 'asistente']);
+        $this->asignacion(2027, $rut, 'funcion_tecnico_pedagogica', 'Orientador(a)', 7, ['dotacion_funcion_regla_id' => $reglas['orientador']]);
+        $this->asignacion(2027, $rut, 'funcion_tecnico_pedagogica', 'Coordinador(a) PIE', 7, ['subtipo_asignacion' => 'pie']);
+        $this->asignacion(2027, $rut, 'funcion_directiva', 'Inspector(a) General', 0);
+        $this->asignacion(2026, $rut, 'funcion_directiva', 'Director(a)', 7);
+        foreach (['plan_normativo', 'plan_estudio', 'otra_funcion', 'reserva_no_normativa'] as $tipo) {
+            $this->asignacion(2027, $rut, $tipo, 'Jefe(a) UTP', 7);
+        }
+        $this->personal('99000002-K', 44);
+        $this->justificar('99000002K', 2027);
+        foreach (['99000002-K', '99000003-K', $this->cupo($this->ee, 'plan_estudio', 44)] as $excluido) {
+            $this->asignacion(2027, $excluido, 'funcion_directiva', 'Director(a)', 44, $director);
+        }
+
+        $libro = $this->abrirNominaNormativa();
+        try {
+            $this->assertSame(['Funciones normativas 2027'], $libro->getSheetNames());
+            $hoja = $libro->getActiveSheet();
+            $this->assertSame([
+                ['RUT', 'Nombre completo', 'RBD', 'Establecimiento', 'Función', 'Horas'],
+                ['99.000.001-K', '=Docente de prueba', '99999', 'Escuela sintética 99999', 'Coordinador(a) de Convivencia Educativa', 6.0],
+                ['99.000.001-K', '=Docente de prueba', '99999', 'Escuela sintética 99999', 'Director(a)', 12.75],
+                ['99.000.001-K', '=Docente de prueba', '99999', 'Escuela sintética 99999', 'Jefe(a) UTP', 4.0],
+            ], $hoja->toArray(null, false, false));
+            $this->assertSame('A2', $hoja->getFreezePane());
+            $this->assertSame('A1:F4', $hoja->getAutoFilter()->getRange());
+            $this->assertSame(DataType::TYPE_STRING, $hoja->getCell('B2')->getDataType());
+            $this->assertSame(DataType::TYPE_NUMERIC, $hoja->getCell('F3')->getDataType());
+            $this->assertSame('#,##0.00', $hoja->getStyle('F3')->getNumberFormat()->getFormatCode());
+        } finally {
+            $libro->disconnectWorksheets();
+        }
+    }
+
+    public function test_nomina_respeta_filtros_y_anio_sin_limitar_a_la_pagina_actual(): void
+    {
+        $this->get($this->url(2026))->assertOk()->assertDontSee('export_funciones_normativas');
+        $this->getJson($this->url(2026, ['export_funciones_normativas' => 1]))->assertUnprocessable()->assertJsonValidationErrors('anio');
+        $this->getJson(route('admin.dotacion-establecimiento.index', ['informe_funciones' => 1, 'export_funciones_normativas' => 1]))
+            ->assertUnprocessable()->assertJsonValidationErrors('anio');
+        $otro = $this->establecimiento(99998, ['comuna' => 'Otra comuna']);
+        $sala = $this->establecimiento(99997, ['sala_cuna' => true]);
+        foreach ([$this->ee, $otro, $sala] as $ee) {
+            $this->personal('99000001-K', 22, ['establecimiento_id' => $ee->id, 'rbd' => $ee->rbd]);
+            $this->asignacion(2027, '99000001-K', 'funcion_directiva', 'Director(a)', 22, ['establecimiento_id' => $ee->id]);
+        }
+        foreach ([
+            [['page' => 2], ['99999', '99998']],
+            [['comuna' => 'Otra comuna'], ['99998']],
+            [['q' => '99999'], ['99999']],
+            [['q' => '99999', 'comuna' => 'Otra comuna'], []],
+        ] as [$filtros, $esperados]) {
+            $libro = $this->abrirNominaNormativa($filtros);
+            try {
+                $filas = $libro->getActiveSheet()->toArray(null, false, false);
+                $this->assertSame($esperados, array_column(array_slice($filas, 1), 2));
+            } finally {
+                $libro->disconnectWorksheets();
+            }
+        }
+    }
+
+    public function test_nomina_incluye_direccion_adp_solo_donde_se_habilito_y_se_asigno_a_una_persona(): void
+    {
+        (require database_path('migrations/2026_09_21_120000_add_director_adp_normativa_rule.php'))->up();
+        $reglas = DB::table('dotacion_funciones_reglas')->pluck('id', 'codigo');
+        $otro = $this->establecimiento(99998);
+        foreach ([$this->ee, $this->establecimiento(99997)] as $habilitado) {
+            DB::table('dotacion_establecimiento_configuraciones')->insert([
+                'establecimiento_id' => $habilitado->id, 'anio' => 2027, 'director_adp' => true,
+            ]);
+        }
+        foreach ([
+            [$this->ee, '99000001-K', 'Docente de prueba A', 'director_adp', 44],
+            [$this->ee, '99000002-3', 'Docente de prueba B', 'jefe_utp', 22],
+            [$otro, '99000003-4', 'Docente de prueba C', 'director_adp', 44],
+            [$otro, '99000004-5', 'Docente de prueba D', 'encargado_convivencia', 18.5],
+        ] as [$ee, $rut, $nombre, $codigo, $horas]) {
+            $this->personal($rut, 44, ['establecimiento_id' => $ee->id, 'rbd' => $ee->rbd, 'nombre' => $nombre]);
+            $tipo = $codigo === 'encargado_convivencia' ? 'funcion_tecnico_pedagogica' : 'funcion_directiva';
+            $this->asignacion(2027, $rut, $tipo, '', $horas, ['establecimiento_id' => $ee->id, 'dotacion_funcion_regla_id' => $reglas[$codigo]]);
+        }
+
+        $libro = $this->abrirNominaNormativa();
+        try {
+            $filas = array_slice($libro->getActiveSheet()->toArray(null, false, false), 1);
+            $this->assertSame(['99.000.004-5', '99.000.001-K', '99.000.002-3'], array_column($filas, 0));
+            $this->assertSame(['Coordinador(a) de Convivencia Educativa', 'Director(a) ADP', 'Jefe(a) UTP'], array_column($filas, 4));
+        } finally {
+            $libro->disconnectWorksheets();
+        }
+    }
+
+    public function test_nomina_no_entrega_un_excel_parcial_si_un_establecimiento_falla(): void
+    {
+        $this->mock(DotacionInformeFunciones::class)->shouldReceive('nominaFuncionesNormativas2027')
+            ->once()->andThrow(new \RuntimeException('Fallo de cálculo simulado'));
+        $this->from('/informe')->get($this->url(2027, ['export_funciones_normativas' => 1]))
+            ->assertRedirect('/informe')->assertSessionHasErrors('export_funciones_normativas');
+    }
+
+    private function abrirNominaNormativa(array $filtros = []): Spreadsheet
+    {
+        $respuesta = $this->get($this->url(2027, ['export_funciones_normativas' => 1] + $filtros))
+            ->assertOk()->assertDownload('nomina_funciones_normativas_2027.xlsx')
+            ->assertHeader('Cache-Control', 'max-age=0, no-store, private');
+        $disco = Storage::disk('local');
+        $disco->put('normativas.xlsx', $respuesta->streamedContent());
+
+        return IOFactory::load($disco->path('normativas.xlsx'));
     }
 
     public static function years(): array

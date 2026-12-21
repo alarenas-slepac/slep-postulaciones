@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.17.786',
+    'current_version' => '2026.12.21.787',
     'entries' => [
+        [
+            'version' => '2026.12.21.787',
+            'title' => 'Dotación docente 2027 · Nómina de funciones normativas',
+            'summary' => 'Descarga en Excel la nómina de docentes con funciones directivas y técnico-pedagógicas normativas. Incluye RUT con puntos y guion, nombre completo, RBD, establecimiento, función y horas de contrato asignadas. Respeta los filtros de búsqueda y comuna.',
+            'roles' => ['admin', 'coordinador_uatp', 'coordinador_gdp', 'supervisor_plani'],
+            'published_at' => '2026-12-21',
+        ],
         [
             'version' => '2026.12.17.786',
             'title' => 'Labores esenciales · Vacaciones Verano 2027',

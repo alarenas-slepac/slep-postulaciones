@@ -66,6 +66,12 @@
                     <a class="btn btn-outline-primary rounded-pill px-4" href="{{ route('admin.dotacion-establecimiento.index', ['informe_funciones' => 1, 'anio' => $anio, 'q' => $q, 'comuna' => $comuna]) }}">
                         <i class="bi bi-table" aria-hidden="true"></i> Informe de dotación por funciones
                     </a>
+                    @if ((int) $anio === 2027)
+                        <a class="btn btn-outline-primary rounded-pill px-4" href="{{ route('admin.dotacion-establecimiento.index', ['informe_funciones' => 1, 'export_funciones_normativas' => 1, 'anio' => $anio, 'q' => $q, 'comuna' => $comuna]) }}"
+                           title="Descargar las horas asignadas a docentes en funciones directivas y técnico-pedagógicas normativas">
+                            <i class="bi bi-file-earmark-excel me-1" aria-hidden="true"></i> Nómina de funciones normativas 2027
+                        </a>
+                    @endif
                     <a class="btn btn-outline-primary rounded-pill px-4" href="{{ route('admin.dotacion-establecimiento.index', ['informe_funciones' => 1, 'export_planes' => 1, 'anio' => $anio, 'q' => $q, 'comuna' => $comuna]) }}"
                        title="Consolidado por establecimiento: horas plan, contrato equivalente, trabajo colaborativo PIE y modalidad JEC">
                         <i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i> Excel planes de estudio
