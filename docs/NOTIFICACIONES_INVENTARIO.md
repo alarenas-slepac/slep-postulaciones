@@ -1,8 +1,8 @@
 # Inventario de eventos de notificaciones
 
-Inventario de `NotificationEventCatalog` revisado el 12 de noviembre de 2026 y actualizado el 25 de noviembre con el aviso de revisión directiva de Cometidos.
+Inventario de `NotificationEventCatalog` actualizado el 21 de diciembre de 2026 con el aviso de clave temporal.
 
-El catálogo tiene 92 entradas, 12 módulos, 30 clases Mailable, 39 eventos de Cometidos y 90 eventos con WhatsApp. Los 11 eventos históricos de WhatsApp incluyen diez avisos automáticos de reemplazos y una prueba manual. Los 78 derivados de correo comienzan desactivados y requieren un destinatario original con cuenta verificada y teléfono válido. El evento de validación de cuenta también comienza desactivado y utiliza su propia política. Los avisos sin invocaciones actuales se indican en el nombre.
+El catálogo tiene 93 entradas, 12 módulos, 30 clases Mailable, 39 eventos de Cometidos y 90 eventos con WhatsApp. Los 11 eventos históricos de WhatsApp incluyen diez avisos automáticos de reemplazos y una prueba manual. Los 78 derivados de correo comienzan desactivados y requieren un destinatario original con cuenta verificada y teléfono válido. El evento de validación de cuenta también comienza desactivado y utiliza su propia política. Los avisos sin invocaciones actuales se indican en el nombre.
 
 El parche 2026.11.6.684 incorpora `QueuedViewMail`, adaptador técnico de las vistas directas bajo `system.generic_mail` que conserva la clave específica del emisor. No agrega eventos de negocio ni destinatarios. Mailables y notificaciones usan una cola persistente posterior al commit; ver [Correo en cola y continuidad](CORREO_COLA_CONTINUIDAD.md) para la migración, el worker y la pausa durante una incidencia SMTP.
 
@@ -24,10 +24,13 @@ La validación alternativa autorizada en el parche 2026.11.12.689 usa `auth.what
 
 El aviso `cometidos.informe_revision_directivo_estab` se dirige a los usuarios con rol `funcionario_directivo_estab` del establecimiento del cometido, con excepción de quien solicitó el cometido o envió el informe. El mensaje incluye un enlace al detalle del informe en el SGA y los documentos se consultan con sesión iniciada.
 
+En **Administración → Usuarios y roles → Ficha de usuario → Restablecer contraseña**, un administrador con ese rol activo puede emitir `auth.temporary_password`. El aviso incluye la clave temporal y el enlace de cambio del SGA. Se envía únicamente al correo registrado, sin copias ni WhatsApp. El trabajo cifrado y la solicitud se guardan en la misma transacción de base de datos. El proceso de correo descarta avisos vencidos, sustituidos o de cuentas cuyo correo o contraseña hayan cambiado.
+
 | Clave | Módulo | Evento | Canales |
 | --- | --- | --- | --- |
 | auth.welcome | Acceso | Bienvenida (sin invocaciones actuales) | mail, whatsapp (WhatsApp nuevo: desactivado) |
 | auth.password_reset | Acceso | Recuperación de contraseña | mail (protegido) |
+| auth.temporary_password | Acceso | Asignación de clave temporal | mail (protegido) |
 | auth.email_verification | Acceso | Verificación de correo | mail (protegido) |
 | auth.whatsapp_verification | Acceso | Verificación de cuenta por WhatsApp | whatsapp (nuevo: desactivado) |
 | admin.bulk_role_mail | Administración | Correo masivo por rol | mail, whatsapp (WhatsApp nuevo: desactivado) |

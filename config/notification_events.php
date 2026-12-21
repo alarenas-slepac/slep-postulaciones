@@ -5,6 +5,7 @@ return [
     'notifications' => [
         App\Notifications\Auth\CustomVerifyEmail::class => ['auth.email_verification', 'Acceso', 'Verificación de correo', 'Cuenta que solicita acceso', true],
         App\Notifications\Auth\CustomResetPassword::class => ['auth.password_reset', 'Acceso', 'Recuperación de contraseña', 'Cuenta que solicita acceso', true],
+        App\Notifications\Auth\TemporaryPasswordAssigned::class => ['auth.temporary_password', 'Acceso', 'Asignación de clave temporal', 'Correo registrado de la cuenta seleccionada por el administrador. Incluye el enlace personal de cambio en el SGA.', true],
         App\Notifications\Auth\WelcomeUser::class => ['auth.welcome', 'Acceso', 'Bienvenida (sin invocaciones actuales)', 'Cuenta registrada', false],
     ],
     // Eventos sin clase propia (vistas directas o emisores con sga_event_key).

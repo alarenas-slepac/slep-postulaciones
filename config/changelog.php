@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.21.788',
+    'current_version' => '2026.12.21.789',
     'entries' => [
+        [
+            'version' => '2026.12.21.789',
+            'title' => 'Usuarios y roles · Restablecer contraseña con clave temporal',
+            'summary' => 'Desde la ficha de usuario, el administrador puede asignar una clave temporal. La persona recibe en su correo un enlace de un solo uso para ingresar esa clave y confirmar una nueva contraseña.',
+            'roles' => ['admin'],
+            'published_at' => '2026-12-21',
+        ],
         [
             'version' => '2026.12.21.788',
             'title' => 'Dotación 2027 · Estamento en la nómina de funciones normativas',
