@@ -136,16 +136,52 @@ class DotacionInformeFuncionesTest extends IsolatedSecurityTestCase
             $this->assertSame(['Funciones normativas 2027'], $libro->getSheetNames());
             $hoja = $libro->getActiveSheet();
             $this->assertSame([
-                ['RUT', 'Nombre completo', 'RBD', 'Establecimiento', 'Función', 'Horas'],
-                ['99.000.001-K', '=Docente de prueba', '99999', 'Escuela sintética 99999', 'Coordinador(a) de Convivencia Educativa', 6.0],
-                ['99.000.001-K', '=Docente de prueba', '99999', 'Escuela sintética 99999', 'Director(a)', 12.75],
-                ['99.000.001-K', '=Docente de prueba', '99999', 'Escuela sintética 99999', 'Jefe(a) UTP', 4.0],
+                ['RUT', 'Nombre completo', 'RBD', 'Establecimiento', 'Función', 'Horas', 'Estamento'],
+                ['99.000.001-K', '=Docente de prueba', '99999', 'Escuela sintética 99999', 'Coordinador(a) de Convivencia Educativa', 6.0, 'Docente'],
+                ['99.000.001-K', '=Docente de prueba', '99999', 'Escuela sintética 99999', 'Director(a)', 12.75, 'Docente'],
+                ['99.000.001-K', '=Docente de prueba', '99999', 'Escuela sintética 99999', 'Jefe(a) UTP', 4.0, 'Docente'],
             ], $hoja->toArray(null, false, false));
             $this->assertSame('A2', $hoja->getFreezePane());
-            $this->assertSame('A1:F4', $hoja->getAutoFilter()->getRange());
+            $this->assertSame('A1:G4', $hoja->getAutoFilter()->getRange());
             $this->assertSame(DataType::TYPE_STRING, $hoja->getCell('B2')->getDataType());
             $this->assertSame(DataType::TYPE_NUMERIC, $hoja->getCell('F3')->getDataType());
             $this->assertSame('#,##0.00', $hoja->getStyle('F3')->getNumberFormat()->getFormatCode());
+        } finally {
+            $libro->disconnectWorksheets();
+        }
+    }
+
+    public function test_nomina_distingue_docentes_y_aaee_sin_mezclar_horas_ni_alterar_el_resumen_docente(): void
+    {
+        $this->personal('99000001-K', 44, ['nombre' => 'Docente de prueba']);
+        $this->asignacion(2027, '99000001-K', 'funcion_directiva', 'Director(a)', 44);
+
+        $rut = '99000002-3';
+        $this->personal($rut, 44, ['nombre' => 'Asistente de prueba', 'estatuto' => 'AAEE', 'escalafon' => 'PROFESIONAL']);
+        $aaee = ['estamento_cobertura' => 'asistente'];
+        $tipo = 'funcion_tecnico_pedagogica';
+        $funcion = 'Coordinador(a) de Convivencia Educativa';
+        $this->asignacion(2027, $rut, $tipo, $funcion, 12.5, $aaee);
+        $this->asignacion(2027, $rut, $tipo, $funcion, 6, $aaee + ['subvencion' => 'SEP']);
+        $this->asignacion(2027, $rut, $tipo, $funcion, 3, $aaee + ['dotacion_funcion_id' => 123]);
+        $this->asignacion(2027, $rut, $tipo, $funcion, 3, $aaee + ['estado' => 'inactiva']);
+        $this->asignacion(2027, $rut, $tipo, $funcion, 3, $aaee + ['subtipo_asignacion' => 'pie']);
+        $this->asignacion(2027, $rut, 'otra_funcion', $funcion, 3, $aaee);
+        $this->asignacion(2026, $rut, $tipo, $funcion, 3, $aaee);
+
+        $resumen = app(DotacionInformeFunciones::class)->fila($this->ee, 2027);
+        $this->assertSame(1, $resumen['docentes_total']);
+        $this->assertSame(44.0, $resumen['asignadas']);
+
+        $libro = $this->abrirNominaNormativa();
+        try {
+            $hoja = $libro->getActiveSheet();
+            $this->assertSame([
+                ['99.000.002-3', 'Asistente de prueba', '99999', 'Escuela sintética 99999', $funcion, 18.5, 'AAEE'],
+                ['99.000.001-K', 'Docente de prueba', '99999', 'Escuela sintética 99999', 'Director(a)', 44.0, 'Docente'],
+            ], array_slice($hoja->toArray(null, false, false), 1));
+            $this->assertSame('A1:G3', $hoja->getAutoFilter()->getRange());
+            $this->assertSame(DataType::TYPE_STRING, $hoja->getCell('G2')->getDataType());
         } finally {
             $libro->disconnectWorksheets();
         }

@@ -58,10 +58,11 @@ class DotacionInformeFunciones
         ];
     }
 
-    /** Una fila por docente y función normativa del establecimiento. */
+    /** Una fila por persona, estamento y función normativa del establecimiento. */
     public function nominaFuncionesNormativas2027(Establecimiento $establecimiento): array
     {
-        $docentes = $this->docentesComputables($this->nomina($establecimiento, 2027));
+        $personal = $this->docentesComputables($this->nomina($establecimiento, 2027))
+            ->concat(DotacionEstablecimientoCalculator::asistentes($establecimiento, 2027));
         $porId = $porNombre = [];
         foreach (DotacionFuncionesCalculator::sugerencias($establecimiento, 2027) as $item) {
             if (! in_array($item['categoria'], ['directiva', 'tecnico_pedagogica'], true)
@@ -77,17 +78,19 @@ class DotacionInformeFunciones
         }
 
         $filas = [];
-        foreach ($docentes->sortBy('nombre') as $docente) {
-            $rut = $this->rut($docente);
-            if (ContratacionHabilitacionService::esRutVirtual($rut)) {
+        foreach ($personal->sortBy('nombre') as $persona) {
+            $rut = $this->rut($persona);
+            if ($rut === '' || ContratacionHabilitacionService::esRutVirtual($rut)) {
                 continue;
             }
+            $estamento = DotacionAsignacionCalculator::coverageEstamento($persona);
             $porFuncion = [];
-            foreach ($docente['asignaciones'] ?? [] as $asignacion) {
+            foreach ($persona['asignaciones'] ?? [] as $asignacion) {
                 $horas = (float) $asignacion->horas_contrato;
-                if ($horas <= 0 || ! DotacionAsignacionCalculator::esAsignacionDocenteReal($asignacion)
-                    || ! DotacionAsignacionCalculator::esAsignacionNormativaAula($asignacion)
-                    || ! in_array($this->grupo($asignacion), ['directiva', 'tecnico_pedagogica'], true)) {
+                if ($horas <= 0 || (int) $asignacion->dotacion_funcion_id !== 0
+                    || ! in_array($asignacion->tipo_asignacion, ['funcion_directiva', 'funcion_tecnico_pedagogica'], true)
+                    || DotacionAsignacionCalculator::esAsignacionCoordinacionPie($asignacion)
+                    || ($estamento === 'docente' && ! DotacionAsignacionCalculator::esAsignacionDocenteReal($asignacion))) {
                     continue;
                 }
                 $id = (int) $asignacion->dotacion_funcion_regla_id;
@@ -101,9 +104,10 @@ class DotacionInformeFunciones
             ksort($porFuncion);
             foreach ($porFuncion as $funcion => $horas) {
                 $filas[] = [
-                    'rut' => Rut::format($rut), 'nombre' => $docente['nombre'],
+                    'rut' => Rut::format($rut), 'nombre' => $persona['nombre'],
                     'rbd' => (string) $establecimiento->rbd, 'establecimiento' => $establecimiento->nombre_establecimiento,
                     'funcion' => $funcion, 'horas' => round($horas, 2),
+                    'estamento' => $estamento === 'asistente' ? 'AAEE' : 'Docente',
                 ];
             }
         }

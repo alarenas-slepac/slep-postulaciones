@@ -40,7 +40,7 @@
 
     <p id="informe-excel-ayuda" class="small text-muted mb-4">El Excel incluye todos los establecimientos de los filtros aplicados, con las hojas «Dotación por funciones» y «Conciliación», aunque no estén en esta página.</p>
     @if ($anio === 2027)
-        <p id="informe-normativas-ayuda" class="small text-muted mb-4">La nómina incluye solo funciones directivas y técnico-pedagógicas normativas. El Excel suma las horas de contrato asignadas por docente, establecimiento y función en todos los establecimientos filtrados.</p>
+        <p id="informe-normativas-ayuda" class="small text-muted mb-4">La nómina incluye a docentes y asistentes de la educación (AAEE) con funciones directivas o técnico-pedagógicas normativas. El Excel permite filtrar por estamento y suma las horas asignadas a cada persona por establecimiento y función.</p>
     @endif
     <p id="informe-planes-ayuda" class="small text-muted mb-4">«Excel planes de estudio» consolida una fila por establecimiento de los filtros aplicados: matrícula, cursos, horas plan, contrato equivalente, trabajo colaborativo PIE y modalidad JEC (ambas cuando corresponda).</p>
     <p id="informe-niveles-ayuda" class="small text-muted mb-4">«Excel por niveles» incluye el global y hojas de Parvularia, Básica, Media (sólo 1.º y 2.º), Media HC, Media TP, EPJA y Especial. Cada hoja muestra sólo los cursos y horas de ese nivel. Los cursos sin clasificación u horas compartidas entre niveles se identifican en una hoja adicional «Sin desglose», cuando corresponda.</p>
@@ -152,7 +152,7 @@
         <h2 id="informe-criterios-titulo" class="h5 fw-bold mb-3"><i class="bi bi-info-circle me-1 text-primary" aria-hidden="true"></i> Cómo leer el informe</h2>
         <ul class="small mb-0">
             <li class="mb-2">Cada docente se cuenta una vez en el total del establecimiento. Puede aparecer en varias funciones; sus cantidades por función no se suman para obtener personas únicas. Los totales de página suman las nóminas de los establecimientos y pueden repetir docentes que trabajan en más de uno.</li>
-            <li class="mb-2">Se utilizan la nómina y las asignaciones del año consultado, con las reglas de continuidad y retiro. El informe excluye a los asistentes y a los docentes con justificación de Sobredotación en el establecimiento y año consultados.</li>
+            <li class="mb-2">Se utilizan la nómina y las asignaciones del año consultado, con las reglas de continuidad y retiro. La tabla de distribución por establecimiento excluye a los asistentes y a los docentes con justificación de Sobredotación en el establecimiento y año consultados.</li>
             <li class="mb-2">El total incorpora los cupos por contratar y los movimientos vigentes. Las horas destinadas se cuentan en el establecimiento de destino y reemplazan las horas del cupo vinculado. Si el cupo se cubre parcialmente, solo queda pendiente su saldo.</li>
             <li class="mb-2">Inspectoría General, jefaturas UTP y Convivencia Educativa se presentan en función técnico-pedagógica. Aula incluye Educación Parvularia, acompañamiento, trabajo colaborativo PIE y planes normativos (CRA, PISE, Formación Ciudadana y otros). Coordinación PIE y la bolsa de Educación Diferencial se muestran en otras funciones PIE.</li>
             <li class="mb-2">Las horas de aula se muestran convertidas a contrato con las reglas de consolidación vigentes. El redondeo de Parvularia se incluye una sola vez en Aula y se identifica en la conciliación. Las reservas no se cuentan como asignaciones a funciones ni como saldo libre.</li>
