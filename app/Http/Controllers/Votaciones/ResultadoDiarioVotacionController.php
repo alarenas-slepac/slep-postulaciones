@@ -30,10 +30,9 @@ class ResultadoDiarioVotacionController extends Controller
         $consolidado = $jornada?->resultadosConsolidados()->latest('version')->first();
         $publicado = $jornada?->resultadosConsolidados()->publicados()->latest('version')->first();
         $consolidadoVigente = $consolidado && hash_equals($huella, $consolidado->huella);
-        ['participacion' => $participacion, 'padronDefinitivo' => $padronDefinitivo] = app(ParticipacionVotacionService::class)->paraVista($jornada, $resumen);
-        $participacionDia = app(ParticipacionVotacionService::class)->calcular(
-            $resultado ? PapeletasVotacion::resumir($papeletas, collect([$resultado])) : [], $participacion['padron']
-        );
+        $resumenDia = $resultado ? PapeletasVotacion::resumir($papeletas, collect([$resultado])) : [];
+        ['participacion' => $participacion, 'participacionDia' => $participacionDia, 'padronDefinitivo' => $padronDefinitivo]
+            = app(ParticipacionVotacionService::class)->paraVista($jornada, $resumen, $resumenDia);
 
         return view('votaciones.admin.resultados', compact('jornadas', 'jornada', 'fecha', 'dias', 'resultado', 'papeletas', 'resumen', 'huella', 'consolidado', 'publicado', 'consolidadoVigente', 'participacion', 'participacionDia', 'padronDefinitivo'));
     }
