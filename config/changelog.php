@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.24.790',
+    'current_version' => '2026.12.24.791',
     'entries' => [
+        [
+            'version' => '2026.12.24.791',
+            'title' => 'Votaciones · Participación acumulada en resultados públicos',
+            'summary' => 'La vista pública del acumulado usa el total de registros del padrón administrativo de la jornada para calcular la participación.',
+            'roles' => ['admin'],
+            'published_at' => '2026-12-24',
+        ],
         [
             'version' => '2026.12.24.790',
             'title' => 'Votaciones · Participación acumulada',
