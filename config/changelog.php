@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.21.789',
+    'current_version' => '2026.12.24.790',
     'entries' => [
+        [
+            'version' => '2026.12.24.790',
+            'title' => 'Votaciones · Participación acumulada',
+            'summary' => 'El indicador acumulado de Administración usa el total de registros del padrón de la jornada.',
+            'roles' => ['admin'],
+            'published_at' => '2026-12-24',
+        ],
         [
             'version' => '2026.12.21.789',
             'title' => 'Usuarios y roles · Restablecer contraseña con clave temporal',

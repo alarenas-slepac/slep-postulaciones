@@ -294,9 +294,14 @@ class ResultadosConsolidadosVotacionTest extends IsolatedSecurityTestCase
     public function test_administracion_distingue_participacion_del_dia_guardado_y_del_consolidado(): void
     {
         $this->padronParticipacion(100); $this->guardar(); $this->guardar('2026-10-26');
-        $respuesta = $this->actingAs($this->admin)->get($this->rutaAdmin())->assertOk();
-        $this->assertSame(21, $respuesta->viewData('participacionDia')['votantes']);
-        $this->assertSame(42, $respuesta->viewData('participacion')['votantes']);
+        DB::table('votacion_padron_consulta')->insert([
+            ['jornada_votacion_id' => $this->jornada->id, 'rut' => '99000001K', 'nombre' => 'PADRON_PRIVADO'],
+            ['jornada_votacion_id' => 999, 'rut' => '99000999K', 'nombre' => 'OTRA_JORNADA_PRIVADA'],
+        ]);
+        $respuesta = $this->actingAs($this->admin)->get($this->rutaAdmin())->assertOk()
+            ->assertSee('42 de 101')->assertSee('41,6 %')->assertDontSee('duplicado')->assertDontSee('PADRON_PRIVADO');
+        $this->assertSame(['votantes' => 21, 'padron' => 100, 'porcentaje' => 21.0], $respuesta->viewData('participacionDia'));
+        $this->assertSame(['votantes' => 42, 'padron' => 101, 'porcentaje' => 41.6], $respuesta->viewData('participacion'));
         $dom = new \DOMDocument; @$dom->loadHTML('<?xml encoding="UTF-8">'.$respuesta->getContent());
         $xpath = new \DOMXPath($dom);
         $this->assertSame(1, $xpath->query('//*[@id="participacion-dia-padron"]')->length);

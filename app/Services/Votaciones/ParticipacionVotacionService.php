@@ -14,16 +14,29 @@ class ParticipacionVotacionService
         return $this->paraVista($jornada, $resumen)['participacion'];
     }
 
-    public function paraVista(?JornadaVotacion $jornada, array $resumen): array
+    public function paraVista(?JornadaVotacion $jornada, array $resumen, ?array $resumenDia = null): array
     {
-        return DB::transaction(function () use ($jornada, $resumen): array {
+        return DB::transaction(function () use ($jornada, $resumen, $resumenDia): array {
             // Mismo bloqueo que publicación: cifra, mensaje y documento pertenecen a una sola versión.
             $locked = $jornada ? JornadaVotacion::whereKey($jornada->id)->sharedLock()->firstOrFail() : null;
             $definitivos = app(PadronDefinitivoService::class);
             $version = $definitivos->publicado($locked);
-            $padron = $version?->personas ?? ($locked && Schema::hasTable('votacion_padron_consulta')
-                ? $locked->padronConsulta()->whereNotNull('rut')->where('rut', '!=', '')->distinct()->count('rut') : 0);
-            return ['participacion' => $this->calcular($resumen, $padron), 'padronDefinitivo' => $definitivos->contexto($version)];
+            $totales = null;
+            if ($locked && (! $version || $resumenDia !== null) && Schema::hasTable('votacion_padron_consulta')) {
+                $totales = $locked->padronConsulta()->whereNotNull('rut')->where('rut', '!=', '')
+                    ->selectRaw('COUNT(*) AS registros, COUNT(DISTINCT rut) AS personas')->toBase()->first();
+            }
+            $personas = (int) ($version?->personas ?? $totales?->personas ?? 0);
+            $vista = ['padronDefinitivo' => $definitivos->contexto($version)];
+            // Solo el acumulado administrativo usa todas las filas de la jornada.
+            if ($resumenDia !== null) {
+                $vista['participacionDia'] = $this->calcular($resumenDia, $personas);
+                $vista['participacion'] = $this->calcular($resumen, (int) ($totales?->registros ?? $personas));
+            } else {
+                $vista['participacion'] = $this->calcular($resumen, $personas);
+            }
+
+            return $vista;
         });
     }
 
