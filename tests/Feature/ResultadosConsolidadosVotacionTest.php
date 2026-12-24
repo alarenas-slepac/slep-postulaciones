@@ -239,7 +239,7 @@ class ResultadosConsolidadosVotacionTest extends IsolatedSecurityTestCase
         $this->assertNull($dia->refresh()->publicado_at);
     }
 
-    public function test_participacion_usa_mayor_total_incluidos_nulos_y_blancos_y_padron_unico_de_la_jornada(): void
+    public function test_acumulado_publico_usa_mayor_total_incluidos_nulos_y_blancos_y_todas_las_filas_de_la_jornada(): void
     {
         $this->padronParticipacion(100);
         DB::table('votacion_padron_consulta')->insert([
@@ -248,15 +248,16 @@ class ResultadosConsolidadosVotacionTest extends IsolatedSecurityTestCase
         ]);
         $this->guardar(); $consolidado = $this->consolidar(); $this->publicar($consolidado);
         $respuesta = $this->get($this->rutaPublica())->assertOk()->assertSee('Avance de participación')
-            ->assertSee('21,0 %')->assertSee('21 de 100')
+            ->assertSee('20,8 %')->assertSee('21 de 101')->assertDontSee('duplicado')
             ->assertDontSee('99000001K')->assertDontSee('PADRON_PRIVADO')->assertDontSee('DUPLICADO_PRIVADO')->assertDontSee('OTRA_JORNADA_PRIVADA');
-        $this->assertSame(['votantes' => 21, 'padron' => 100, 'porcentaje' => 21.0], $respuesta->viewData('participacion'));
+        $this->assertSame(['votantes' => 21, 'padron' => 101, 'porcentaje' => 20.8], $respuesta->viewData('participacion'));
+        $this->get($this->rutaPublica(['fecha' => '2026-10-23']))->assertOk()->assertSee('21 de 100');
         $this->assertStringContainsString('no-store', $respuesta->headers->get('Cache-Control'));
         $dom = new \DOMDocument; @$dom->loadHTML('<?xml encoding="UTF-8">'.$respuesta->getContent());
         $xpath = new \DOMXPath($dom);
         $barra = $xpath->query('//*[@aria-labelledby="participacion-padron" and @role="progressbar"]')->item(0);
-        $this->assertSame('21', $barra->getAttribute('aria-valuenow'));
-        $this->assertStringContainsString('21 de 100', $barra->getAttribute('aria-valuetext'));
+        $this->assertSame('20.8', $barra->getAttribute('aria-valuenow'));
+        $this->assertStringContainsString('21 de 101', $barra->getAttribute('aria-valuetext'));
         $this->assertGreaterThan(10, $xpath->query('//*[@data-slep-count]')->length);
         $this->assertGreaterThan(3, $xpath->query('//*[@data-slep-fill]')->length);
     }
@@ -358,8 +359,9 @@ class ResultadosConsolidadosVotacionTest extends IsolatedSecurityTestCase
         $this->guardar('2026-10-27');
         $this->assertSame(42, $this->get($this->rutaPublica())->assertOk()->viewData('participacion')['votantes']);
         $this->assertSame(21, $this->get($this->rutaPublica(['fecha' => '2026-10-23']))->assertOk()->viewData('participacion')['votantes']);
-        DB::table('votacion_padron_consulta')->insert(['jornada_votacion_id' => $this->jornada->id, 'rut' => '99001000K', 'nombre' => 'PADRON_PRIVADO']);
+        DB::table('votacion_padron_consulta')->insert(['jornada_votacion_id' => $this->jornada->id, 'rut' => '99000001K', 'nombre' => 'PADRON_PRIVADO']);
         $this->assertSame(101, $this->get($this->rutaPublica())->assertOk()->viewData('participacion')['padron']);
+        $this->assertSame(100, $this->get($this->rutaPublica(['fecha' => '2026-10-23']))->assertOk()->viewData('participacion')['padron']);
     }
 
     public function test_segunda_vuelta_por_slug_solo_admite_dos_cajas_nulos_y_blancos_y_publica_sobre_validos(): void

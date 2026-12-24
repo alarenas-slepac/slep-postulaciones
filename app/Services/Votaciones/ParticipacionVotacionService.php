@@ -14,9 +14,9 @@ class ParticipacionVotacionService
         return $this->paraVista($jornada, $resumen)['participacion'];
     }
 
-    public function paraVista(?JornadaVotacion $jornada, array $resumen, ?array $resumenDia = null): array
+    public function paraVista(?JornadaVotacion $jornada, array $resumen, ?array $resumenDia = null, bool $acumulado = false): array
     {
-        return DB::transaction(function () use ($jornada, $resumen, $resumenDia): array {
+        return DB::transaction(function () use ($jornada, $resumen, $resumenDia, $acumulado): array {
             // Mismo bloqueo que publicación: cifra, mensaje y documento pertenecen a una sola versión.
             $locked = $jornada ? JornadaVotacion::whereKey($jornada->id)->sharedLock()->firstOrFail() : null;
             $definitivos = app(PadronDefinitivoService::class);
@@ -27,13 +27,15 @@ class ParticipacionVotacionService
                     ->selectRaw('COUNT(*) AS registros, COUNT(DISTINCT rut) AS personas')->toBase()->first();
             }
             $personas = (int) ($version?->personas ?? $totales?->personas ?? 0);
-            $vista = ['padronDefinitivo' => $definitivos->contexto($version)];
-            // Solo el acumulado administrativo usa todas las filas de la jornada.
+            // El acumulado cuenta filas. Si hay un padrón definitivo publicado,
+            // la vista pública conserva el total de personas certificado.
+            $padron = $acumulado ? (int) ($totales?->registros ?? $personas) : $personas;
+            $vista = [
+                'padronDefinitivo' => $definitivos->contexto($version),
+                'participacion' => $this->calcular($resumen, $padron),
+            ];
             if ($resumenDia !== null) {
                 $vista['participacionDia'] = $this->calcular($resumenDia, $personas);
-                $vista['participacion'] = $this->calcular($resumen, (int) ($totales?->registros ?? $personas));
-            } else {
-                $vista['participacion'] = $this->calcular($resumen, $personas);
             }
 
             return $vista;

@@ -32,7 +32,7 @@ class ResultadoDiarioVotacionController extends Controller
         $consolidadoVigente = $consolidado && hash_equals($huella, $consolidado->huella);
         $resumenDia = $resultado ? PapeletasVotacion::resumir($papeletas, collect([$resultado])) : [];
         ['participacion' => $participacion, 'participacionDia' => $participacionDia, 'padronDefinitivo' => $padronDefinitivo]
-            = app(ParticipacionVotacionService::class)->paraVista($jornada, $resumen, $resumenDia);
+            = app(ParticipacionVotacionService::class)->paraVista($jornada, $resumen, $resumenDia, acumulado: true);
 
         return view('votaciones.admin.resultados', compact('jornadas', 'jornada', 'fecha', 'dias', 'resultado', 'papeletas', 'resumen', 'huella', 'consolidado', 'publicado', 'consolidadoVigente', 'participacion', 'participacionDia', 'padronDefinitivo'));
     }
@@ -71,7 +71,8 @@ class ResultadoDiarioVotacionController extends Controller
             $fecha = $data['fecha'] ?? null;
             abort_if($fecha && ! $dias->contains(fn ($dia) => $dia->fecha->toDateString() === $fecha), 404);
             $resumen = $fecha ? PapeletasVotacion::resumir($publicado->resumen, $dias->filter(fn ($dia) => $dia->fecha->toDateString() === $fecha)) : $publicado->resumen;
-            ['participacion' => $participacion, 'padronDefinitivo' => $padronDefinitivo] = app(ParticipacionVotacionService::class)->paraVista($jornada, $resumen);
+            ['participacion' => $participacion, 'padronDefinitivo' => $padronDefinitivo]
+                = app(ParticipacionVotacionService::class)->paraVista($jornada, $resumen, acumulado: $fecha === null);
 
             return view('public.votaciones.resultados', compact('jornadas', 'jornada', 'dias', 'fecha', 'resumen', 'publicado', 'participacion', 'padronDefinitivo'));
         }
@@ -84,7 +85,8 @@ class ResultadoDiarioVotacionController extends Controller
         abort_if($fecha && ! $dias->contains(fn ($dia) => $dia->fecha->toDateString() === $fecha), 404);
         $seleccionados = $fecha ? $dias->filter(fn ($dia) => $dia->fecha->toDateString() === $fecha) : $dias;
         $resumen = PapeletasVotacion::resumir(PapeletasVotacion::deDias($seleccionados), $seleccionados);
-        ['participacion' => $participacion, 'padronDefinitivo' => $padronDefinitivo] = app(ParticipacionVotacionService::class)->paraVista($jornada, $resumen);
+        ['participacion' => $participacion, 'padronDefinitivo' => $padronDefinitivo]
+            = app(ParticipacionVotacionService::class)->paraVista($jornada, $resumen, acumulado: $fecha === null);
 
         return view('public.votaciones.resultados', compact('jornadas', 'jornada', 'dias', 'fecha', 'resumen', 'publicado', 'participacion', 'padronDefinitivo'));
     }
