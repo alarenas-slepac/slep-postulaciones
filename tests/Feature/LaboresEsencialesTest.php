@@ -43,6 +43,7 @@ class LaboresEsencialesTest extends IsolatedSecurityTestCase
             '2026_03_25_210000_add_vigencia_and_bienios_to_reemplazos_personal_table',
             '2026_12_17_160000_create_labores_esenciales',
             '2026_12_17_171500_create_reportes_diarios_labores_esenciales',
+            '2026_12_29_120000_add_cupo_labores_esenciales_to_establecimientos',
         ] as $archivo) {
             (require database_path('migrations/'.$archivo.'.php'))->up();
         }
@@ -279,6 +280,81 @@ class LaboresEsencialesTest extends IsolatedSecurityTestCase
         $this->get(self::URL.'?fecha=2027-01-02')->assertOk()->assertViewHas('revision', 0);
         $this->putJson(self::URL, $this->datos($filas, 2, '2028-01-01'))->assertUnprocessable()->assertJsonValidationErrors('fecha');
         $this->assertDatabaseCount('labores_esenciales_diarias', 1);
+    }
+
+    public function test_solo_el_administrador_activo_puede_ampliar_o_restablecer_el_cupo(): void
+    {
+        $cupo = self::URL.'/cupo';
+        $datos = ['establecimiento_cupo' => 1, 'cupo' => 6];
+        $this->putJson($cupo, $datos)->assertUnauthorized();
+        foreach (['funcionario_slep', 'coordinador_gdp', 'funcionario_estab', 'funcionario_directivo_estab'] as $rol) {
+            $usuario = $this->ingresar($rol, 1);
+            $this->get(self::URL)->assertOk()->assertDontSee('Gestionar cupos diarios');
+            $this->putJson($cupo, $datos)->assertForbidden();
+        }
+        DB::table('model_has_roles')->insert(['model_id' => $usuario->id, 'model_type' => User::class, 'role_id' => 3]);
+        $this->actingAs($usuario->fresh())->withSession(['active_role' => 'funcionario_directivo_estab']);
+        $this->putJson($cupo, $datos)->assertForbidden();
+        $this->withSession(['active_role' => 'admin']);
+        $this->get(self::URL)->assertOk()->assertSee('Gestionar cupos diarios')->assertSee('0 establecimientos con 6 cupos');
+        foreach ([0, 5, 7] as $invalido) {
+            $this->putJson($cupo, ['cupo' => $invalido] + $datos)->assertUnprocessable()->assertJsonValidationErrors('cupo');
+        }
+        $this->putJson($cupo, ['establecimiento_cupo' => 999] + $datos)->assertNotFound();
+        $this->assertSame(0, DB::table('establecimientos')->where('labores_seis_cupos_2027', true)->count());
+        $this->from(self::URL)->put($cupo, $datos)->assertRedirect(self::URL)->assertSessionHasNoErrors();
+        $this->get(self::URL)->assertOk()->assertSee('1 establecimiento con 6 cupos')
+            ->assertSee('Volver a 4 cupos en Escuela de prueba 1')->assertDontSee('Volver a 4 cupos en Escuela de prueba 2');
+        $this->put($cupo, ['establecimiento_cupo' => 2] + $datos)->assertSessionHasNoErrors();
+        $this->put($cupo, ['cupo' => 4] + $datos)->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('establecimientos', ['id' => 1, 'labores_seis_cupos_2027' => false]);
+        $this->assertDatabaseHas('establecimientos', ['id' => 2, 'labores_seis_cupos_2027' => true]);
+    }
+
+    public function test_seis_personas_solo_en_el_establecimiento_elegido_y_sin_recortar_reportes_al_reducir_el_cupo(): void
+    {
+        $filas = [];
+        foreach (range(1, 7) as $n) {
+            $this->contrato($n);
+            $filas[] = ['rut' => '9900000'.$n.'K', 'labor' => 'seguridad'];
+        }
+        $seis = array_slice($filas, 0, 6);
+        $cinco = array_slice($filas, 0, 5);
+        $this->ingresar('admin');
+        $this->put(self::URL.'/cupo', ['establecimiento_cupo' => 1, 'cupo' => 6])->assertSessionHasNoErrors();
+        $this->ingresar('funcionario_estab', 2);
+        $this->get(self::URL.'?establecimiento_id=1')->assertOk()->assertViewHas('maximo', 4);
+        $this->putJson(self::URL, $this->datos($cinco) + ['cupo' => 6])->assertUnprocessable()->assertJsonValidationErrors('asignaciones');
+
+        $this->ingresar('funcionario_estab', 1);
+        $this->get(self::URL)->assertOk()->assertSee('hasta 6 asistentes')->assertSee('Asistente 6')->assertDontSee('Asistente 7');
+        $this->putJson(self::URL, $this->datos($filas))->assertUnprocessable()->assertJsonValidationErrors('asignaciones');
+        $this->put(self::URL, $this->datos($seis))->assertSessionHasNoErrors()->assertSessionHas('success', 'Reporte del 01/01/2027 enviado con 6 personas.');
+        $this->ingresar('funcionario_directivo_estab', 1);
+        $this->get(self::URL)->assertOk()->assertSee('value="99000006K" selected', false);
+        $this->put(self::URL, $this->datos($cinco, 0, '2027-01-15'))->assertSessionHasNoErrors();
+        $this->ingresar('admin');
+        $this->get(self::URL)->assertOk()->assertSee('6 personas')->assertSee('5 personas')->assertSee('Asistente de prueba 6');
+        $excel = $this->get(self::URL.'/excel?establecimiento_id=1&fecha=2027-01-01')->assertOk();
+        Storage::disk('local')->put('seis.xlsx', $excel->streamedContent());
+        $libro = IOFactory::load(Storage::disk('local')->path('seis.xlsx'));
+        try {
+            $this->assertSame(9, $libro->getSheetByName('Labores esenciales')->getHighestDataRow());
+            $this->assertSame(6, $libro->getSheetByName('Resumen diario')->getCell('F4')->getValue());
+        } finally {
+            $libro->disconnectWorksheets();
+        }
+        $this->put(self::URL.'/cupo', ['establecimiento_cupo' => 1, 'cupo' => 4])->assertSessionHasNoErrors();
+        $this->ingresar('funcionario_estab', 1);
+        $this->putJson(self::URL, $this->datos($seis, 1))->assertUnprocessable()->assertJsonValidationErrors('asignaciones');
+        $this->assertDatabaseCount('labores_esenciales_diarias', 11);
+        $this->get(self::URL)->assertOk()->assertSee('hasta 4 asistentes')->assertSee('El reporte conserva las 6 personas')
+            ->assertSee('value="99000006K" selected', false)->assertViewHas('revision', 1);
+        $this->get(self::URL.'?fecha=2027-01-02')->assertOk()->assertDontSee('Asistente 5');
+        $reducida = array_slice($seis, 2);
+        $this->put(self::URL, $this->datos([['labor' => ''], ['labor' => ''], ...$reducida], 1))->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('labores_esenciales_reportes', ['fecha' => '2027-01-01', 'cantidad' => 4, 'revision' => 2]);
+        $this->assertDatabaseHas('labores_esenciales_reportes', ['fecha' => '2027-01-15', 'cantidad' => 5, 'revision' => 1]);
     }
 
     public function test_rechaza_filas_incompletas_repetidas_adulteradas_y_mas_de_cuatro(): void

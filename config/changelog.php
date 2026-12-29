@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.24.791',
+    'current_version' => '2026.12.29.792',
     'entries' => [
+        [
+            'version' => '2026.12.29.792',
+            'title' => 'Labores esenciales · Cupos diarios por establecimiento',
+            'summary' => 'El administrador puede ampliar de 4 a 6 personas el cupo diario de cada establecimiento para Vacaciones Verano 2027. Los reportes enviados se conservan al cambiar el cupo.',
+            'roles' => ['admin', 'funcionario_estab', 'funcionario_establecimiento', 'funcionario_directivo_estab', 'funcionario_directivo_establecimiento'],
+            'published_at' => '2026-12-29',
+        ],
         [
             'version' => '2026.12.24.791',
             'title' => 'Votaciones · Participación acumulada en resultados públicos',

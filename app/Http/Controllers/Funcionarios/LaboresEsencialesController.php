@@ -11,6 +11,7 @@ use App\Services\Funcionarios\LaboresEsencialesService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -29,11 +30,14 @@ class LaboresEsencialesController extends Controller
             $filtros = $this->filtros($request, $veranos);
             $consulta = $this->servicio->consultaCentral($filtros);
             $nomina = $consulta->paginate(25)->appends($filtros);
+            $gestionaCupos = $usuario->activeRoleName() === 'admin' && ! isset($filtros['verano'])
+                && Schema::hasColumn('establecimientos', 'labores_seis_cupos_2027');
             $establecimientos = Establecimiento::query()->orderBy('nombre_establecimiento')
-                ->get(['id', 'nombre_establecimiento', 'rbd', 'comuna']);
+                ->select('id', 'nombre_establecimiento', 'rbd', 'comuna')
+                ->when($gestionaCupos, fn ($q) => $q->addSelect('labores_seis_cupos_2027'))->get();
             $comunas = $establecimientos->pluck('comuna')->filter()->unique()->sort();
 
-            return view('labores-esenciales.consulta', compact('nomina', 'filtros', 'establecimientos', 'comunas', 'veranos', 'labores', 'dias'));
+            return view('labores-esenciales.consulta', compact('nomina', 'filtros', 'establecimientos', 'comunas', 'veranos', 'labores', 'dias', 'gestionaCupos'));
         }
 
         $establecimiento = $this->servicio->establecimiento($usuario);
@@ -47,13 +51,32 @@ class LaboresEsencialesController extends Controller
         $nomina = $reporte?->asignaciones ?? collect();
         $revision = $reporte?->revision ?? 0;
         $elegibles = $this->servicio->elegibles($establecimiento);
-        $maximo = LaboresEsencialesService::MAXIMO;
+        $maximo = $this->servicio->cupoDiario($establecimiento);
         $anterior = LaborEsencial::query()->where('establecimiento_id', $establecimiento->id)
             ->where('verano', 2027)->orderBy('id')->get();
 
         return view('labores-esenciales.registro', compact(
             'establecimiento', 'dias', 'fecha', 'reportes', 'reporte', 'labores', 'elegibles', 'nomina', 'revision', 'maximo', 'anterior'
         ));
+    }
+
+    public function actualizarCupo(Request $request): RedirectResponse
+    {
+        $datos = $request->validate([
+            'establecimiento_cupo' => ['required', 'integer', 'min:1'],
+            'cupo' => ['required', 'integer', Rule::in([LaboresEsencialesService::MAXIMO, LaboresEsencialesService::MAXIMO_AMPLIADO])],
+        ], [
+            'establecimiento_cupo.*' => 'Selecciona un establecimiento.',
+            'cupo.*' => 'El cupo diario debe ser de 4 o 6 personas.',
+        ]);
+
+        $ee = Establecimiento::findOrFail($datos['establecimiento_cupo']);
+        $cupo = (int) $datos['cupo'];
+        $ee->labores_seis_cupos_2027 = $cupo === LaboresEsencialesService::MAXIMO_AMPLIADO;
+        $ee->save();
+
+        return back()->with('success', "{$ee->nombre_establecimiento} tiene un cupo de $cupo personas por día.")
+            ->with('cupo_actualizado', true);
     }
 
     public function guardar(Request $request): RedirectResponse
@@ -63,13 +86,13 @@ class LaboresEsencialesController extends Controller
             'fecha' => ['bail', 'required', 'string', Rule::in(array_keys(ReporteLaborEsencial::dias()))],
             'revision' => ['required', 'integer', 'min:0'],
             'sin_personal' => ['sometimes', 'boolean'],
-            'asignaciones' => ['sometimes', 'array', 'list', 'max:'.LaboresEsencialesService::MAXIMO],
+            'asignaciones' => ['sometimes', 'array', 'list', 'max:'.LaboresEsencialesService::MAXIMO_AMPLIADO],
             'asignaciones.*' => ['array:rut,labor'],
             'asignaciones.*.labor' => ['bail', 'nullable', 'required_with:asignaciones.*.rut', 'string', Rule::in(array_keys(LaborEsencial::LABORES))],
             'asignaciones.*.rut' => ['bail', 'nullable', 'required_with:asignaciones.*.labor', 'string', 'max:20', 'distinct:strict'],
         ], [
             'fecha.*' => 'Selecciona una fecha del 1 al 15 de enero de 2027.',
-            'asignaciones.max' => 'Puedes informar hasta cuatro asistentes por establecimiento y día.',
+            'asignaciones.max' => 'La nómina admite hasta :max filas.',
             'asignaciones.*.labor.*' => 'Elige una labor para el asistente.',
             'asignaciones.*.rut.required_with' => 'Elige un asistente para esta labor.',
             'asignaciones.*.rut.distinct' => 'Cada asistente puede aparecer una sola vez por día.',

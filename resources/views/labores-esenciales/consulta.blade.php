@@ -7,6 +7,10 @@
         'descripcion' => $diario ? 'Reportes del 1 al 15 de enero de 2027. Cada envío corresponde a un día y un establecimiento.' : 'Estas nóminas se registraron antes de habilitar el reporte diario.',
     ])
 
+    @if ($gestionaCupos)
+        @include('labores-esenciales._cupos')
+    @endif
+
     <section class="slep-listing__panel" aria-labelledby="filtros-titulo">
         <div class="slep-listing__panel-header">
             <h2 id="filtros-titulo"><i class="bi bi-funnel me-2" aria-hidden="true"></i>Filtrar nómina</h2>
