@@ -55,7 +55,7 @@ class PerfilLaboralController extends Controller
     private function form(PostulantJobProfile $job)
     {
         $areas = AreaDesempeno::query()->where(fn ($query) => $query->where('activo', true)
-            ->when($job->exists, fn ($query) => $query->orWhereKey($job->area_desempeno_id)))
+            ->when($job->exists, fn ($query) => $query->orWhere('id', $job->area_desempeno_id)))
             ->orderBy('nombre')->get()->groupBy('estamento');
 
         return view('postulant.profile.cargos.form', compact('job', 'areas'));

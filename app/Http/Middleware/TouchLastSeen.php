@@ -3,9 +3,10 @@
 namespace App\Http\Middleware;
 
 use Closure;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
-use Symfony\Component\HttpFoundation\Response;
 use Illuminate\Support\Facades\Cache;
+use Symfony\Component\HttpFoundation\Response;
 
 class TouchLastSeen
 {
@@ -13,14 +14,21 @@ class TouchLastSeen
     {
         $response = $next($request);
 
-        if (auth()->check()) {
-            $user = auth()->user();
+        $user = $request->user();
+        if (! $user || ! $user->exists || $user->getConnection()->transactionLevel() > 0) {
+            return $response;
+        }
 
-            // Limitamos a 60s para evitar escrituras constantes
-            $key = "last_seen_touch:{$user->id}";
-            if (!Cache::has($key)) {
-                $user->forceFill(['last_seen_at' => now()])->saveQuietly();
-                Cache::put($key, true, 60); // 60 segundos
+        try {
+            // Reservar el minuto antes de escribir evita competir entre peticiones simultáneas.
+            if (Cache::add("last_seen_touch:{$user->getKey()}", true, 60)) {
+                $user->newQuery()->whereKey($user->getKey())->toBase()
+                    ->update(['last_seen_at' => now()]);
+            }
+        } catch (QueryException $exception) {
+            // Un bloqueo de esta escritura auxiliar puede esperar al siguiente minuto.
+            if (! in_array((int) ($exception->errorInfo[1] ?? 0), [1205, 1213], true)) {
+                throw $exception;
             }
         }
 

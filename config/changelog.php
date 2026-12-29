@@ -6594,8 +6594,16 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.29.793',
+    'current_version' => '2026.12.29.794',
     'entries' => [
+        [
+            'version' => '2026.12.29.794',
+            'title' => 'Cometidos, perfil laboral y notificaciones',
+            'items' => ['El historial permite filtrar los envíos omitidos y explica su estado en el detalle.'],
+            'summary' => 'Recupera los adjuntos de rendición y reembolso, permite editar cargos con áreas históricas y evita que los bloqueos al registrar actividad interrumpan trámites. WhatsApp reprograma los mensajes ante desconexiones temporales.',
+            'roles' => ['admin'],
+            'published_at' => '2026-12-29',
+        ],
         [
             'version' => '2026.12.29.793',
             'title' => 'WhatsApp · Recuperación del código QR',

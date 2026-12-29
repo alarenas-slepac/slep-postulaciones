@@ -23,7 +23,7 @@
                                     · {{ $notificationLog->triggeredBy?->nombre_completo ?: $notificationLog->triggeredBy?->email ?: 'Sistema' }}
                                 </div>
                             </div>
-                            <span class="badge text-bg-{{ $notificationLog->status_badge_class }}">{{ match($notificationLog->status){'sent'=>'Enviado','queued'=>'En cola','failed'=>'Fallido',default=>ucfirst((string)$notificationLog->status)} }}</span>
+                            <span class="badge rounded-pill text-bg-{{ $notificationLog->status_badge_class }}">{{ $notificationLog->status_label }}</span>
                         </div>
                         <div class="small text-muted mb-2">{{ $notificationLog->recipient_name ?: 'Solicitante' }} · {{ $notificationLog->recipient_email ?: 'sin correo' }}</div>
                         <div class="bg-light border rounded p-3 small" style="white-space: pre-line;">{{ data_get($notificationLog->context, 'mensaje', 'Sin mensaje registrado.') }}</div>

@@ -177,6 +177,32 @@ class WhatsAppIntegrationTest extends IsolatedSecurityTestCase
         $this->assertSame('retrying', $dispatch->fresh()->status);
     }
 
+    public function test_disconnected_worker_releases_with_backoff_and_reuses_dispatch_after_reconnection(): void
+    {
+        $dispatch = $this->enqueue();
+        Http::fakeSequence()->push(['error' => 'disconnected'], 503)->push(['status' => 'sent']);
+        $job = (new SendWhatsAppMessage($dispatch->id))->withFakeQueueInteractions();
+        $job->handle(app(WhatsAppClient::class));
+        $job->assertReleased(30);
+        $this->assertSame('disconnected', $dispatch->fresh()->error_code);
+        $this->assertSame('retrying', $dispatch->fresh()->status);
+        (new SendWhatsAppMessage($dispatch->id))->handle(app(WhatsAppClient::class));
+        $this->assertSame('sent', $dispatch->fresh()->status);
+        $this->assertNull($dispatch->fresh()->payload);
+        Queue::assertPushed(SendWhatsAppMessage::class, 1);
+    }
+
+    public function test_disconnection_does_not_extend_attempt_limit(): void
+    {
+        $dispatch = $this->enqueue();
+        Http::fakeSequence()->push(['error' => 'disconnected'], 503);
+        $job = (new SendWhatsAppMessage($dispatch->id))->withFakeQueueInteractions();
+        $job->job->attempts = $job->tries;
+        $this->expectException(WhatsAppException::class);
+        $this->expectExceptionMessage('disconnected');
+        $job->handle(app(WhatsAppClient::class));
+    }
+
     public function test_unknown_result_and_auth_failure_are_terminal_and_remove_sensitive_payload(): void
     {
         $dispatch = $this->enqueue(); Http::fakeSequence()->push(['error' => 'delivery_unknown'], 409)->push(['error' => 'TOKEN_SECRET'], 401);

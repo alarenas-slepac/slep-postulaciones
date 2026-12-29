@@ -121,6 +121,12 @@ class SendWhatsAppMessage implements ShouldQueue
                 return;
             }
             $dispatch->update(['status' => 'retrying', 'error_code' => $exception->errorCode]);
+            // El puente confirma la desconexión antes del envío. Conservar el trabajo
+            // y su identificador, con el mismo límite de intentos del worker.
+            if ($exception->errorCode === 'disconnected' && $this->job && $this->attempts() < $this->tries) {
+                $this->release($this->backoff()[$this->attempts() - 1]);
+                return;
+            }
             throw $exception;
         } catch (Throwable) {
             throw new WhatsAppException('worker_error', true);

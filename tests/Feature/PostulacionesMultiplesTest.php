@@ -205,6 +205,16 @@ class PostulacionesMultiplesTest extends IsolatedSecurityTestCase
         $this->actingAs($user);
         $this->get(route('postulant.profile.cargos.index'))->assertOk()->assertSee('Cargos a los que quiero postular')->assertSee('Administración');
         $this->get(route('postulant.profile.cargos.create'))->assertOk()->assertSee('Guardar cargo');
+        $old = $this->area('docente', 'Área histórica');
+        $job = $profile->jobProfiles()->create([
+            'estamento' => 'docente', 'area_desempeno_id' => $old->id,
+            'nivel_estudios' => 'Universitaria', 'anios_experiencia' => 2, 'activo' => false,
+        ]);
+        $old->update(['activo' => false]);
+        $this->area('docente', 'Otra área inactiva')->update(['activo' => false]);
+        $this->get(route('postulant.profile.cargos.edit', $job))->assertOk()
+            ->assertSee('Área histórica')->assertSee('Administración')->assertDontSee('Otra área inactiva');
+        $this->get(route('postulant.profile.cargos.create'))->assertOk()->assertDontSee('Área histórica');
         $this->get(route('postulant.ofertas-laborales.index'))->assertOk()->assertSee('Ver oferta y requisitos');
         $this->get(route('postulant.ofertas-laborales.history'))->assertOk()->assertSee('Aún no has postulado a una oferta');
         $this->get(route('postulant.ofertas-laborales.show', $offer))->assertOk()->assertSee('Se reutiliza')->assertSee('Falta cargar');
