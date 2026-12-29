@@ -26,8 +26,14 @@ class LaboresEsencialesService
     ];
     public const ROLES = [...self::ROLES_ESTABLECIMIENTO, ...self::ROLES_CENTRALES];
     public const MAXIMO = 4;
+    public const MAXIMO_AMPLIADO = 6;
 
     public function __construct(private PadronVigenciaService $padron, private PadronEscrituraService $escritura) {}
+
+    public function cupoDiario(Establecimiento $establecimiento): int
+    {
+        return $establecimiento->labores_seis_cupos_2027 ? self::MAXIMO_AMPLIADO : self::MAXIMO;
+    }
 
     public function establecimiento(User $usuario, bool $bloquear = false): Establecimiento
     {
@@ -137,6 +143,14 @@ class LaboresEsencialesService
         }
         if (! $asignaciones) {
             throw ValidationException::withMessages(['asignaciones' => 'Selecciona asistentes o confirma que este día no habrá personal.']);
+        }
+
+        // El establecimiento está bloqueado. El cupo pudo cambiar desde que se abrió el formulario.
+        $maximo = $this->cupoDiario($ee);
+        if (count($asignaciones) > $maximo) {
+            throw ValidationException::withMessages([
+                'asignaciones' => "Puedes informar hasta $maximo asistentes por día en este establecimiento.",
+            ]);
         }
 
         $elegibles = $this->elegibles($ee);

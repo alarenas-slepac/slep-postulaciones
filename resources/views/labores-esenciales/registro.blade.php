@@ -11,12 +11,13 @@
     @php
         $usarAnterior = ! $errors->has('revision') && old('fecha') === $fecha;
         $sinPersonal = $usarAnterior ? old('sin_personal') == 1 : $reporte?->cantidad === 0;
+        $filasVisibles = max($maximo, $nomina->count());
     @endphp
     <section class="slep-listing__panel" id="reporte" aria-labelledby="nomina-titulo">
         <div class="slep-listing__panel-header">
             <div>
                 <h2 id="nomina-titulo">{{ ucfirst($dias[$fecha]->isoFormat('dddd D [de] MMMM [de] YYYY')) }}</h2>
-                <p class="slep-listing__muted mb-0">Puedes informar hasta cuatro asistentes por día. Elige primero la labor y luego a la persona.</p>
+                <p class="slep-listing__muted mb-0">Puedes informar hasta {{ $maximo }} asistentes por día. Elige primero la labor y luego a la persona.</p>
             </div>
             @if ($reporte)
                 <span class="slep-status-pill slep-status-pill--success">
@@ -63,7 +64,12 @@
             </div>
             @if ($elegibles->isNotEmpty())
                 <p class="mb-3 small" id="nomina-ayuda">Asigna una labor por persona. Puedes repetir una labor entre personas y seleccionar al mismo asistente en otros días.</p>
-                @for ($i = 0; $i < $maximo; $i++)
+                @if ($filasVisibles > $maximo)
+                    <p class="alert alert-warning rounded-3" role="status">
+                        El reporte conserva las {{ $nomina->count() }} personas informadas. Para actualizarlo, deja como máximo {{ $maximo }} personas.
+                    </p>
+                @endif
+                @for ($i = 0; $i < $filasVisibles; $i++)
                     @php
                         $guardado = $nomina->get($i);
                         $rut = $usarAnterior ? old("asignaciones.$i.rut") : $guardado?->rut;
@@ -115,7 +121,9 @@
             @endif
             <div class="slep-listing__filter-actions mt-0">
                 <p class="mb-0 slep-listing__muted">
-                    <span class="slep-listing__chip" aria-live="polite" data-cantidad hidden></span>
+                    <span @if ($filasVisibles > $maximo) hidden @endif>
+                        <span class="slep-listing__chip" aria-live="polite" data-cantidad hidden></span>
+                    </span>
                     Este envío solo actualiza el {{ $dias[$fecha]->format('d/m/Y') }}.
                 </p>
                 <div class="slep-listing__actions">
