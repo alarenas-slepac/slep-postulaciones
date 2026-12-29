@@ -11,6 +11,14 @@ class NotificationDispatchLog extends Model
 {
     use HasFactory;
 
+    public const STATUS_LABELS = [
+        'sent' => 'Enviado',
+        'queued' => 'En cola',
+        'pending' => 'Pendiente',
+        'suppressed' => 'Omitido',
+        'failed' => 'Fallido',
+    ];
+
     protected $fillable = [
         'channel',
         'status',
@@ -56,11 +64,17 @@ class NotificationDispatchLog extends Model
         return $this->morphTo();
     }
 
+    public function getStatusLabelAttribute(): string
+    {
+        return self::STATUS_LABELS[$this->status] ?? ucfirst((string) $this->status);
+    }
+
     public function getStatusBadgeClassAttribute(): string
     {
         return match ($this->status) {
             'sent' => 'success',
             'queued' => 'info',
+            'suppressed' => 'warning',
             'failed' => 'danger',
             default => 'secondary',
         };

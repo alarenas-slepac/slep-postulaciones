@@ -1,23 +1,39 @@
 @extends('layouts.app')
 
+@push('styles')
+    @vite('resources/js/slep-listados.js')
+@endpush
+
 @section('content')
-<div class="container py-4">
-    <div class="d-flex justify-content-between align-items-center gap-3 mb-3">
+<div class="slep-listing py-4 text-break">
+    <header class="slep-listing__header">
         <div>
             <h1 class="h3 mb-1">Detalle de notificación #{{ $item->id }}</h1>
-            <p class="text-muted mb-0">Auditoría del despacho realizado por la aplicación.</p>
+            <p class="text-muted mb-0">Estado y antecedentes de la notificación.</p>
         </div>
-        <a href="{{ route('admin.notification-logs.index') }}" class="btn btn-outline-secondary">Volver</a>
-    </div>
+        <a href="{{ route('admin.notification-logs.index') }}" class="slep-listing__button slep-listing__button--secondary">Volver</a>
+    </header>
 
     <div class="row g-3">
         <div class="col-lg-7">
-            <div class="card shadow-sm mb-3">
-                <div class="card-header fw-semibold">Resumen</div>
+            <div class="card slep-listing__panel">
+                <h2 class="slep-listing__panel-header">Resumen</h2>
                 <div class="card-body">
                     <dl class="row mb-0">
                         <dt class="col-sm-4">Estado</dt>
-                        <dd class="col-sm-8"><span class="badge text-bg-{{ $item->status_badge_class }}">{{ match($item->status){'sent'=>'Enviado','queued'=>'En cola','failed'=>'Fallido',default=>ucfirst($item->status)} }}</span></dd>
+                        <dd class="col-sm-8">
+                            @include('admin.notification-logs.status')
+                            @if($item->status === 'suppressed')
+                                <p class="small text-muted mt-2 mb-0">
+                                    El SGA omitió este envío y no volverá a intentarlo.
+                                    @if($item->event_key === 'auth.password_reset')
+                                        Esto puede ocurrir si el enlace venció, se solicitó uno nuevo o cambió el correo de la cuenta.
+                                    @else
+                                        Esto puede ocurrir si el aviso dejó de corresponder o si la configuración impide enviarlo.
+                                    @endif
+                                </p>
+                            @endif
+                        </dd>
                         <dt class="col-sm-4">Canal</dt>
                         <dd class="col-sm-8">{{ strtoupper($item->channel) }}</dd>
                         <dt class="col-sm-4">Asunto</dt>
@@ -36,8 +52,8 @@
                 </div>
             </div>
 
-            <div class="card shadow-sm mb-3">
-                <div class="card-header fw-semibold">Destinatario y clases</div>
+            <div class="card slep-listing__panel">
+                <h2 class="slep-listing__panel-header">Destinatario y clases</h2>
                 <div class="card-body">
                     <dl class="row mb-0">
                         <dt class="col-sm-4">Destinatario</dt>
@@ -77,8 +93,8 @@
         </div>
 
         <div class="col-lg-5">
-            <div class="card shadow-sm mb-3">
-                <div class="card-header fw-semibold">Contexto</div>
+            <div class="card slep-listing__panel">
+                <h2 class="slep-listing__panel-header">Contexto</h2>
                 <div class="card-body">
                     @if(!empty($item->context))
                         <pre class="small mb-0" style="white-space: pre-wrap;">{{ json_encode($item->context, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) }}</pre>
@@ -88,8 +104,8 @@
                 </div>
             </div>
 
-            <div class="card shadow-sm">
-                <div class="card-header fw-semibold">Error</div>
+            <div class="card slep-listing__panel">
+                <h2 class="slep-listing__panel-header">Error</h2>
                 <div class="card-body">
                     @if($item->error_message)
                         <pre class="small text-danger mb-0" style="white-space: pre-wrap;">{{ $item->error_message }}</pre>

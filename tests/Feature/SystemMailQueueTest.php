@@ -278,6 +278,16 @@ class SystemMailQueueTest extends IsolatedSecurityTestCase
         $old = Password::broker()->createToken($user); $user->sendPasswordResetNotification($old);
         $new = Password::broker()->createToken($user); $user->sendPasswordResetNotification($new);
         $this->work(); $this->assertCount(0, $this->transport->messages);
+        $this->assertSame(['suppressed', 'queued'], NotificationDispatchLog::orderBy('id')->pluck('status')->all());
+        $omitted = NotificationDispatchLog::where('status', 'suppressed')->sole();
+        $this->assertNull($omitted->sent_at);
+        $this->assertNull($omitted->failed_at);
+        $this->withoutExceptionHandling()->withoutVite()->withoutMiddleware(\App\Http\Middleware\EnsureModuleAccess::class);
+        $this->actingAs($this->testUser(2, 3));
+        $this->get(route('admin.notification-logs.index', ['status' => 'suppressed']))
+            ->assertOk()->assertSee('Omitido')->assertViewHas('items', fn ($items) => $items->total() === 1 && $items->first()->is($omitted));
+        $this->get(route('admin.notification-logs.show', $omitted))
+            ->assertOk()->assertSee('Omitido')->assertSee('se solicitó uno nuevo');
         $this->work(); $this->assertCount(1, $this->transport->messages);
         $this->assertStringNotContainsString($old, $this->transport->messages[0]->getHtmlBody());
     }

@@ -3,6 +3,8 @@
 namespace App\Mail;
 
 use App\Models\CometidoFuncionario;
+use App\Models\CometidoFuncionarioRendicion;
+use App\Models\CometidoFuncionarioResolucionReembolso;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
 use Illuminate\Queue\SerializesModels;
@@ -139,6 +141,53 @@ class CometidoFuncionarioNotificationMail extends Mailable
         return $attachments;
     }
 
+    private function addRendicionAttachments(array &$attachments, array &$seen): void
+    {
+        $rendicion = CometidoFuncionarioRendicion::query()
+            ->where('cometido_funcionario_id', $this->cometido->getKey())
+            ->latest('id')->first();
+        if (! $rendicion) {
+            return;
+        }
+
+        // Los respaldos históricos pueden venir como rutas, objetos o JSON doblemente codificado.
+        $docs = $rendicion->documentos_respaldo;
+        if (is_string($docs)) {
+            $docs = json_decode($docs, true) ?? [$docs];
+        }
+        $pathKeys = ['path', 'archivo_path', 'documento_path', 'file_path', 'ruta', 'archivo', 'url'];
+        if (is_array($docs) && array_intersect($pathKeys, array_keys($docs))) {
+            $docs = [$docs];
+        }
+        foreach ((array) $docs as $doc) {
+            $doc = is_array($doc) ? $doc : ['path' => $doc];
+            $name = $doc['original_name'] ?? $doc['nombre_original'] ?? $doc['filename'] ?? $doc['nombre'] ?? null;
+            foreach ($pathKeys as $key) {
+                $path = $doc[$key] ?? null;
+                if (is_string($path) && trim($path) !== '') {
+                    $this->addStorageAttachment($attachments, $seen, trim($path), is_string($name) ? $name : null, 'Documento rendición', 'public');
+                    break;
+                }
+            }
+        }
+        $this->addStorageAttachment($attachments, $seen, $rendicion->documento_daf_path, null, 'Aprobación DAF', 'public');
+        $this->addStorageAttachment($attachments, $seen, $rendicion->documento_cdp_reembolso_path, null, 'CDP reembolso', 'public');
+    }
+
+    private function addResolucionReembolsoAttachments(array &$attachments, array &$seen): void
+    {
+        $resolucion = CometidoFuncionarioResolucionReembolso::query()
+            ->where('cometido_funcionario_id', $this->cometido->getKey())
+            ->latest('id')->first();
+        if (! $resolucion) {
+            return;
+        }
+
+        $this->addStorageAttachment($attachments, $seen, $resolucion->documento_resolucion_path, null, 'Resolución reembolso', 'public');
+        $this->addStorageAttachment($attachments, $seen, $resolucion->documento_contable_path, null, 'Documento contable reembolso', 'public');
+        $this->addStorageAttachment($attachments, $seen, $resolucion->documento_pago_path, null, 'Pago reembolso', 'public');
+    }
+
     private function addGeneratedDocument(array &$attachments, array &$seen, string $tipo, string $label): void
     {
         $documento = $this->cometido->documentosGenerados
@@ -154,13 +203,17 @@ class CometidoFuncionarioNotificationMail extends Mailable
         $this->addStorageAttachment($attachments, $seen, $documento->archivo_pdf_path, $name, $label);
     }
 
-    private function addStorageAttachment(array &$attachments, array &$seen, ?string $storagePath, ?string $originalName, string $label): void
+    private function addStorageAttachment(array &$attachments, array &$seen, ?string $storagePath, ?string $originalName, string $label, ?string $disk = null): void
     {
-        if (! $storagePath || ! Storage::exists($storagePath)) {
+        if (! $storagePath || preg_match('~(^[a-z]+:|(^|/)\.\.(/|$)|[[:cntrl:]])~i', str_replace('\\', '/', $storagePath))) {
+            return;
+        }
+        $storage = Storage::disk($disk);
+        if (! $storage->fileExists($storagePath)) {
             return;
         }
 
-        $absolutePath = Storage::path($storagePath);
+        $absolutePath = $storage->path($storagePath);
         if (isset($seen[$absolutePath])) {
             return;
         }
