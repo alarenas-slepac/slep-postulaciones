@@ -36,7 +36,8 @@ try {
     session = new Session({
         store, documentRoot: config.documentRoot, authFactory: () => store.auth(baileys), reasons: baileys.DisconnectReason,
         qrImage: qr => QRCode.toDataURL(qr, { errorCorrectionLevel: 'M', margin: 2, width: 320 }), logger: log,
-        createSocket: auth => baileys.default({ auth, logger: pino({ enabled: false }),
+        fetchWebVersion: baileys.fetchLatestWaWebVersion,
+        createSocket: (auth, version = baileys.DEFAULT_CONNECTION_CONFIG.version) => baileys.default({ auth, version, logger: pino({ enabled: false }),
             browser: baileys.Browsers.ubuntu('SGA'), markOnlineOnConnect: false, syncFullHistory: false,
             shouldSyncHistoryMessage: () => false, getMessage: async () => undefined,
             connectTimeoutMs: 20000, defaultQueryTimeoutMs: 10000, maxMsgRetryCount: 0,

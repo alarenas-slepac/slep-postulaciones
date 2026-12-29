@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.29.792',
+    'current_version' => '2026.12.29.793',
     'entries' => [
+        [
+            'version' => '2026.12.29.793',
+            'title' => 'WhatsApp · Recuperación del código QR',
+            'summary' => 'Cuando WhatsApp rechaza la conexión con el código 405, el servicio consulta la versión vigente de WhatsApp Web antes de reintentar la vinculación. Conserva la sesión y el límite de reintentos.',
+            'roles' => ['admin'],
+            'published_at' => '2026-12-29',
+        ],
         [
             'version' => '2026.12.29.792',
             'title' => 'Labores esenciales · Cupos diarios por establecimiento',

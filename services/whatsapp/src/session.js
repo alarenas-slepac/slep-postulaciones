@@ -6,8 +6,8 @@ export class BridgeError extends Error {
 }
 
 export class Session {
-    constructor({ store, createSocket, authFactory, qrImage, reasons, logger, documentRoot = null, schedule = setTimeout, cancel = clearTimeout }) {
-        Object.assign(this, { store, createSocket, authFactory, qrImage, reasons, logger, documentRoot, schedule, cancel });
+    constructor({ store, createSocket, authFactory, qrImage, reasons, logger, fetchWebVersion, documentRoot = null, schedule = setTimeout, cancel = clearTimeout }) {
+        Object.assign(this, { store, createSocket, authFactory, qrImage, reasons, logger, fetchWebVersion, documentRoot, schedule, cancel });
         this.state = 'idle'; this.socket = null; this.generation = 0; this.timer = null; this.attempts = 0;
         this.qr = null; this.busy = false; this.stopped = false; this.tail = Promise.resolve(); this.stableTimer = null;
     }
@@ -40,13 +40,27 @@ export class Session {
         }
     }
 
-    async connect() {
+    async connect(previousStatus) {
         if (this.stopped) return;
         await this.dispose();
         this.state = 'connecting';
         const generation = this.generation;
+        // Un 405 antes del QR puede indicar que WhatsApp ya rechaza la versión incluida en Baileys.
+        // Conservar la revisión en memoria también durante el reinicio posterior al escaneo.
+        if (previousStatus === 405 && this.fetchWebVersion) {
+            try {
+                const { isLatest, version } = await this.fetchWebVersion({ signal: AbortSignal.timeout(5000) });
+                if (isLatest && Array.isArray(version) && version.length === 3
+                    && version.every(n => Number.isSafeInteger(n) && n > 0 && n <= 0xffffffff)) {
+                    this.webVersion = version;
+                }
+            } catch {
+                // Un fallo de red conserva la versión anterior y el límite normal de reintentos.
+            }
+            if (this.stopped) return;
+        }
         const auth = this.authFactory();
-        this.socket = this.createSocket(auth.state);
+        this.socket = this.createSocket(auth.state, this.webVersion);
         this.socket.ev.on('creds.update', update => {
             if (generation !== this.generation || this.stopped) return;
             try { auth.save(update); }
@@ -88,7 +102,7 @@ export class Session {
                     const delay = Math.min(60000, 2000 * (2 ** (this.attempts - 1))) + Math.floor(Math.random() * 1000);
                     this.timer = this.schedule(() => {
                         this.timer = null;
-                        this.exclusive(() => this.connect()).catch(() => this.exclusive(() => this.halt('connection_failed')));
+                        this.exclusive(() => this.connect(reason)).catch(() => this.exclusive(() => this.halt('connection_failed')));
                     }, delay);
                 }
             }).catch(() => this.exclusive(() => this.halt('connection_failed')));
