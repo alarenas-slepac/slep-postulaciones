@@ -50,13 +50,15 @@ class LaboresEsencialesController extends Controller
         $reporte = $reportes->get($fecha);
         $nomina = $reporte?->asignaciones ?? collect();
         $revision = $reporte?->revision ?? 0;
-        $elegibles = $this->servicio->elegibles($establecimiento);
+        $registroHabilitado = $this->servicio->registroHabilitado();
+        $elegibles = $registroHabilitado ? $this->servicio->elegibles($establecimiento) : collect();
         $maximo = $this->servicio->cupoDiario($establecimiento);
         $anterior = LaborEsencial::query()->where('establecimiento_id', $establecimiento->id)
             ->where('verano', 2027)->orderBy('id')->get();
 
         return view('labores-esenciales.registro', compact(
-            'establecimiento', 'dias', 'fecha', 'reportes', 'reporte', 'labores', 'elegibles', 'nomina', 'revision', 'maximo', 'anterior'
+            'establecimiento', 'dias', 'fecha', 'reportes', 'reporte', 'labores', 'elegibles', 'nomina', 'revision', 'maximo', 'anterior',
+            'registroHabilitado'
         ));
     }
 
@@ -81,6 +83,8 @@ class LaboresEsencialesController extends Controller
 
     public function guardar(Request $request): RedirectResponse
     {
+        $this->servicio->exigirRegistroHabilitado();
+
         $datos = $request->validate([
             'establecimiento_id' => ['prohibited'],
             'fecha' => ['bail', 'required', 'string', Rule::in(array_keys(ReporteLaborEsencial::dias()))],

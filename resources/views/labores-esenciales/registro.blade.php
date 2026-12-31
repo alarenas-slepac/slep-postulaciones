@@ -8,6 +8,9 @@
 
     @include('labores-esenciales._calendario')
 
+    @if (! $registroHabilitado)
+        @include('labores-esenciales._solo_lectura')
+    @else
     @php
         $usarAnterior = ! $errors->has('revision') && old('fecha') === $fecha;
         $sinPersonal = $usarAnterior ? old('sin_personal') == 1 : $reporte?->cantidad === 0;
@@ -135,5 +138,6 @@
             </div>
         </form>
     </section>
+    @endif
 </div>
 @endsection
