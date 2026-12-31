@@ -6594,8 +6594,15 @@ return [
         'impact' => 'Permite corregir rechazos UATP sin crear una solicitud duplicada, manteniendo trazabilidad administrativa y restringiendo la reapertura a roles autorizados.',
     ],
 
-    'current_version' => '2026.12.29.794',
+    'current_version' => '2026.12.31.795',
     'entries' => [
+        [
+            'version' => '2026.12.31.795',
+            'title' => 'Labores esenciales · Cierre del registro de verano 2027',
+            'summary' => 'Los establecimientos pueden consultar sus nóminas sin agregar ni modificar reportes. El Excel incluye el nombre de quien realizó el último envío y las fechas de creación y última modificación disponibles.',
+            'roles' => ['admin', 'funcionario_slep', 'coordinador_gdp', 'funcionario_estab', 'funcionario_establecimiento', 'funcionario_directivo_estab', 'funcionario_directivo_establecimiento'],
+            'published_at' => '2026-12-31',
+        ],
         [
             'version' => '2026.12.29.794',
             'title' => 'Cometidos, perfil laboral y notificaciones',

@@ -30,6 +30,16 @@ class LaboresEsencialesService
 
     public function __construct(private PadronVigenciaService $padron, private PadronEscrituraService $escritura) {}
 
+    public function registroHabilitado(): bool
+    {
+        return config('labores_esenciales.registro_habilitado', false) === true;
+    }
+
+    public function exigirRegistroHabilitado(): void
+    {
+        abort_unless($this->registroHabilitado(), 403, 'El registro de labores esenciales está cerrado.');
+    }
+
     public function cupoDiario(Establecimiento $establecimiento): int
     {
         return $establecimiento->labores_seis_cupos_2027 ? self::MAXIMO_AMPLIADO : self::MAXIMO;
@@ -96,6 +106,8 @@ class LaboresEsencialesService
 
     public function guardar(User $usuario, string $fecha, int $revision, array $asignaciones, bool $sinPersonal): int
     {
+        $this->exigirRegistroHabilitado();
+
         if (! isset(ReporteLaborEsencial::dias()[$fecha])) {
             throw ValidationException::withMessages(['fecha' => 'Elige un día del proceso Vacaciones Verano 2027.']);
         }

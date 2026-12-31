@@ -2,7 +2,11 @@
     <div class="slep-listing__panel-header">
         <div>
             <h2 id="calendario-titulo"><i class="bi bi-calendar3 me-2" aria-hidden="true"></i>1 al 15 de enero de 2027</h2>
-            <p class="slep-listing__muted mb-0">Elige un día y envía su reporte, incluso si no habrá personal. Puedes informar las fechas por adelantado.</p>
+            @if ($registroHabilitado)
+                <p class="slep-listing__muted mb-0">Elige un día y envía su reporte, incluso si no habrá personal. Puedes informar las fechas por adelantado.</p>
+            @else
+                <p class="slep-listing__muted mb-0"><strong>Registro cerrado.</strong> Selecciona un día para consultar la nómina enviada. Ya no se pueden agregar ni modificar reportes.</p>
+            @endif
         </div>
         <span class="slep-listing__chip">{{ $reportes->count() }} de {{ count($dias) }} días enviados</span>
     </div>
@@ -12,7 +16,7 @@
                 @php
                     $enviado = $reportes->get($clave);
                     $activo = $clave === $fecha;
-                    $estado = $enviado ? ($enviado->cantidad === 1 ? '1 persona' : $enviado->cantidad.' personas') : 'Pendiente';
+                    $estado = $enviado ? ($enviado->cantidad === 1 ? '1 persona' : $enviado->cantidad.' personas') : ($registroHabilitado ? 'Pendiente' : 'Sin envío');
                 @endphp
                 <div class="col">
                     <a href="{{ route('labores-esenciales.index', ['fecha' => $clave]) }}#reporte"
